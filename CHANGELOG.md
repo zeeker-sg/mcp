@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Fixed — GET /mcp/ status probe 405'd on Starlette 1.10; status body advertised the stale 2025-06-18 protocol
+
+The lightweight GET /mcp/ status JSON (for clients that probe the endpoint
+before POSTing) never fired after the fastmcp 4.2.6 / mcp SDK 2.3.0 / starlette
+1.10.0 migration: Starlette 1.10's `Mount` no longer rewrites `scope["path"]`
+to the remaining path, so `mcp_wrapper`'s equality check against `"/"` was dead
+code and every GET fell through to the FastMCP app's 405. The wrapper now
+derives the mount-relative path from `scope["root_path"]` (works on both the
+old and new Starlette layouts).
+
+The status body itself still advertised `"protocol":"2025-06-18"` with a
+stale "FastMCP 3.4.x still negotiates..." comment. Verified behavior on the
+new stack (2026-07-28-verification run): `server/discover` on the 2026-07-28
+stateless path returns HTTP 200 with `supportedVersions: ["2026-07-28"]` and
+`serverInfo.name = "zeeker"` in `result._meta`; legacy `initialize` clients
+negotiate 2025-06-18 or 2025-11-25 as requested, and a 2026-07-28 version
+inside `initialize` clamps down to 2025-11-25. The body now advertises
+`"protocol":"2026-07-28"` and README.md / docs/index.md transport claims were
+updated to match. Regression tests in `tests/test_protocol_versions.py` lock
+each protocol version's negotiation result, the `server/discover` behavior,
+tool-list identity across versions, `serverInfo.name == "zeeker"`, and the
+corrected status body.
+
 ### Fixed — Search returned no results for any query that actually matched
 
 `search()` was returning `data: []` with every `upstream_total_hits` entry at
