@@ -7,7 +7,7 @@ services:
   mcp:
     # Governance: run the CI-published image pinned to an immutable sha tag,
     # NOT a local ad-hoc build. Update the tag by merging the next sha via PR.
-    image: ghcr.io/zeeker-sg/mcp:33225a1caa5a5cad8d9837fd82b142233883b516
+    image: ghcr.io/zeeker-sg/mcp:b9921f4a8630042d13a2e5f2a23103ae83ae8ba2
     container_name: zeeker-mcp
     init: true
     environment:
