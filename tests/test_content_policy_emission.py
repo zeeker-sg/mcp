@@ -45,6 +45,7 @@ from mcp_zeeker.core.middleware.retrieved_at import RetrievedAtMiddleware
 _HEAVY_COL_PER_TABLE: dict[tuple[str, str], str] = {
     ("zeeker-judgements", "judgments"): "content_text",
     ("zeeker-judgements", "judgments_fragments"): "content_text",
+    ("zeeker-judgements", "citation_principles"): "key_principle",
     ("pdpc", "enforcement_decisions_fragments"): "text",
     ("sg-gov-newsrooms", "acra_news"): "content_text",
     ("sg-gov-newsrooms", "agc_news"): "content_text",
