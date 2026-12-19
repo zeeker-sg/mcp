@@ -62,6 +62,12 @@ _STUB_ROW_PER_TABLE: dict[tuple[str, str], dict] = {
         "decision_date": "2026-01-15",
         "source_url": "https://elit.example.test/123",
     },
+    ("sg-parliament", "hansard_reports"): {
+        "title": "Evidence (Amendment) Bill",
+        "report_type": "Bill",
+        "sitting_date": "2026-11-04",
+        "source_url": "https://ohs.example.test/reports/bill-1",
+    },
     ("pdpc", "enforcement_decisions"): {
         "organisation": "Acme Pte Ltd",  # NOT organisation_name — RESEARCH Probe 2 verified
         "title": "Breach of PDPA s24",
