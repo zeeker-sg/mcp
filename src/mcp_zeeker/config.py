@@ -19,6 +19,7 @@ ALLOWED_DATABASES: tuple[str, ...] = (
     "sg-gov-newsrooms",
     "sglawwatch",
     "sg-law-cookies",
+    "sg-parliament",
 )
 
 # Default scope for the search tool when the caller omits `databases`.
@@ -39,6 +40,14 @@ SEARCH_DEFAULT_DATABASES: tuple[str, ...] = (
     "sg-law-cookies",
 )
 
+# Open Hansard's attribution for sg-parliament, word for word as its maintainer
+# gave it (19 December 2026). Used in the database description and the content
+# policy; do not paraphrase.
+OPEN_HANSARD_ATTRIBUTION: str = (
+    "Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), "
+    "an unofficial archive."
+)
+
 DATABASE_DESCRIPTIONS: dict[str, str] = {
     "zeeker-judgements": (
         "Singapore court judgments — High Court, Court of Appeal, and subordinate courts."
@@ -54,6 +63,16 @@ DATABASE_DESCRIPTIONS: dict[str, str] = {
         "Singapore law cookies — curated case summaries, judgment issues, "
         "and metadata extracted from Singapore court judgments."
     ),
+    # Wording agreed with Open Hansard's maintainer (19 December 2026): the
+    # attribution sentence is his, and zeeker_summary must read as Zeeker's own.
+    "sg-parliament": (
+        "Singapore's parliamentary record (Hansard), 1955 to the present: one row per "
+        "report (a question and answer, a Bill at one stage, a motion, a statement), "
+        "with speakers, Bill and a link to the report. Source: "
+        + OPEN_HANSARD_ATTRIBUTION
+        + " zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's."
+        " Quote from the Official Report (official_record_url)."
+    ),
 }
 
 # ---------------------------------------------------------------------------
@@ -67,6 +86,7 @@ HIDDEN_TABLES: dict[str, set[str]] = {
     "sg-gov-newsrooms": {"_zeeker_schemas", "_zeeker_updates"},
     "sglawwatch": {"_zeeker_schemas", "_zeeker_updates", "metadata", "schema_versions"},
     "sg-law-cookies": {"_zeeker_schemas", "_zeeker_updates"},
+    "sg-parliament": {"_zeeker_schemas", "_zeeker_updates"},
 }
 
 # D2-10: flat dict keyed on "*" (global) or "<db>.<table>" (per-table);
@@ -74,6 +94,12 @@ HIDDEN_TABLES: dict[str, set[str]] = {
 HIDDEN_COLUMNS: dict[str, set[str]] = {
     "*": {"id"},
     "zeeker-judgements.judgments_fragments": {"id", "judgment_id"},
+    "zeeker-judgements.citation_principles": {
+        "id",
+        "judgment_id",
+        "cited_judgment_id",
+        "fragment_id",
+    },
     "sglawwatch.about_singapore_law_fragments": {"id", "item_id"},
     "pdpc.enforcement_decisions_fragments": {"id", "parent_id"},
     "sg-law-cookies.judgment_issues": {"id", "judgment_id"},
@@ -91,6 +117,8 @@ URL_COLUMNS: dict[str, str] = {
     "sg-gov-newsrooms.mlaw_news": "source_url",
     "sg-gov-newsrooms.mom_news": "source_url",
     "sg-gov-newsrooms.pdpc_news": "source_url",
+    # One row per report, so source_url (the report's page on Open Hansard) is unique.
+    "sg-parliament.hansard_reports": "source_url",
     "sglawwatch.headlines": "source_link",
     "sglawwatch.commentaries": "link",
     "sglawwatch.about_singapore_law": "item_url",
@@ -148,6 +176,21 @@ LIGHT_COLUMNS: dict[str, list[str]] = {
         "class_name",
         "section_heading",
     ],
+    # key_principle is heavy (process-only): see HEAVY_COLUMNS.
+    "zeeker-judgements.citation_principles": [
+        "citing_citation",
+        "cited_case",
+        "cited_citation",
+        "paragraph_number",
+        "issue",
+        "issue_group",
+        "precedential_weight",
+        "cited_court_level",
+        "cited_link_tier",
+        "source",
+        "caution",
+        "source_url",
+    ],
     "pdpc.enforcement_decisions": [
         "title",
         "organisation",
@@ -178,6 +221,20 @@ LIGHT_COLUMNS: dict[str, list[str]] = {
     "sg-gov-newsrooms.mlaw_news": ["title", "published_date", "category", "source_url", "summary"],
     "sg-gov-newsrooms.mom_news": ["title", "published_date", "category", "source_url", "summary"],
     "sg-gov-newsrooms.pdpc_news": ["title", "published_date", "category", "source_url", "summary"],
+    # sg-parliament — content_text is heavy and process-only (CONTENT_POLICIES).
+    "sg-parliament.hansard_reports": [
+        "sitting_date",
+        "title",
+        "subtitle",
+        "report_type",
+        "parliament_number",
+        "speakers",
+        "askers",
+        "bill_title",
+        "zeeker_summary",
+        "source_url",
+        "official_record_url",
+    ],
     # sglawwatch tables
     "sglawwatch.headlines": ["category", "title", "source_link", "author", "date", "summary"],
     "sglawwatch.commentaries": [
@@ -229,6 +286,13 @@ LIGHT_COLUMNS: dict[str, list[str]] = {
 
 # Fallback table descriptions for tables absent/incomplete in /-/metadata.json
 TABLE_DESCRIPTIONS: dict[str, dict[str, str]] = {
+    "sg-parliament": {
+        "hansard_reports": (
+            "One row per report of Singapore's parliamentary record, 1955 to the present. "
+            "zeeker_summary is Zeeker's own AI summary, not Open Hansard's or "
+            "Parliament's; the report text is process-only."
+        ),
+    },
     "pdpc": {
         "enforcement_decisions": (
             "PDPC enforcement decisions and regulatory actions on personal data protection."
@@ -239,6 +303,13 @@ TABLE_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "zeeker-judgements": {
         "judgments_fragments": "Paragraph-level fragments of Singapore court judgment documents.",
+        "citation_principles": (
+            "What each cited case is cited for: one row per citing judgment and "
+            "cited case, with the issue and area of law. Model-written and "
+            "unverified (see each row's caution); the principle itself "
+            "(key_principle) often quotes the judgment, so it is returned only "
+            "on request and is process-only. Check the judgment at source_url."
+        ),
     },
     "sglawwatch": {
         "commentaries": "Curated Singapore legal commentaries and academic articles.",
@@ -268,6 +339,21 @@ TABLE_DESCRIPTIONS: dict[str, dict[str, str]] = {
 
 # Fallback column descriptions (minimal-viable for Phase 2)
 COLUMN_DESCRIPTIONS: dict[str, dict[str, dict[str, str]]] = {
+    "sg-parliament": {
+        "hansard_reports": {
+            "sitting_date": "Date of the sitting (YYYY-MM-DD)",
+            "title": "Title of the report, as Open Hansard gives it",
+            "report_type": "Kind of business (e.g. oral answer, Bill, motion)",
+            "speakers": "Members who spoke, as Open Hansard links the printed names",
+            "bill_title": "The Bill the report is a stage of, if any",
+            "zeeker_summary": (
+                "Zeeker's own AI summary of the report, not Open Hansard's or "
+                "Parliament's; descriptive only and may contain errors"
+            ),
+            "source_url": "The report's page on Open Hansard",
+            "official_record_url": "The report in the Official Report on Parliament's site",
+        }
+    },
     "pdpc": {
         "enforcement_decisions": {
             "title": "Title of the enforcement decision",
@@ -376,6 +462,12 @@ LICENSES: dict[str, tuple[str, str]] = {
     "sg-gov-newsrooms": ("CC-BY-4.0", LICENSE_DEFAULT_URL),
     "sglawwatch": ("CC-BY-4.0", LICENSE_DEFAULT_URL),
     "sg-law-cookies": ("CC-BY-4.0", LICENSE_DEFAULT_URL),
+    # The record is Parliament's; Zeeker's own index fields and summaries sit on top.
+    "sg-parliament": (
+        "Parliamentary record © Parliament of Singapore; reuse governed by Parliament's "
+        "terms of use",
+        "https://www.parliament.gov.sg/terms-of-use",
+    ),
 }
 
 # ---------------------------------------------------------------------------
@@ -413,6 +505,14 @@ _ELIT_URL: str = "https://www.elitigation.sg/"
 _SODL_NAME: str = "Singapore Open Data Licence v1.0"
 
 CONTENT_POLICIES: dict[tuple[str, str], dict] = {
+    # The report text (content_text) is Parliament's, whose terms restrict
+    # reproduction; Open Hansard publishes no database for that reason.
+    ("sg-parliament", "hansard_reports"): {
+        "source": OPEN_HANSARD_ATTRIBUTION,
+        "license": "© Parliament of Singapore; Parliament's terms of use",
+        "license_url": "https://www.parliament.gov.sg/terms-of-use",
+        "redistribution": "process-only",
+    },
     ("zeeker-judgements", "judgments"): {
         "source": "Singapore Supreme Court / Crown Copyright Singapore",
         "license": "Crown Copyright Singapore",
@@ -420,6 +520,15 @@ CONTENT_POLICIES: dict[tuple[str, str], dict] = {
         "redistribution": "process-only",
     },
     ("zeeker-judgements", "judgments_fragments"): {
+        "source": "Singapore Supreme Court / Crown Copyright Singapore",
+        "license": "Crown Copyright Singapore",
+        "license_url": _ELIT_URL,
+        "redistribution": "process-only",
+    },
+    # key_principle is model-written but mostly quotes the judgment (86% of
+    # sampled SG-LegalCite principles more than half copied word for word,
+    # December 2026 check), so it carries the judgments' Crown Copyright posture.
+    ("zeeker-judgements", "citation_principles"): {
         "source": "Singapore Supreme Court / Crown Copyright Singapore",
         "license": "Crown Copyright Singapore",
         "license_url": _ELIT_URL,
@@ -532,8 +641,14 @@ CONTENT_POLICIES: dict[tuple[str, str], dict] = {
 DEFAULT_CITATION_TEMPLATE: str = "{url} (retrieved {retrieved_at})"
 
 CITATION_TEMPLATES: dict[tuple[str, str], str] = {
+    ("sg-parliament", "hansard_reports"): (
+        "{title} ({report_type}, Parliament of Singapore, sitting of {sitting_date}) — {source_url}"
+    ),
     ("zeeker-judgements", "judgments"): (
         "{case_name} {citation} ({court}, {decision_date}) — {source_url}"
+    ),
+    ("zeeker-judgements", "citation_principles"): (
+        "{cited_case} as cited in {citing_citation} at [{paragraph_number}] — {source_url}"
     ),
     ("pdpc", "enforcement_decisions"): (
         "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}"
@@ -708,6 +823,9 @@ HEAVY_COLUMNS: frozenset[str] = frozenset(
         "content_text",
         "full_text",
         "html_raw",
+        # zeeker-judgements.citation_principles: model-written principle that
+        # mostly quotes the judgment; process-only (CONTENT_POLICIES).
+        "key_principle",
         "footnote_text",
         "figure_descriptions",
         "text",
@@ -754,6 +872,13 @@ SEARCH_PREVIEW_OVERRIDES: dict[str, dict[str, str | None]] = {
     "sg-law-cookies.cookies": {
         "title": "headline",
     },
+    # sg-parliament — dated by sitting, summarised by Zeeker's own summary.
+    # Reachable only with databases=["sg-parliament"]: it is not in
+    # SEARCH_DEFAULT_DATABASES.
+    "sg-parliament.hansard_reports": {
+        "date": "sitting_date",
+        "summary": "zeeker_summary",
+    },
     # sg-law-cookies — judgment_issues has no "title" candidate in
     # SEARCH_PREVIEW_DEFAULTS (question is the descriptive field); map it
     # explicitly so the table passes Gate 4 of searchable_tables_for.
@@ -773,6 +898,13 @@ SEARCH_PREVIEW_OVERRIDES: dict[str, dict[str, str | None]] = {
     # which is desired — it's a taxonomy reference table, not a search target.
     # query_table and describe_table still work on it directly.
     "sg-law-cookies.unresolved_terms": {
+        "title": None,
+    },
+    # zeeker-judgements — citation_principles has no title candidate and is
+    # kept out of search on purpose: ~100k unverified, model-written rows would
+    # crowd judgments out of the result slots. query_table and describe_table
+    # reach it directly.
+    "zeeker-judgements.citation_principles": {
         "title": None,
     },
 }

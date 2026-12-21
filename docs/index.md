@@ -29,10 +29,13 @@ Four Singapore legal databases are available:
 https://mcp.zeeker.sg/mcp
 ```
 
-Transport: streamable HTTP (MCP spec 2025-06-18). Stateless by default — no
-`initialize` handshake or `Mcp-Session-Id` required (July 2026 spec revision
-adopted in substance; legacy clients fully supported). No authentication
-required for the anonymous tier.
+Transport: streamable HTTP (MCP spec 2026-07-28; legacy handshake clients on
+2025-06-18 / 2025-11-25 are fully supported). Stateless by default — no
+`Mcp-Session-Id` is ever issued; 2026-07-28 clients skip the `initialize`
+handshake and enter via `server/discover` with a per-request `_meta` envelope,
+while legacy clients negotiate their requested version through `initialize`
+(a 2026-07-28 version inside `initialize` clamps down to 2025-11-25). No
+authentication required for the anonymous tier.
 
 ## Documentation
 

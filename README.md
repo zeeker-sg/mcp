@@ -36,10 +36,14 @@ for in-development testing. Production uses `https://mcp.zeeker.sg/mcp`.
 
 ## Stable server identifier
 
-The server advertises `serverInfo.name = "zeeker"` to MCP clients. Under the
-original MCP spec this was returned during the `initialize` handshake; under
-the July 2026 stateless spec revision the handshake is removed, but the server
-name is still advertised in server metadata on every response. The name is
+The server advertises `serverInfo.name = "zeeker"` to MCP clients. On the
+legacy handshake path (`initialize`, protocol versions 2025-06-18 and
+2025-11-25) it is returned as the top-level `serverInfo` field of the
+`initialize` result. On the 2026-07-28 stateless path — where the July 2026
+spec revision removes the handshake — it is stamped into every JSON-RPC
+result under `_meta["io.modelcontextprotocol/serverInfo"]`, including
+`server/discover`, `tools/list`, and `tools/call` responses (verified on
+fastmcp 4.2.6 / mcp SDK 2.3.0). The name is
 stable across releases and reconnections. Downstream code should hard-code
 the `mcp__zeeker__` prefix; if a host exposes tools under a different prefix
 (e.g. a UUID), that is a host-side routing issue, not a zeeker-side change.

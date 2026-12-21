@@ -54,22 +54,44 @@ async def _mcp_get_status(scope, receive, send):
             "headers": [(b"content-type", b"application/json")],
         }
     )
-    # The July 28, 2026 MCP spec revision removes the initialize handshake and
-    # goes stateless-by-default. We advertise the spec version we target;
-    # FastMCP 3.4.x still negotiates the 2025-06-18 protocol for legacy clients
-    # that perform initialize. When we bump to FastMCP 4.x (stable pending),
-    # this string will update to the July-2026 revision version.
-    body = b'{"status":"ok","protocol":"2025-06-18","name":"zeeker","stateless":true}'
+    # The July 28, 2026 MCP spec revision is served natively by fastmcp 4.2.6
+    # / mcp SDK 2.3.0: 2026-07-28 clients skip the initialize handshake and
+    # enter via server/discover with a per-request `_meta` envelope (verified
+    # 2026-12-10 — discover returns supportedVersions ["2026-07-28"]).
+    # Legacy clients that still perform initialize negotiate the handshake-era
+    # version they request (2025-06-18 or 2025-11-25); requesting 2026-07-28
+    # inside initialize clamps down to 2025-11-25, the latest handshake version.
+    body = b'{"status":"ok","protocol":"2026-07-28","name":"zeeker","stateless":true}'
     await send({"type": "http.response.body", "body": body})
+
+
+def _mount_relative_path(scope: dict) -> str:
+    """Path inside the /mcp mount, robust across Starlette versions.
+
+    Starlette <= 1.9 Mount rewrote scope["path"] to the remaining path, so a
+    request to /mcp/ arrived here with path "/". Starlette 1.10 Mount instead
+    keeps the full path and sets scope["root_path"] to the mount prefix, so
+    the same request arrives with path "/mcp/" and root_path "/mcp" — the old
+    equality check against "/" never fired and GET /mcp/ fell through to the
+    FastMCP app's 405. Stripping the root_path prefix (when it is present)
+    yields the same mount-relative path on both layouts.
+    """
+    path = scope.get("path", "")
+    root = scope.get("root_path", "")
+    if root and path.startswith(root):
+        return path[len(root) :]
+    return path
 
 
 async def mcp_wrapper(scope, receive, send):
     """Wrap the FastMCP app to intercept GET at the mount root.
 
-    Mount("/mcp", app=...) strips the prefix, so the inner app sees
-    path="/". We handle GET / here; everything else passes through.
+    Mount("/mcp", app=...) strips the prefix on Starlette <= 1.9 (path "/"
+    here) and carries it in root_path on Starlette 1.10+ (path "/mcp/").
+    _mount_relative_path normalizes both; we handle GET on the mount root
+    here, everything else passes through.
     """
-    if scope["type"] == "http" and scope["method"] == "GET" and scope["path"] == "/":
+    if scope["type"] == "http" and scope["method"] == "GET" and _mount_relative_path(scope) == "/":
         await _mcp_get_status(scope, receive, send)
         return
     await mcp_app(scope, receive, send)

@@ -76,14 +76,31 @@ def test_constants_present():
 
 
 def test_allowed_databases_exact():
-    """CFG-01: ALLOWED_DATABASES is the exact five names in exact order."""
+    """CFG-01: ALLOWED_DATABASES is the exact six names in exact order."""
     assert config.ALLOWED_DATABASES == (
         "zeeker-judgements",
         "pdpc",
         "sg-gov-newsrooms",
         "sglawwatch",
         "sg-law-cookies",
+        "sg-parliament",
     )
+
+
+def test_sg_parliament_terms_agreed_with_open_hansard():
+    """Open Hansard's maintainer agreed (19 December 2026) on this attribution,
+    word for word, and on summaries marked as Zeeker's own."""
+    attribution = (
+        "Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), "
+        "an unofficial archive."
+    )
+    assert "Source: " + attribution in config.DATABASE_DESCRIPTIONS["sg-parliament"]
+    policy = config.CONTENT_POLICIES[("sg-parliament", "hansard_reports")]
+    assert policy["source"] == attribution
+    assert policy["redistribution"] == "process-only"
+    assert "sg-parliament" not in config.SEARCH_DEFAULT_DATABASES
+    summary = config.COLUMN_DESCRIPTIONS["sg-parliament"]["hansard_reports"]["zeeker_summary"]
+    assert summary.startswith("Zeeker's own")
 
 
 def test_tool_trailer_matches_prd_verbatim():
