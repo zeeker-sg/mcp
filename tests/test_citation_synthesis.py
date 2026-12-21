@@ -62,6 +62,12 @@ _STUB_ROW_PER_TABLE: dict[tuple[str, str], dict] = {
         "decision_date": "2026-01-15",
         "source_url": "https://elit.example.test/123",
     },
+    ("zeeker-judgements", "citation_principles"): {
+        "cited_case": "Alpha v Beta [2001] 1 SLR 1",
+        "citing_citation": "[2026] SGHC 9",
+        "paragraph_number": 12,
+        "source_url": "https://elit.example.test/456",
+    },
     ("sg-parliament", "hansard_reports"): {
         "title": "Evidence (Amendment) Bill",
         "report_type": "Bill",

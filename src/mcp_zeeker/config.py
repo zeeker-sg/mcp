@@ -94,6 +94,12 @@ HIDDEN_TABLES: dict[str, set[str]] = {
 HIDDEN_COLUMNS: dict[str, set[str]] = {
     "*": {"id"},
     "zeeker-judgements.judgments_fragments": {"id", "judgment_id"},
+    "zeeker-judgements.citation_principles": {
+        "id",
+        "judgment_id",
+        "cited_judgment_id",
+        "fragment_id",
+    },
     "sglawwatch.about_singapore_law_fragments": {"id", "item_id"},
     "pdpc.enforcement_decisions_fragments": {"id", "parent_id"},
     "sg-law-cookies.judgment_issues": {"id", "judgment_id"},
@@ -169,6 +175,21 @@ LIGHT_COLUMNS: dict[str, list[str]] = {
         "paragraph_number",
         "class_name",
         "section_heading",
+    ],
+    # key_principle is heavy (process-only): see HEAVY_COLUMNS.
+    "zeeker-judgements.citation_principles": [
+        "citing_citation",
+        "cited_case",
+        "cited_citation",
+        "paragraph_number",
+        "issue",
+        "issue_group",
+        "precedential_weight",
+        "cited_court_level",
+        "cited_link_tier",
+        "source",
+        "caution",
+        "source_url",
     ],
     "pdpc.enforcement_decisions": [
         "title",
@@ -282,6 +303,13 @@ TABLE_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "zeeker-judgements": {
         "judgments_fragments": "Paragraph-level fragments of Singapore court judgment documents.",
+        "citation_principles": (
+            "What each cited case is cited for: one row per citing judgment and "
+            "cited case, with the issue and area of law. Model-written and "
+            "unverified (see each row's caution); the principle itself "
+            "(key_principle) often quotes the judgment, so it is returned only "
+            "on request and is process-only. Check the judgment at source_url."
+        ),
     },
     "sglawwatch": {
         "commentaries": "Curated Singapore legal commentaries and academic articles.",
@@ -497,6 +525,15 @@ CONTENT_POLICIES: dict[tuple[str, str], dict] = {
         "license_url": _ELIT_URL,
         "redistribution": "process-only",
     },
+    # key_principle is model-written but mostly quotes the judgment (86% of
+    # sampled SG-LegalCite principles more than half copied word for word,
+    # December 2026 check), so it carries the judgments' Crown Copyright posture.
+    ("zeeker-judgements", "citation_principles"): {
+        "source": "Singapore Supreme Court / Crown Copyright Singapore",
+        "license": "Crown Copyright Singapore",
+        "license_url": _ELIT_URL,
+        "redistribution": "process-only",
+    },
     ("pdpc", "enforcement_decisions_fragments"): {
         "source": "Personal Data Protection Commission (PDPC) Singapore",
         "license": _SODL_NAME,
@@ -609,6 +646,9 @@ CITATION_TEMPLATES: dict[tuple[str, str], str] = {
     ),
     ("zeeker-judgements", "judgments"): (
         "{case_name} {citation} ({court}, {decision_date}) — {source_url}"
+    ),
+    ("zeeker-judgements", "citation_principles"): (
+        "{cited_case} as cited in {citing_citation} at [{paragraph_number}] — {source_url}"
     ),
     ("pdpc", "enforcement_decisions"): (
         "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}"
@@ -783,6 +823,9 @@ HEAVY_COLUMNS: frozenset[str] = frozenset(
         "content_text",
         "full_text",
         "html_raw",
+        # zeeker-judgements.citation_principles: model-written principle that
+        # mostly quotes the judgment; process-only (CONTENT_POLICIES).
+        "key_principle",
         "footnote_text",
         "figure_descriptions",
         "text",
@@ -855,6 +898,13 @@ SEARCH_PREVIEW_OVERRIDES: dict[str, dict[str, str | None]] = {
     # which is desired — it's a taxonomy reference table, not a search target.
     # query_table and describe_table still work on it directly.
     "sg-law-cookies.unresolved_terms": {
+        "title": None,
+    },
+    # zeeker-judgements — citation_principles has no title candidate and is
+    # kept out of search on purpose: ~100k unverified, model-written rows would
+    # crowd judgments out of the result slots. query_table and describe_table
+    # reach it directly.
+    "zeeker-judgements.citation_principles": {
         "title": None,
     },
 }
