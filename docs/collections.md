@@ -177,18 +177,18 @@ Press releases and announcements from eight Singapore ministries and agencies.
 
 Also called: press release, media release, ministry, agency, announcement.
 
-License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) — **conflicting**: Upstream metadata reports 'All rights reserved' (MinLaw terms of use); the configured fallback says CC-BY-4.0. Pending data-steward decision..
+License: Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted — **conflicting**: Upstream metadata reports 'All rights reserved' (MinLaw terms of use); the configured fallback says CC-BY-4.0. Pending data-steward decision..
 
 | Table | Description | Operations | Text policy | Summary origin | Licence |
 |---|---|---|---|---|---|
-| `acra_news` | Press releases, speeches and announcements from ACRA, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
-| `agc_news` | Press releases, speeches and announcements from the Attorney-General's Chambers, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
-| `ccs_news` | Press releases, speeches and announcements from the Competition and Consumer Commission of Singapore, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
-| `ipos_news` | Press releases, speeches and announcements from IPOS, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
-| `judiciary_news` | Press releases, speeches and announcements from the Singapore Judiciary, with content type and courts, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
-| `mlaw_news` | Press releases, speeches and announcements from the Ministry of Law, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
-| `mom_news` | Press releases, speeches and announcements from the Ministry of Manpower, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
-| `pdpc_news` | Press releases, speeches and announcements from the PDPC, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
+| `acra_news` | Press releases, speeches and announcements from ACRA, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted |
+| `agc_news` | Press releases, speeches and announcements from the Attorney-General's Chambers, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted |
+| `ccs_news` | Press releases, speeches and announcements from the Competition and Consumer Commission of Singapore, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted |
+| `ipos_news` | Press releases, speeches and announcements from IPOS, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted |
+| `judiciary_news` | Press releases, speeches and announcements from the Singapore Judiciary, with content type and courts, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted |
+| `mlaw_news` | Press releases, speeches and announcements from the Ministry of Law, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted |
+| `mom_news` | Press releases, speeches and announcements from the Ministry of Manpower, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted |
+| `pdpc_news` | Press releases, speeches and announcements from the PDPC, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | process-only | unknown | Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted |
 
 Direct lookup:
 
