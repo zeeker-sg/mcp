@@ -287,3 +287,20 @@ async def test_describe_table_strips_hidden_columns(
         f"hidden_column {hidden_column!r} leaked from describe_table({database!r}, {table!r}); "
         f"columns: {sorted(col_names)!r}"
     )
+
+
+def test_no_join_or_route_config_names_a_hidden_table() -> None:
+    """CAT-1: the only server-side joins (fragment parents, passage-search
+    parents) and URL routes come from config, never from user input. None of
+    them may name a hidden table, so a hidden table cannot be reached as a
+    join target or fetch route either."""
+    routed: list[tuple[str, str]] = []
+    for mapping in (config.FRAGMENT_PARENTS, config.SEARCH_FRAGMENT_SOURCES):
+        for key, meta in mapping.items():
+            database, table = key.split(".", 1)
+            routed += [(database, table), (database, meta["parent_table"])]
+    for key in (*config.URL_COLUMNS, *config.LIGHT_COLUMNS, *config.SEARCH_PREVIEW_OVERRIDES):
+        routed.append(tuple(key.split(".", 1)))
+    routed += list(config.CITATION_TEMPLATES)
+    leaked = [(db, t) for db, t in routed if t in hidden_tables_for(db)]
+    assert leaked == []
