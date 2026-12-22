@@ -1,0 +1,386 @@
+"""
+COMPAT-1 / matrix row 10 — a STRICT legacy client replays today's server.
+
+A client built against 3171d2f is modelled two independent ways:
+
+* pydantic models with ``extra="forbid"`` for the envelope, provenance and
+  pagination blocks (unknown keys are a hard failure, as in a generated client);
+* ``jsonschema`` validation of every structured result against the frozen legacy
+  ``outputSchema`` in tests/fixtures/contract/legacy_3171d2f/tools.json.
+
+Every scenario in tests/perf/harness.py is replayed (all six tools). For each call
+the structured content AND the text block are checked: no unknown key, no row key
+the legacy golden did not have, and no null where the legacy golden had no key
+(listed corrections in expected_corrections.json apply). The text block must parse
+to exactly the structured content.
+
+Also here: a genuine 3171d2f cursor is still accepted; the tool contract
+(schemas, annotations, TOOL_TRAILER, server name, /mcp/, X-Request-ID) is stable
+across protocol versions 2025-06-18, 2025-11-25 and 2026-07-28; and all 11 error
+codes are table-driven through the real tool surface.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import jsonschema
+import pytest
+from pydantic import BaseModel, ConfigDict
+
+from mcp_zeeker import config
+from mcp_zeeker.core.errors import CATALOG
+from tests._served_app import (
+    ACCEPT,
+    LEGACY,
+    MODERN,
+    RecordingUpstream,
+    make_app,
+    modern_meta,
+    parse,
+    rpc_request,
+    served,
+)
+from tests.perf.contract import expected_golden
+from tests.perf.harness import (
+    CONTRACT_DIR,
+    ERROR_SCENARIOS,
+    SCENARIOS,
+    Scenario,
+    freeze_retrieved_at,
+    legacy_env,
+    run_calls,
+)
+
+LEGACY_TOOLS = {t["name"]: t for t in json.loads((CONTRACT_DIR / "tools.json").read_text())}
+VERSIONS = (*LEGACY, MODERN)
+
+# ---------------------------------------------------------------------------
+# The strict client
+# ---------------------------------------------------------------------------
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Provenance(_Strict):
+    source: str
+    database: str | None
+    table: str | None
+    retrieved_at: str
+    license: str
+    license_url: str | None = None
+    attribution: str
+
+
+class Pagination(_Strict):
+    next_cursor: str | None = None
+    next_offset: int | None = None
+    total: int | None = None
+    truncated: bool = False
+    failed_tables: int = 0
+    upstream_total_hits: dict[str, int] = {}
+
+
+class Envelope(_Strict):
+    data: list[dict[str, Any]]
+    provenance: Provenance
+    pagination: Pagination | None = None
+
+
+def _null_paths(obj: Any, path: str = "") -> set[str]:
+    out: set[str] = set()
+    if obj is None:
+        out.add(path)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            out |= _null_paths(v, f"{path}/{k}")
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            out |= _null_paths(v, f"{path}/{i}")
+    return out
+
+
+def _key_paths(obj: Any, path: str = "") -> set[str]:
+    out: set[str] = set()
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out.add(f"{path}/{k}")
+            out |= _key_paths(v, f"{path}/{k}")
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            out |= _key_paths(v, f"{path}/{i}")
+    return out
+
+
+def strict_check(tool: str, record: dict, golden: dict | None) -> None:
+    assert record["is_error"] is False, record["text_blocks"]
+    structured = record["structured_content"]
+    Envelope.model_validate(structured)
+    jsonschema.validate(structured, LEGACY_TOOLS[tool]["outputSchema"])
+    assert len(record["text_blocks"]) == 1
+    assert json.loads(record["text_blocks"][0]) == structured
+    if golden is None:
+        return
+    gold = golden["structured_content"]
+    gold_keys = set().union(*(set(r) for r in gold["data"])) if gold["data"] else set()
+    for row in structured["data"]:
+        assert set(row) <= gold_keys, f"{tool}: unknown row key {set(row) - gold_keys}"
+    new_keys = _key_paths(structured) - _key_paths(gold)
+    assert not new_keys, f"{tool}: keys absent from the legacy golden: {sorted(new_keys)[:5]}"
+    new_nulls = {p for p in _null_paths(structured) - _null_paths(gold)}
+    assert not new_nulls, f"{tool}: new null fields {sorted(new_nulls)[:5]}"
+
+
+def test_strict_models_reject_unknown_keys():
+    """The checker is not vacuous: one extra key anywhere fails it."""
+    gold = expected_golden("payloads/query_table_light.json")[0]
+    bad = json.loads(json.dumps(gold["structured_content"]))
+    bad["provenance"]["extra"] = 1
+    with pytest.raises(Exception):
+        Envelope.model_validate(bad)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad, LEGACY_TOOLS["query_table"]["outputSchema"])
+    rec = {**gold, "structured_content": {**gold["structured_content"], "data": [{"zz": None}]}}
+    rec["text_blocks"] = [json.dumps(rec["structured_content"])]
+    with pytest.raises(AssertionError):
+        strict_check("query_table", rec, gold)
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s.name)
+async def test_strict_legacy_client_replays_every_scenario(scenario, monkeypatch):
+    freeze_retrieved_at(monkeypatch)
+    golden = expected_golden(f"payloads/{scenario.name}.json")
+    async with legacy_env(failures=scenario.failures) as env:
+        recs = await run_calls(env.client, scenario.calls)
+    assert {r["tool"] for r in recs} <= set(LEGACY_TOOLS)
+    for rec, gold in zip(recs, golden, strict=True):
+        strict_check(rec["tool"], rec, gold)
+
+
+def test_scenarios_cover_all_six_tools():
+    assert {tool for sc in SCENARIOS for tool, _ in sc.calls} == set(LEGACY_TOOLS)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+async def test_strict_client_over_asgi_every_protocol_version(version, monkeypatch):
+    """The same strict check on the wire (SSE/JSON over the production app)."""
+    freeze_retrieved_at(monkeypatch)
+    async with served(monkeypatch) as (client, _up):
+        for sc in SCENARIOS:
+            if sc.failures or len(sc.calls) != 1:
+                continue
+            tool, args = sc.calls[0]
+            headers, body = rpc_request(
+                version, "tools/call", {"name": tool, "arguments": args}, name=tool
+            )
+            resp = await client.post("/mcp/", headers=headers, content=body)
+            assert resp.status_code == 200 and resp.headers.get("x-request-id")
+            result = parse(resp)["result"]
+            rec = {
+                "is_error": bool(result.get("isError")),
+                "structured_content": result.get("structuredContent"),
+                "text_blocks": [c.get("text") for c in result["content"]],
+            }
+            strict_check(tool, rec, expected_golden(f"payloads/{sc.name}.json")[0])
+
+
+# ---------------------------------------------------------------------------
+# A genuine 3171d2f cursor is still accepted
+# ---------------------------------------------------------------------------
+
+# Minted by the 3171d2f server and frozen in the legacy golden (second call of the
+# cursor round-trip). Copied here so a golden edit cannot silently change it.
+LEGACY_CURSOR_GOLDEN = "payloads/query_table_cursor_roundtrip.json"
+
+
+def _legacy_cursor() -> str:
+    raw = json.loads((CONTRACT_DIR / LEGACY_CURSOR_GOLDEN).read_text())
+    return raw[1]["arguments"]["cursor"]
+
+
+async def test_old_3171d2f_cursor_is_accepted_and_returns_the_same_page(monkeypatch):
+    freeze_retrieved_at(monkeypatch)
+    cursor = _legacy_cursor()
+    assert cursor and cursor == expected_golden(LEGACY_CURSOR_GOLDEN)[1]["arguments"]["cursor"]
+    args = {"database": "pdpc", "table": "enforcement_decisions", "limit": 2, "cursor": cursor}
+    async with legacy_env() as env:  # fresh process state: no prior first page
+        recs = await run_calls(env.client, (("query_table", args),))
+    gold = expected_golden(LEGACY_CURSOR_GOLDEN)[1]
+    strict_check("query_table", recs[0], gold)
+    assert recs[0]["structured_content"] == gold["structured_content"]
+
+
+# ---------------------------------------------------------------------------
+# Tool contract across protocol versions
+# ---------------------------------------------------------------------------
+
+
+def _assert_tool_contract(tools: list[dict]) -> None:
+    by_name = {t["name"]: t for t in tools}
+    assert set(by_name) == set(LEGACY_TOOLS)
+    for name, legacy in LEGACY_TOOLS.items():
+        now = by_name[name]
+        assert now["outputSchema"] == legacy["outputSchema"], name
+        # the wire omits null annotation hints; the legacy dump kept them as None
+        legacy_ann = {k: v for k, v in legacy["annotations"].items() if v is not None}
+        now_ann = {k: v for k, v in (now.get("annotations") or {}).items() if v is not None}
+        assert now_ann == legacy_ann, name
+        assert (now["description"] or "").rstrip().endswith(config.TOOL_TRAILER), name
+        # input: every legacy argument still accepted with the same schema; nothing
+        # newly required (additions are optional)
+        old_in, new_in = legacy["inputSchema"], now["inputSchema"]
+        for prop, schema in old_in["properties"].items():
+            assert prop in new_in["properties"], (name, prop)
+        assert set(new_in.get("required", [])) == set(old_in.get("required", [])), name
+
+
+async def _tools_list_and_name(client, version: str) -> tuple[list[dict], str, str]:
+    if version == MODERN:
+        headers, body = rpc_request(version, "server/discover", {"_meta": modern_meta()})
+        resp = await client.post("/mcp/", headers=headers, content=body)
+        meta = parse(resp)["result"]["_meta"]
+        name = meta["io.modelcontextprotocol/serverInfo"]["name"]
+    else:
+        body = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": version,
+                    "capabilities": {},
+                    "clientInfo": {"name": "strict-client", "version": "1"},
+                },
+            }
+        )
+        resp = await client.post(
+            "/mcp/", headers={"content-type": "application/json", "accept": ACCEPT}, content=body
+        )
+        result = parse(resp)["result"]
+        assert result["protocolVersion"] == version
+        name = result["serverInfo"]["name"]
+    rid = resp.headers.get("x-request-id")
+    headers, body = rpc_request(version, "tools/list")
+    resp = await client.post("/mcp/", headers=headers, content=body)
+    assert resp.headers.get("x-request-id")
+    return parse(resp)["result"]["tools"], name, rid
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+async def test_tool_contract_stable_across_protocol_versions_asgi(version, monkeypatch):
+    async with served(monkeypatch) as (client, _up):
+        tools, name, rid = await _tools_list_and_name(client, version)
+    assert name == "zeeker" and rid
+    _assert_tool_contract(tools)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+async def test_tool_contract_stable_across_protocol_versions_live(version, live_server):
+    """Same contract against a real uvicorn socket at /mcp (no trailing slash is
+    the published URL; Caddy rewrites it, uvicorn redirects it)."""
+    assert live_server.endswith("/mcp/")
+    async with httpx.AsyncClient(base_url=live_server.removesuffix("/mcp/")) as client:
+
+        class _Prefixed:
+            async def post(self, path, **kw):
+                return await client.post(path, **kw)
+
+        tools, name, rid = await _tools_list_and_name(_Prefixed(), version)
+    assert name == "zeeker" and rid
+    _assert_tool_contract(tools)
+
+
+# ---------------------------------------------------------------------------
+# All 11 error codes, table-driven through the real tool surface
+# ---------------------------------------------------------------------------
+
+_BY_CODE: dict[str, tuple[str, Scenario]] = {}
+for _code, _label, _sc in ERROR_SCENARIOS:
+    _BY_CODE.setdefault(_code, (_label, _sc))
+
+QUERY_TIMEOUT_SCENARIO = Scenario(
+    "query_table_timeout",
+    (("query_table", {"database": "zeeker-judgements", "table": "judgments"}),),
+    failures={"/zeeker-judgements/judgments.json": "timeout"},
+)
+
+TOOL_CODES = [c for c in CATALOG if c not in ("rate_limited", "query_timeout")]
+
+
+def test_eleven_codes_and_table_is_complete():
+    assert len(CATALOG) == 11 and len(set(CATALOG)) == 11
+    assert set(TOOL_CODES) <= set(_BY_CODE)
+
+
+def _echo_candidates(args: dict) -> list[str]:
+    vals: list[str] = []
+    for k, v in args.items():
+        if k in ("database", "table"):
+            continue  # public names may legitimately appear in no literal anyway
+        if isinstance(v, str) and len(v.strip()) >= 4:
+            vals.append(v)
+    return vals
+
+
+@pytest.mark.parametrize("code", TOOL_CODES)
+async def test_error_code_in_memory(code):
+    label, sc = _BY_CODE[code]
+    async with legacy_env(failures=sc.failures) as env:
+        recs = await run_calls(env.client, sc.calls)
+    rec = recs[-1]
+    gold = expected_golden(f"errors/{label}.json")["calls"][-1]
+    assert rec["is_error"] and rec["structured_content"] is None
+    assert rec["text_blocks"] == gold["text_blocks"]
+    assert rec["text_blocks"][0].startswith(f"{code}: ")
+    for value in _echo_candidates(sc.calls[-1][1]):
+        assert value not in rec["text_blocks"][0]
+
+
+@pytest.mark.parametrize("code", TOOL_CODES)
+@pytest.mark.parametrize("version", (LEGACY[0], MODERN))
+async def test_error_code_over_asgi_carries_request_id(code, version, monkeypatch):
+    label, sc = _BY_CODE[code]
+    gold_text = expected_golden(f"errors/{label}.json")["calls"][-1]["text_blocks"][0]
+    upstream = RecordingUpstream(failures=dict(sc.failures))
+    async with served(monkeypatch, upstream=upstream) as (client, _up):
+        tool, args = sc.calls[-1]
+        headers, body = rpc_request(
+            version, "tools/call", {"name": tool, "arguments": args}, name=tool
+        )
+        resp = await client.post("/mcp/", headers=headers, content=body)
+    rid = resp.headers["x-request-id"]
+    result = parse(resp)["result"]
+    assert result["isError"] is True and result.get("structuredContent") is None
+    assert result["content"][0]["text"] == f"{gold_text} [request_id: {rid}]"
+
+
+async def test_rate_limited_code_over_asgi(monkeypatch):
+    t = [0.0]
+    app = make_app(lambda: t[0])
+    async with served(monkeypatch, app=app) as (client, _up):
+        headers, body = rpc_request(LEGACY[0], "tools/list")
+        headers["x-forwarded-for"] = "198.51.100.77"
+        for _ in range(config.RATE_BURST):
+            assert (await client.post("/mcp/", headers=headers, content=body)).status_code == 200
+        resp = await client.post("/mcp/", headers=headers, content=body)
+    assert resp.status_code == 429
+    err = resp.json()["error"]
+    assert err["code"] == "rate_limited" and err["request_id"] == resp.headers["x-request-id"]
+    assert resp.headers["retry-after"] == str(err["retry_after_seconds"])
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "query_timeout is catalogued but no tool emits it: query_table maps an upstream "
+        "timeout to upstream_unavailable (owned by the search/pagination PR, not PR 12)"
+    ),
+)
+async def test_query_timeout_code_in_memory():
+    async with legacy_env(failures=QUERY_TIMEOUT_SCENARIO.failures) as env:
+        recs = await run_calls(env.client, QUERY_TIMEOUT_SCENARIO.calls)
+    assert recs[-1]["text_blocks"][0].startswith("query_timeout: ")
