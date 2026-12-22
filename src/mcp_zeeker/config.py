@@ -1590,6 +1590,19 @@ SEARCH_SNIPPET_SUPPRESSED: frozenset[str] = frozenset(
     t.key for t in _PUBLIC_TABLES if t.record_search is not None and not t.record_search.snippet
 )
 
+# EVID-1: tables whose rows are distinct records even when they share a URL,
+# so bm25_rrf fusion never collapses two rows of the SAME list for them
+# (fusion across lists is unchanged). Scoped to the guidance tables only:
+# every other table keeps the 3171d2f behaviour until a relevance comparison
+# decides otherwise (e.g. judgment_issues rows of one judgment). Keyed
+# "<db>.<table>" (the list's own table).
+SEARCH_RRF_DISTINCT_WITHIN_LIST: frozenset[str] = frozenset(
+    {
+        "pdpc.guidance_by_topic",
+        "pdpc.regulatory_guidance",
+    }
+)
+
 # D4-06: wall-clock budget (seconds) for the whole per-search upstream
 # fan-out. Targets that have not answered when it expires are cancelled;
 # `core.search.fan_out_search` counts them as failures so a cancelled table
@@ -1643,8 +1656,12 @@ SEARCH_FAN_OUT_TIMEOUT_S: float = (
 
 def _int_env(name: str, default: int, minimum: int) -> int:
     raw = os.getenv(name, "").strip()
-    if raw.isdigit() and int(raw) >= minimum:
-        return int(raw)
+    try:
+        value = int(raw) if raw.isdigit() else None
+    except ValueError:  # isdigit() accepts e.g. "²" and >4300-digit strings
+        value = None
+    if value is not None and value >= minimum:
+        return value
     return default
 
 
