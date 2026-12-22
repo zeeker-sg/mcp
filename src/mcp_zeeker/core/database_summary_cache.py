@@ -72,6 +72,10 @@ class DatabaseSummaryCache:
         self._locks_guard = anyio.Lock()
         # Last drift fingerprint logged per DB (rate limit: one event per change).
         self._drift_logged: dict[str, str] = {}
+        # Last failed refresh per DB: (monotonic finish time, exception). Callers
+        # that queued behind that refresh share its failure instead of each
+        # retrying upstream in turn (single-flight holds for failures too).
+        self._last_failure: dict[str, tuple[float, BaseException]] = {}
 
     @classmethod
     def current(cls) -> DatabaseSummaryCache:
@@ -143,8 +147,13 @@ class DatabaseSummaryCache:
         # coroutine fetches; concurrent waiters get the result after the
         # holder completes (single-flight — still one upstream request).
         lock = await self._get_lock(db)
+        arrived = time.monotonic()
 
         async with lock:
+            failure = self._last_failure.get(db)
+            if failure is not None and failure[0] >= arrived:
+                # The refresh this caller queued behind has just failed.
+                raise failure[1]
             # Double-check after acquiring: another task may have refreshed.
             now2 = time.monotonic()
             cached2 = self._data.get(db)
@@ -162,7 +171,9 @@ class DatabaseSummaryCache:
                     summary = await self._client.get_database(db)
                 self._data[db] = summary
                 self._last_fetch[db] = time.monotonic()
-            except Exception:
+                self._last_failure.pop(db, None)
+            except Exception as exc:
+                self._last_failure[db] = (time.monotonic(), exc)
                 log.warning("database_summary_cache_refresh_failed", database=db)
                 # PUB-1: no stale-on-error. Re-raise like a cold miss.
                 raise

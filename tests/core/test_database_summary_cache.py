@@ -239,3 +239,56 @@ async def test_cache_isolated_per_context(httpx_mock: pytest_httpx.HTTPXMock):
         DatabaseSummaryCache.reset(token1)
         DatasetteClient.reset(token)
         DatabaseSummaryCache.clear_singleton()
+
+
+async def test_waiters_behind_a_failed_refresh_share_its_failure(
+    httpx_mock: pytest_httpx.HTTPXMock,
+):
+    """PUB-1 + single-flight: callers queued behind a refresh that fails get
+    that failure; they do not each retry upstream in turn (no extra dispatch)
+    and never fall back to the expired summary."""
+    import anyio
+
+    from mcp_zeeker.core.datasette_client import UpstreamCallFailed
+
+    gate = anyio.Event()
+    calls = {"n": 0}
+    healthy = {"v": False}
+
+    async def _respond(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1 or healthy["v"]:
+            return httpx.Response(200, json=_sample_payload())
+        await gate.wait()
+        return httpx.Response(502)
+
+    httpx_mock.add_callback(_respond, url=_db_url("zeeker-judgements"), is_reusable=True)
+
+    async with httpx.AsyncClient(base_url=config.UPSTREAM_URL) as http:
+        cache = DatabaseSummaryCache(DatasetteClient(http), ttl=300)
+        await cache.get_database("zeeker-judgements")
+        cache._last_fetch["zeeker-judgements"] = float("-inf")  # expire it
+        outcomes: list[str] = []
+
+        async def _reader() -> None:
+            try:
+                await cache.get_database("zeeker-judgements")
+                outcomes.append("served")
+            except UpstreamCallFailed:
+                outcomes.append("failed")
+
+        async with anyio.create_task_group() as tg:
+            for _ in range(3):
+                tg.start_soon(_reader)
+            await anyio.sleep(0.05)
+            gate.set()
+
+        assert outcomes == ["failed"] * 3
+        refresh_requests = calls["n"] - 1
+        assert refresh_requests <= 2  # ONE refresh (DatasetteClient retries once)
+
+        # A later caller is not poisoned: it starts its own refresh.
+        healthy["v"] = True
+        await anyio.sleep(0.001)
+        summary = await cache.get_database("zeeker-judgements")
+        assert summary.tables[0].name == "judgments"

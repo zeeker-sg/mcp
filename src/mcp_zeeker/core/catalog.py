@@ -245,6 +245,10 @@ class TableDecl:
     record_search: RecordSearch | None = None
     passage_search: PassageSearch | None = None
     fragment_of: FragmentRoute | None = None
+    # Per-table licence override as (name, url); None = the database licence.
+    # The served `_license` stays per database (LICENSES); a table whose terms
+    # differ is declared here first, so the difference is reviewable.
+    license: tuple[str, str] | None = None
 
     @property
     def key(self) -> str:
@@ -353,6 +357,15 @@ class Catalog:
             (c for c in self.collections if c.database == database and table in c.tables),
             None,
         )
+
+    def license_for(self, database: str, table: str) -> tuple[str, str] | None:
+        """Effective (name, url) licence of a declared table: its own override,
+        else its database's. None when neither is declared."""
+        decl = self.table(database, table)
+        if decl is not None and decl.license is not None:
+            return decl.license
+        db = self.database(database)
+        return db.license if db is not None else None
 
     def public_decl(self, database: str, table: str) -> TableDecl | None:
         """The declaration if `database.table` has at least one operation."""

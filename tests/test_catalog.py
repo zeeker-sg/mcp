@@ -33,6 +33,9 @@ from mcp_zeeker.core.config_lookup import hidden_columns_for, public_surface
 from mcp_zeeker.core.datasette_client import DatabaseSummary
 from tests.perf.harness import FakeUpstream, freeze_retrieved_at
 
+# Acceptance evidence runs without the test-stub FTS sidecar synthesis.
+pytestmark = pytest.mark.strict_fts_index
+
 _FIXTURES = pathlib.Path(__file__).parent / "fixtures" / "catalog"
 SNAPSHOT = json.loads((_FIXTURES / "schema_snapshot.json").read_text())["databases"]
 PINS = json.loads((_FIXTURES / "revision_pins.json").read_text())

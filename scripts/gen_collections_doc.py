@@ -67,15 +67,16 @@ def render(catalog: Catalog) -> str:
         if c.review.status is not ReviewStatus.GRANDFATHERED:
             out += [f"Review: **{c.review.status.value}** — {_cell(c.review.note)}", ""]
         out += [
-            "| Table | Description | Operations | Text policy | Summary origin |",
-            "|---|---|---|---|---|",
+            "| Table | Description | Operations | Text policy | Summary origin | Licence |",
+            "|---|---|---|---|---|---|",
         ]
         for name in c.tables:
             t = catalog.table(c.database, name)
             ops = ", ".join(label for op, label in _OPS if op in t.operations) or "none"
+            lic = catalog.license_for(c.database, t.table)
             out.append(
                 f"| `{t.table}` | {_cell(t.description)} | {ops} | {t.text_policy} | "
-                f"{t.summary_origin.value} |"
+                f"{t.summary_origin.value} | {_cell(lic[0]) if lic else 'undeclared'} |"
             )
         if c.lookups:
             out += ["", "Direct lookup:", ""]
@@ -85,13 +86,20 @@ def render(catalog: Catalog) -> str:
             out += [f"- {_cell(item)}" for item in c.limitations]
         attributions = sorted({catalog.table(c.database, n).attribution for n in c.tables})
         out += ["", "Attribution: " + " ".join(_cell(a) for a in attributions)]
-    withheld = [w for w in catalog.withheld if w.review.status is not ReviewStatus.GRANDFATHERED]
+    # Routes withdrawn by this release (each has a CHANGELOG migration note).
+    # Platform bookkeeping tables are never public and are not listed by name.
+    withheld = [
+        w
+        for w in catalog.withheld
+        if w.review.status is ReviewStatus.WITHDRAWN and w.review.note != "never public"
+    ]
     out += [
         "",
-        "## Withheld",
+        "## Withdrawn routes",
         "",
-        "These upstream tables are not public. A request naming one gets the same "
-        "`unknown_table` error as a table that does not exist.",
+        "These upstream tables were public before and are withdrawn. A request naming "
+        "one gets the same `unknown_table` error as a table that does not exist. "
+        "Platform bookkeeping tables are never public.",
         "",
         "| Table | Status | Reason |",
         "|---|---|---|",

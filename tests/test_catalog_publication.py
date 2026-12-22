@@ -9,7 +9,9 @@ fixtures it exposes:
   (`judgments`, `judgments_fragments`, `headlines`), returned in EVERY row
   whatever `_col=` asked for (an upstream that ignores projections);
 - an unreviewed column inside an approved table's FTS INDEX
-  (`sglawwatch.headlines_fts` gains `zz_mrk_q7_idx`).
+  (`sglawwatch.headlines_fts` gains `zz_mrk_q7_idx`);
+- `/-/metadata.json` descriptions for the unreviewed table and column
+  (metadata is display text, never a visibility input).
 
 No marker may appear in any tool response, error message or captured log
 record for calls that do not themselves name the marker. A caller naming an
@@ -36,6 +38,9 @@ from mcp_zeeker.core.fragment_join import ParentPKCache
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.server import mcp
 from tests.perf.harness import FIXTURES, FakeUpstream, _load, freeze_retrieved_at
+
+# Acceptance evidence runs without the test-stub FTS sidecar synthesis.
+pytestmark = pytest.mark.strict_fts_index
 
 TABLE = "zz_mrk_q7_table"
 COL = "zz_mrk_q7_col"
@@ -92,6 +97,20 @@ class MarkerUpstream(FakeUpstream):
         path = request.url.path
         params = request.url.params
         parts = [p for p in path.split("/") if p]
+        if path == "/-/metadata.json":
+            resp = super()._route(request)
+            meta = copy.deepcopy(resp.json()) if resp.status_code == 200 else {}
+            dbs = meta.setdefault("databases", {})
+            for db, table in (
+                ("zeeker-judgements", TABLE),
+                ("zeeker-judgements", "judgments"),
+                ("sglawwatch", "headlines"),
+            ):
+                tmeta = dbs.setdefault(db, {}).setdefault("tables", {}).setdefault(table, {})
+                if table == TABLE:
+                    tmeta["description"] = f"described {VALUE}"
+                tmeta.setdefault("columns", {})[COL] = f"column {VALUE}"
+            return httpx.Response(200, json=meta)
         if len(parts) == 1 and parts[0].endswith(".json") and "sql" not in params:
             db = parts[0][: -len(".json")]
             resp = super()._route(request)

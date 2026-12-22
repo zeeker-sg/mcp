@@ -36,11 +36,13 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
   order column goes, a search channel when its link or index goes.
-- **Withdrawn direct routes.** `pdpc.guidance_by_topic_fragments`,
-  `pdpc.regulatory_guidance_fragments` (pending review: a direct read
-  returned a timestamp-only `_citation`), `sglawwatch.commentaries_fragments`
-  (pending review) and `sg-law-cookies.unresolved_terms` (no record locator,
-  so no citation) are withheld from every tool.
+- **Withdrawn direct routes** (review status `withdrawn`).
+  `pdpc.guidance_by_topic_fragments` and
+  `pdpc.regulatory_guidance_fragments` (a direct read returned a
+  timestamp-only `_citation`) and `sglawwatch.commentaries_fragments` have
+  no reviewed text policy or parent join; reopening them awaits data-steward
+  review. `sg-law-cookies.unresolved_terms` has no record locator, so no
+  citation. All four are withheld from every tool.
 - **No stale visibility.** `DatabaseSummaryCache` no longer serves an
   expired `/{db}.json` summary — not to callers waiting on a refresh, not
   after a failed refresh. The summary decides visibility, so a stale copy
@@ -54,11 +56,13 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
-  (public at 3171d2f), `pending` (the guidance search opening, and the three
-  fragment tables above) or `withdrawn`. No reviewer is recorded yet.
-- **Licences.** Licence and attribution are per table. `sg-gov-newsrooms`
-  is flagged `conflicting` in the catalog pending review; its output is
-  unchanged.
+  (public at 3171d2f), `pending` (only the PDPC guidance search opening,
+  served in its metadata-only safe form) or `withdrawn`. No reviewer is
+  recorded yet.
+- **Licences.** Attribution is declared per table; a table may declare its
+  own licence (none does yet, so every table inherits its database's and the
+  served `_license` is unchanged). `sg-gov-newsrooms` is flagged
+  `conflicting` in the catalog pending review; its output is unchanged.
 
 **Migration notes.**
 

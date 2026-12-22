@@ -18,7 +18,7 @@ def test_collections_page_names_every_collection_and_withheld_route() -> None:
     for c in config.CATALOG.collections:
         assert f"(`{c.id}`)" in text
     for w in config.CATALOG.withheld:
-        if w.review.status.value != "grandfathered":
-            assert f"`{w.database}.{w.table}`" in text
+        listed = f"`{w.database}.{w.table}`" in text
+        assert listed == (w.review.note != "never public"), w.key
     assert config.OPEN_HANSARD_ATTRIBUTION in text
     assert "conflicting" in text  # newsroom license flag is visible to readers

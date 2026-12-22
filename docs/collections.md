@@ -24,9 +24,9 @@ Also called: judgment, judgement, case law, court decision, grounds of decision.
 
 License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
-| Table | Description | Operations | Text policy | Summary origin |
-|---|---|---|---|---|
-| `judgments` | Singapore court judgments: citation, case name, court, decision date, subject tags and a summary, with the judgment on eLitigation (source_url). The judgment text is process-only. | query_table, search, passage search, fetch | process-only | unknown |
+| Table | Description | Operations | Text policy | Summary origin | Licence |
+|---|---|---|---|---|---|
+| `judgments` | Singapore court judgments: citation, case name, court, decision date, subject tags and a summary, with the judgment on eLitigation (source_url). The judgment text is process-only. | query_table, search, passage search, fetch | process-only | unknown | CC-BY-4.0 |
 
 Direct lookup:
 
@@ -48,9 +48,9 @@ Also called: cited for, citing cases, citation principles, why was a case cited.
 
 License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
-| Table | Description | Operations | Text policy | Summary origin |
-|---|---|---|---|---|
-| `citation_principles` | What each cited case is cited for: one row per citing judgment and cited case, with the issue and area of law. Model-written and unverified (see each row's caution); the principle itself (key_principle) often quotes the judgment, so it is returned only on request and is process-only. Check the judgment at source_url. | query_table | process-only | model_extraction |
+| Table | Description | Operations | Text policy | Summary origin | Licence |
+|---|---|---|---|---|---|
+| `citation_principles` | What each cited case is cited for: one row per citing judgment and cited case, with the issue and area of law. Model-written and unverified (see each row's caution); the principle itself (key_principle) often quotes the judgment, so it is returned only on request and is process-only. Check the judgment at source_url. | query_table | process-only | model_extraction | CC-BY-4.0 |
 
 Direct lookup:
 
@@ -72,11 +72,11 @@ Also called: case summary, case note, law cookie, legal issue, holding.
 
 License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
-| Table | Description | Operations | Text policy | Summary origin |
-|---|---|---|---|---|
-| `cookies` | Curated Singapore law cookies — concise summaries of legal developments with significance ratings and Folio taxonomy tags. | query_table, search, fetch | allowed | unknown |
-| `judgment_issues` | Issues extracted from Singapore court judgments — each issue has a question, holding, and reasoning. | query_table, search, fetch | process-only | unknown |
-| `judgments` | Singapore court judgment metadata — citation, case name, court, judges, parties, legislation, and cases cited. | query_table, search, fetch | unreviewed | none |
+| Table | Description | Operations | Text policy | Summary origin | Licence |
+|---|---|---|---|---|---|
+| `cookies` | Curated Singapore law cookies — concise summaries of legal developments with significance ratings and Folio taxonomy tags. | query_table, search, fetch | allowed | unknown | CC-BY-4.0 |
+| `judgment_issues` | Issues extracted from Singapore court judgments — each issue has a question, holding, and reasoning. | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
+| `judgments` | Singapore court judgment metadata — citation, case name, court, judges, parties, legislation, and cases cited. | query_table, search, fetch | unreviewed | none | CC-BY-4.0 |
 
 Limitations:
 
@@ -93,10 +93,10 @@ Also called: commentary, article, academic, About Singapore Law, reference.
 
 License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
-| Table | Description | Operations | Text policy | Summary origin |
-|---|---|---|---|---|
-| `commentaries` | Curated Singapore legal commentaries and academic articles. | query_table, search, fetch | process-only | unknown |
-| `about_singapore_law` | About Singapore Law: the Singapore Academy of Law's reference chapters on Singapore law, by section, with the chapter page (item_url). | query_table, search, passage search, fetch | unreviewed | none |
+| Table | Description | Operations | Text policy | Summary origin | Licence |
+|---|---|---|---|---|---|
+| `commentaries` | Curated Singapore legal commentaries and academic articles. | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
+| `about_singapore_law` | About Singapore Law: the Singapore Academy of Law's reference chapters on Singapore law, by section, with the chapter page (item_url). | query_table, search, passage search, fetch | unreviewed | none | CC-BY-4.0 |
 
 Limitations:
 
@@ -113,9 +113,9 @@ Also called: news, headline, press report.
 
 License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
-| Table | Description | Operations | Text policy | Summary origin |
-|---|---|---|---|---|
-| `headlines` | Singapore legal news headlines from third-party publishers, with a summary and the publisher's link (source_link). | query_table, search, fetch | process-only | unknown |
+| Table | Description | Operations | Text policy | Summary origin | Licence |
+|---|---|---|---|---|---|
+| `headlines` | Singapore legal news headlines from third-party publishers, with a summary and the publisher's link (source_link). | query_table, search, fetch | process-only | unknown | CC-BY-4.0 |
 
 Limitations:
 
@@ -131,9 +131,9 @@ Also called: PDPC decision, enforcement, financial penalty, undertaking, PDPA br
 
 License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
-| Table | Description | Operations | Text policy | Summary origin |
-|---|---|---|---|---|
-| `enforcement_decisions` | PDPC enforcement decisions and regulatory actions on personal data protection. | query_table, search, passage search, fetch | unreviewed | unknown |
+| Table | Description | Operations | Text policy | Summary origin | Licence |
+|---|---|---|---|---|---|
+| `enforcement_decisions` | PDPC enforcement decisions and regulatory actions on personal data protection. | query_table, search, passage search, fetch | unreviewed | unknown | CC-BY-4.0 |
 
 Direct lookup:
 
@@ -155,10 +155,10 @@ License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Review: **pending** — Opened after 3171d2f by the EVID-1 guidance repair. Safe position until data-steward review of the guidance text policy: titles/topics/summaries are matched, the preview carries metadata only (summary null), match_context is suppressed, no passage channel, no URL fetch.
 
-| Table | Description | Operations | Text policy | Summary origin |
-|---|---|---|---|---|
-| `guidance_by_topic` | PDPC guidance by topic: publications, templates and checklists (for example the Deemed Consent Checklist). Recommendations, not enforcement findings. Cite page_url; pdf_url is often empty. For a known document use query_table with an exact filter on title. | query_table, search | unreviewed | unknown |
-| `regulatory_guidance` | PDPC regulatory guidance: advisory guidelines, practical guidance and industry-led guidelines. Recommendations, not enforcement findings. Cite page_url. For a known document use query_table with an exact filter on title. | query_table, search | unreviewed | unknown |
+| Table | Description | Operations | Text policy | Summary origin | Licence |
+|---|---|---|---|---|---|
+| `guidance_by_topic` | PDPC guidance by topic: publications, templates and checklists (for example the Deemed Consent Checklist). Recommendations, not enforcement findings. Cite page_url; pdf_url is often empty. For a known document use query_table with an exact filter on title. | query_table, search | unreviewed | unknown | CC-BY-4.0 |
+| `regulatory_guidance` | PDPC regulatory guidance: advisory guidelines, practical guidance and industry-led guidelines. Recommendations, not enforcement findings. Cite page_url. For a known document use query_table with an exact filter on title. | query_table, search | unreviewed | unknown | CC-BY-4.0 |
 
 Direct lookup:
 
@@ -179,16 +179,16 @@ Also called: press release, media release, ministry, agency, announcement.
 
 License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) — **conflicting**: Upstream metadata reports 'All rights reserved' (MinLaw terms of use); the configured fallback says CC-BY-4.0. Pending data-steward decision..
 
-| Table | Description | Operations | Text policy | Summary origin |
-|---|---|---|---|---|
-| `acra_news` | Press releases, speeches and announcements from ACRA, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown |
-| `agc_news` | Press releases, speeches and announcements from the Attorney-General's Chambers, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown |
-| `ccs_news` | Press releases, speeches and announcements from the Competition and Consumer Commission of Singapore, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown |
-| `ipos_news` | Press releases, speeches and announcements from IPOS, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown |
-| `judiciary_news` | Press releases, speeches and announcements from the Singapore Judiciary, with content type and courts, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown |
-| `mlaw_news` | Press releases, speeches and announcements from the Ministry of Law, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown |
-| `mom_news` | Press releases, speeches and announcements from the Ministry of Manpower, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown |
-| `pdpc_news` | Press releases, speeches and announcements from the PDPC, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown |
+| Table | Description | Operations | Text policy | Summary origin | Licence |
+|---|---|---|---|---|---|
+| `acra_news` | Press releases, speeches and announcements from ACRA, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown | CC-BY-4.0 |
+| `agc_news` | Press releases, speeches and announcements from the Attorney-General's Chambers, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown | CC-BY-4.0 |
+| `ccs_news` | Press releases, speeches and announcements from the Competition and Consumer Commission of Singapore, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown | CC-BY-4.0 |
+| `ipos_news` | Press releases, speeches and announcements from IPOS, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown | CC-BY-4.0 |
+| `judiciary_news` | Press releases, speeches and announcements from the Singapore Judiciary, with content type and courts, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown | CC-BY-4.0 |
+| `mlaw_news` | Press releases, speeches and announcements from the Ministry of Law, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown | CC-BY-4.0 |
+| `mom_news` | Press releases, speeches and announcements from the Ministry of Manpower, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown | CC-BY-4.0 |
+| `pdpc_news` | Press releases, speeches and announcements from the PDPC, with category, publication date, summary and the release on the agency's website (source_url). | query_table, search, fetch | allowed | unknown | CC-BY-4.0 |
 
 Direct lookup:
 
@@ -208,9 +208,9 @@ Also called: Hansard, parliament, parliamentary question, second reading, debate
 
 License: [Parliamentary record © Parliament of Singapore; reuse governed by Parliament's terms of use](https://www.parliament.gov.sg/terms-of-use).
 
-| Table | Description | Operations | Text policy | Summary origin |
-|---|---|---|---|---|
-| `hansard_reports` | One row per report of Singapore's parliamentary record, 1955 to the present. zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's; the report text is process-only. | query_table, search, fetch | process-only | zeeker_ai |
+| Table | Description | Operations | Text policy | Summary origin | Licence |
+|---|---|---|---|---|---|
+| `hansard_reports` | One row per report of Singapore's parliamentary record, 1955 to the present. zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's; the report text is process-only. | query_table, search, fetch | process-only | zeeker_ai | Parliamentary record © Parliament of Singapore; reuse governed by Parliament's terms of use |
 
 Direct lookup:
 
@@ -225,29 +225,15 @@ Limitations:
 
 Attribution: Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), an unofficial archive.
 
-## Withheld
+## Withdrawn routes
 
-These upstream tables are not public. A request naming one gets the same `unknown_table` error as a table that does not exist.
+These upstream tables were public before and are withdrawn. A request naming one gets the same `unknown_table` error as a table that does not exist. Platform bookkeeping tables are never public.
 
 | Table | Status | Reason |
 |---|---|---|
-| `zeeker-judgements._zeeker_schemas` | withdrawn | platform-internal bookkeeping table; never public |
-| `zeeker-judgements._zeeker_updates` | withdrawn | platform-internal bookkeeping table; never public |
 | `zeeker-judgements._zeeker_provenance` | withdrawn | operational table (pipeline provenance / backfill bookkeeping) with no reviewed public audience; withheld from every public path pending data-steward review (CAT-1) |
-| `pdpc._zeeker_schemas` | withdrawn | platform-internal bookkeeping table; never public |
-| `pdpc._zeeker_updates` | withdrawn | platform-internal bookkeeping table; never public |
 | `pdpc._pdpc_detail_backfill` | withdrawn | operational table (pipeline provenance / backfill bookkeeping) with no reviewed public audience; withheld from every public path pending data-steward review (CAT-1) |
 | `pdpc.guidance_by_topic_fragments` | withdrawn | fragment table without a reviewed text policy or parent join; its direct query_table route is withdrawn (PUB-1: keep only reviewed direct fragment routes). Use the parent table's light fields and its page or link. |
 | `pdpc.regulatory_guidance_fragments` | withdrawn | fragment table without a reviewed text policy or parent join; its direct query_table route is withdrawn (PUB-1: keep only reviewed direct fragment routes). Use the parent table's light fields and its page or link. |
-| `sg-gov-newsrooms._zeeker_schemas` | withdrawn | platform-internal bookkeeping table; never public |
-| `sg-gov-newsrooms._zeeker_updates` | withdrawn | platform-internal bookkeeping table; never public |
-| `sglawwatch._zeeker_schemas` | withdrawn | platform-internal bookkeeping table; never public |
-| `sglawwatch._zeeker_updates` | withdrawn | platform-internal bookkeeping table; never public |
-| `sglawwatch.metadata` | withdrawn | platform-internal bookkeeping table; never public |
-| `sglawwatch.schema_versions` | withdrawn | platform-internal bookkeeping table; never public |
 | `sglawwatch.commentaries_fragments` | withdrawn | fragment table without a reviewed text policy or parent join; its direct query_table route is withdrawn (PUB-1: keep only reviewed direct fragment routes). Use the parent table's light fields and its page or link. |
-| `sg-law-cookies._zeeker_schemas` | withdrawn | platform-internal bookkeeping table; never public |
-| `sg-law-cookies._zeeker_updates` | withdrawn | platform-internal bookkeeping table; never public |
 | `sg-law-cookies.unresolved_terms` | withdrawn | taxonomy bookkeeping (term, first_seen_date, count): no source locator or identifying source, so no citation can be built (CAT-1: outside the directory and search; direct access withdrawn) |
-| `sg-parliament._zeeker_schemas` | withdrawn | platform-internal bookkeeping table; never public |
-| `sg-parliament._zeeker_updates` | withdrawn | platform-internal bookkeeping table; never public |
