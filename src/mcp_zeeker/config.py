@@ -996,12 +996,15 @@ def _int_env(name: str, default: int, minimum: int) -> int:
 # 3: one slot each for direct, search and background.
 UPSTREAM_MAX_CONCURRENCY: int = _int_env("UPSTREAM_MAX_CONCURRENCY", 64, 3)
 
-# Slots only direct lookups may use. A quarter of the default total.
-_DIRECT_RESERVED: int = _int_env("UPSTREAM_DIRECT_RESERVED", 16, 1)
+# Slots only direct lookups may use. Default: a quarter of the total (16 of
+# 64), derived so lowering only UPSTREAM_MAX_CONCURRENCY keeps the split
+# proportional instead of collapsing the search share.
+_DIRECT_RESERVED_DEFAULT: int = max(1, UPSTREAM_MAX_CONCURRENCY // 4)
+_DIRECT_RESERVED: int = _int_env("UPSTREAM_DIRECT_RESERVED", _DIRECT_RESERVED_DEFAULT, 1)
 UPSTREAM_DIRECT_RESERVED: int = (
     _DIRECT_RESERVED
     if _DIRECT_RESERVED <= UPSTREAM_MAX_CONCURRENCY - 2
-    else max(1, UPSTREAM_MAX_CONCURRENCY // 4)
+    else _DIRECT_RESERVED_DEFAULT
 )
 
 # Slots background work (the FTS warmer, which dispatches one target at a

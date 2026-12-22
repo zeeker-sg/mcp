@@ -7,7 +7,8 @@
 Each search used its own `Semaphore(10)`, and nothing bounded the process as a
 whole. With 50 concurrent searches, a fan-out could put 500 requests in flight at
 once (measured offline with a mock transport) against a 150-connection pool. Pool
-exhaustion then showed up as `PoolTimeout` failures.
+exhaustion could then surface as `PoolTimeout` failures. The last soak recorded
+none, but nothing prevented them.
 
 - **One limiter for every upstream request.** It lives in the lifespan httpx client
   (`LimitedAsyncClient.send`). That covers `DatasetteClient`, the direct
@@ -18,7 +19,8 @@ exhaustion then showed up as `PoolTimeout` failures.
   httpx client.
 - **Work classes with reserved capacity.** `list_tables`, `describe_table`,
   `query_table` and `fetch` run as *direct*. Direct requests may use any free slot,
-  and `UPSTREAM_DIRECT_RESERVED` (default 16 of 64) is theirs alone. Search, and
+  and `UPSTREAM_DIRECT_RESERVED` (default: a quarter of the total, 16 of 64) is theirs
+  alone. Search, and
   anything that does not declare a class (including `list_databases`), shares the
   rest. The FTS warmer is *background*: it holds at most `UPSTREAM_BACKGROUND_MAX`
   (default 1) slots, never waits, and skips a pass while user requests are queued.

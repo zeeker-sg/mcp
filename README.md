@@ -147,7 +147,7 @@ makes it process-wide.
 | Variable | Default | Purpose |
 |---|---|---|
 | `UPSTREAM_MAX_CONCURRENCY` | `64` | Total concurrent upstream requests. The httpx pool is sized from it (plus a small headroom), so the pool is never the queue. |
-| `UPSTREAM_DIRECT_RESERVED` | `16` | Slots only direct lookups (`list_tables`, `describe_table`, `query_table`, `fetch`) may use, so broad searches cannot delay them. |
+| `UPSTREAM_DIRECT_RESERVED` | total ÷ 4 (`16`) | Slots only direct lookups (`list_tables`, `describe_table`, `query_table`, `fetch`) may use, so broad searches cannot delay them. |
 | `UPSTREAM_BACKGROUND_MAX` | `1` | Slots the FTS warmer may hold. It never waits: a warm pass is skipped while user requests are queued. |
 | `SEARCH_FAN_OUT_CONCURRENCY` | `10` | Most upstream requests one search may hold at once. It is clamped to the search share (total − reserve − background = 47 by default). |
 | `SEARCH_FAN_OUT_TIMEOUT_S` | `2.0` | Search budget. Waiting for a slot counts against it, and a target that is still queued when it expires is reported as failed, never as zero hits. |

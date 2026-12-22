@@ -658,3 +658,77 @@ def test_only_http_client_module_builds_httpx_clients() -> None:
                     if rel != "app.py":
                         offenders.append(f"{rel}:{node.lineno}")
     assert offenders == []
+
+
+async def test_direct_tools_succeed_while_search_share_saturated(lifespan_upstream, monkeypatch):
+    """The brief's literal case: real `fetch` / `query_table` / `describe_table`
+    tool calls (real lifespan, real FastMCP middleware, cold caches) while the
+    whole search share is held and more searches are queued — they complete,
+    and none of them queued for a slot (no `upstream_admission` event)."""
+    from fastmcp import Client
+
+    from mcp_zeeker.app import lifespan
+    from mcp_zeeker.server import mcp
+
+    up = lifespan_upstream
+    monkeypatch.setattr(config, "FTS_WARMER_ENABLED", False)
+    gate = anyio.Event()
+    calls = [
+        ("fetch", {"database": _DB, "table": "judgments", "url": "https://example.test/a"}),
+        ("query_table", {"database": _DB, "table": "judgments"}),
+        ("describe_table", {"database": _DB, "table": "judgments"}),
+    ]
+    async with lifespan(Starlette()):
+        lim = up.limiter
+
+        async def _hold() -> None:
+            async with lim.slot(SEARCH):
+                await gate.wait()
+
+        with capture_logs() as logs:
+            async with anyio.create_task_group() as tg:
+                for _ in range(config.UPSTREAM_SEARCH_MAX + 25):
+                    tg.start_soon(_hold)
+                await _wait_until(lambda: lim.queued(SEARCH) == 25)
+                async with Client(mcp) as client:
+                    for name, args in calls:
+                        with anyio.fail_after(2.0):
+                            result = await client.call_tool(name, args, raise_on_error=False)
+                        assert not result.is_error, (name, result)
+                # Searches still saturated and queued throughout.
+                assert lim.in_flight(SEARCH) == config.UPSTREAM_SEARCH_MAX
+                assert lim.queued(SEARCH) == 25
+                gate.set()
+    assert {c for _, c in up.log} == {DIRECT}
+    assert not [e for e in logs if e["event"] == "upstream_admission"]
+
+
+async def test_list_databases_waits_behind_search_but_within_budget(lifespan_upstream, monkeypatch):
+    """`list_databases` is a fan-out (one probe per database) and runs in the
+    shared search class. Behind a saturated search share its probes queue
+    FIFO; every search target ahead of them is cancelled by its own fan-out
+    budget, so the probes are admitted within about one budget — far inside
+    the 12 s probe ceiling — and the call completes."""
+    from fastmcp import Client
+
+    from mcp_zeeker.app import lifespan
+    from mcp_zeeker.core.search import fan_out_search
+    from mcp_zeeker.server import mcp
+
+    up = lifespan_upstream
+    monkeypatch.setattr(config, "FTS_WARMER_ENABLED", False)
+    monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", 0.2)
+    up.search_gate = anyio.Event()  # search targets stall upstream
+    async with lifespan(Starlette()):
+        lim = up.limiter
+        async with anyio.create_task_group() as tg:
+            for _ in range(10):
+                tg.start_soon(fan_out_search, "contract", _targets(20), 5)
+            await _wait_until(lambda: lim.queued(SEARCH) > 0)
+            async with Client(mcp) as client:
+                with anyio.fail_after(3.0):
+                    result = await client.call_tool("list_databases", {}, raise_on_error=False)
+        up.search_gate.set()
+    assert not result.is_error
+    assert ("summary", SEARCH) in up.log
+    assert lim.in_flight_total == 0 and lim.queued_total == 0

@@ -313,6 +313,10 @@ def test_upstream_concurrency_bad_env_falls_back(monkeypatch):
         _assert_shares_consistent(cfg)
     cfg = _reload_with(monkeypatch, UPSTREAM_MAX_CONCURRENCY="abc")
     assert cfg.UPSTREAM_MAX_CONCURRENCY == 64
+    # Lowering only the total keeps the split proportional (reserve = total // 4).
+    for total, reserved, search in ((24, 6, 17), (18, 4, 13), (3, 1, 1)):
+        cfg = _reload_with(monkeypatch, UPSTREAM_MAX_CONCURRENCY=str(total))
+        assert (cfg.UPSTREAM_DIRECT_RESERVED, cfg.UPSTREAM_SEARCH_MAX) == (reserved, search)
     cfg = _reload_with(monkeypatch, UPSTREAM_MAX_CONCURRENCY="4", UPSTREAM_DIRECT_RESERVED="4")
     assert cfg.UPSTREAM_DIRECT_RESERVED == 1  # derived: total // 4
     _reload_with(monkeypatch)
