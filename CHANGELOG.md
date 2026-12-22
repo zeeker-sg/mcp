@@ -2,6 +2,71 @@
 
 ## [Unreleased]
 
+### Changed — Evidence a caller can cite and tell apart (EVID-1)
+
+Catalog revision `2026-12-23.1`.
+
+- **Evidence labels on coverage rows.** A `collections` search, or any search with
+  `include_coverage=true`, adds `collection`, `source_type`, `summary_origin` (`"unknown"`
+  explicit), `text_policy` and `lookup` to every row. `lookup` is the public tool call that
+  retrieves that record: `fetch` by URL only where the URL is a reviewed one-row key
+  (judgments, PDPC enforcement decisions, Hansard reports) and fetch is open; otherwise an
+  exact `query_table` filter on the table's citation locator (every row sharing it). Labels
+  come from the catalog and the search plan, cost no upstream request, and contain no
+  upstream text. See `docs/envelope.md` "Evidence labels on coverage rows".
+- **Distinct evidence sharing a URL stays separate in `bm25_rrf`.** The fusion identity is
+  now (table, URL) — a declared catalog fact, `RecordSearch.fusion_group`, by default the
+  table itself. A passage still fuses into its own parent record; an exact score tie at one
+  URL lists the primary record (court, regulator, agency, Parliament) first.
+  `SEARCH_RRF_SEPARATE_SOURCES=0` restores the previous fusion exactly (rollback switch,
+  default on).
+- **No uncitable evidence row on any table.** Every public table declares its source
+  locator. A search target whose row lacks it fails with `uncitable_record`; `query_table`
+  and now `fetch` fail with `upstream_unavailable`. A passage row is cited as
+  `"<parent URL> at [<paragraph number>]"` (pinpoint omitted when missing) instead of a bare
+  retrieval timestamp.
+- **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
+  conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
+  rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
+  policy is `process-only` and its summaries are withheld by default.
+
+#### Migration notes
+
+1. **Coverage-enabled search rows have five more keys** (new optional properties; the output
+   schema is unchanged, `data` items are free-form). Searches without coverage are
+   byte-identical. Before / after, one row of `search(collections=["enforcement"])`:
+
+   ```json
+   {"title": "…", "url": "https://www.pdpc.gov.sg/…", "database": "pdpc", "table": "enforcement_decisions", "_citation": "…"}
+   ```
+   ```json
+   {"title": "…", "url": "https://www.pdpc.gov.sg/…", "database": "pdpc", "table": "enforcement_decisions", "_citation": "…",
+    "collection": "enforcement", "source_type": "enforcement_decision", "summary_origin": "unknown", "text_policy": "unreviewed",
+    "lookup": {"tool": "fetch", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "url": "https://www.pdpc.gov.sg/…"}}}
+   ```
+2. **`bm25_rrf` may return more rows per URL.** Before, a judgment, its case summary and its
+   extracted issue at one URL collapsed into one row (whichever list ranked it best, scores
+   summed). After, three rows, each with its own single-source score. Callers that
+   de-duplicated by URL should de-duplicate by `(database, table, url)` or use the labels.
+   Legacy and `bm25` ranking are unaffected.
+3. **Newsroom licence and summaries** (corrections in
+   `tests/fixtures/contract/expected_corrections.json`, PR 8). Before:
+   `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
+   "summary": "ACRA has issued an urgent alert…"`. After: `"license": "Reuse terms unconfirmed
+   (conflicting licence metadata); no reuse rights are granted", "license_url": null,
+   "summary": null` in search rows; the same licence in `list_databases`, `provenance` and
+   `_policy` (`redistribution: "process-only"`), and no `summary` in the default
+   `query_table` projection (request it with `columns=` if needed — open data-steward gate).
+4. **Fragment tables need their parent filter.** Before, `query_table` on a `*_fragments`
+   table without the exact parent-URL filter returned arbitrary passages cited by
+   `"(retrieved …)"` only. After, it fails with `invalid_query: fragment rows can only be
+   cited through their parent; add an exact filter on the parent's URL column`. With the
+   filter, `_citation` changes from `"<blank> (retrieved 2026-…)"` to
+   `"https://www.elitigation.sg/gd/s/2026_SGHC_1 at [12]"`. A parent URL that matches no
+   parent now returns an empty page (before: unfiltered passages of any judgment).
+5. **`fetch` on a row without its source URL** now fails with `upstream_unavailable` instead
+   of returning a timestamp-only citation.
+
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 
 Until now only the search fan-out had a time budget (2.0 s). Search discovery, the
