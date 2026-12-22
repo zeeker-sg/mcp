@@ -27,6 +27,7 @@ from typing import Any
 
 import httpx
 import jsonschema
+import pydantic
 import pytest
 from pydantic import BaseModel, ConfigDict
 
@@ -140,7 +141,7 @@ def test_strict_models_reject_unknown_keys():
     gold = expected_golden("payloads/query_table_light.json")[0]
     bad = json.loads(json.dumps(gold["structured_content"]))
     bad["provenance"]["extra"] = 1
-    with pytest.raises(Exception):
+    with pytest.raises(pydantic.ValidationError):
         Envelope.model_validate(bad)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(bad, LEGACY_TOOLS["query_table"]["outputSchema"])
@@ -233,8 +234,18 @@ def _assert_tool_contract(tools: list[dict]) -> None:
         # input: every legacy argument still accepted with the same schema; nothing
         # newly required (additions are optional)
         old_in, new_in = legacy["inputSchema"], now["inputSchema"]
+
+        def _shape(schema):  # descriptions are documentation, not contract
+            if isinstance(schema, dict):
+                return {
+                    k: _shape(v) for k, v in schema.items() if k not in ("description", "title")
+                }
+            if isinstance(schema, list):
+                return [_shape(v) for v in schema]
+            return schema
+
         for prop, schema in old_in["properties"].items():
-            assert prop in new_in["properties"], (name, prop)
+            assert _shape(new_in["properties"].get(prop)) == _shape(schema), (name, prop)
         assert set(new_in.get("required", [])) == set(old_in.get("required", [])), name
 
 
