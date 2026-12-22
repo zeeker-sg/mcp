@@ -513,7 +513,8 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
 - **Licences.** Attribution is declared per table; a table may declare its
   own licence (none does yet, so every table inherits its database's and the
   served `_license` is unchanged). `sg-gov-newsrooms` is flagged
-  `conflicting` in the catalog pending review; its output is unchanged.
+  `conflicting` in the catalog pending review; its output is unchanged by this
+  entry (EVID-1, above, then serves the non-granting fallback licence).
 
 **Migration notes.**
 

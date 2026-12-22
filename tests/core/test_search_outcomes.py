@@ -80,7 +80,10 @@ class StubClient:
         self.asked.append(table)
         answer = self.answers[table]
         if answer == "hang":
-            await asyncio.Event().wait()
+            # Never answers; the fan-out budget must cancel it. Bounded so a
+            # regression fails the test (the target then fails as `timeout`,
+            # not `deadline`) instead of stalling CI.
+            await asyncio.wait_for(asyncio.Event().wait(), timeout=30)
         if isinstance(answer, BaseException):
             raise answer
         return answer
