@@ -301,6 +301,7 @@ async def _dispatch(
 
     The search takes one admission permit per target it will dispatch BEFORE
     it dispatches any, so once admitted every target finds a slot at once.
+    Each permit goes back as soon as its target has finished.
     Admission wait and fan-out share the dispatch budget
     (config.SEARCH_DISPATCH_TIMEOUT_S, cut to what the request deadline
     leaves); the fan-out is additionally capped by its own budget. Nothing is
@@ -330,6 +331,10 @@ async def _dispatch(
                 order,
                 limit,
                 budget_s=min(config.SEARCH_FAN_OUT_TIMEOUT_S, left),
+                # A permit is one upstream request in flight: give each back
+                # as its target finishes, so one slow table keeps one permit
+                # and not this search's whole share.
+                on_target_done=lambda: admission.target_done(grant.token),
             )
     except SearchShed:
         # Raised only while waiting for admission: nothing was dispatched.

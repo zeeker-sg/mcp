@@ -182,8 +182,9 @@ it. A 502/503 is retried only when the time left covers the back-off and another
 **Search admission.** A search is admitted as a whole: it takes one permit per target it
 will dispatch, out of as many permits as the search share has slots, before it dispatches
 anything. Searches are admitted in arrival order. An admitted search finds a slot for every
-target at once and finishes in about one upstream round trip; the others wait their turn
-inside their dispatch budget. A search that cannot be admitted in time fails with
+target at once and finishes in about one upstream round trip; each permit is given back as
+soon as its target has finished, so one slow table keeps one permit, not the search's whole
+share. The others wait their turn inside their dispatch budget. A search that cannot be admitted in time fails with
 `upstream_unavailable: search capacity is busy; retry later` — as soon as the queue ahead
 of it, at the pace searches are finishing right now, is longer than the time it has.
 Direct lookups take no admission and keep their reserved slots; the FTS warmer yields

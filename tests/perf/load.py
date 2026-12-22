@@ -139,11 +139,15 @@ async def run_burst(
     direct: int = 0,
     search_args: dict | None = None,
     upstream: CatalogUpstream | None = None,
+    fault=None,
     sleep=asyncio.sleep,
     clock=time.perf_counter,
 ) -> BurstResult:
     """Fire `searches` search calls and `direct` direct lookups at once on
     warm metadata caches, and wait for all of them.
+
+    `fault(upstream)` is applied after the warm-up, just before the burst
+    (for example: make one in-scope table slow, or hang it).
 
     `sleep` / `clock` are injectable so a virtual-time event loop can drive
     the same burst deterministically.
@@ -159,6 +163,8 @@ async def run_burst(
         assert not warm.is_error, "warm-up search failed"
         upstream.reset_records()
         upstream.latency_s = latency_s
+        if fault is not None:
+            fault(upstream)
 
         async def one_search() -> None:
             t0 = clock()

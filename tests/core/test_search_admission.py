@@ -28,13 +28,19 @@ def _idle(admission: SearchAdmission) -> bool:
     return admission.in_use == 0 and admission.waiting == 0 and not admission._holders
 
 
-async def _hold(admission, weight, seconds, log, name, *, max_wait_s=None, run_within_s=None):
+async def _hold(
+    admission, weight, seconds, log, name, *, max_wait_s=None, run_within_s=None, early=0
+):
+    """Hold `weight` permits for `seconds`; give `early` of them back halfway."""
     try:
         async with admission.admit(
             weight, max_wait_s=max_wait_s, run_within_s=run_within_s
         ) as grant:
             log.append((name, "start", virtual_now()))
-            await asyncio.sleep(seconds)
+            await asyncio.sleep(seconds / 2)
+            for _ in range(early):
+                admission.target_done(grant.token)
+            await asyncio.sleep(seconds / 2)
             return grant
     except SearchShed:
         log.append((name, "shed", virtual_now()))
@@ -111,6 +117,94 @@ def test_strict_arrival_order_small_searches_cannot_overtake_a_waiting_large_one
         assert order[:2] == ["first", "large"]
         assert dict((n, t) for n, _, t in log)["large"] == 1.0
         assert all(t >= 2.0 for n, _, t in log if n.startswith("small"))
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_a_permit_comes_back_as_soon_as_its_target_finishes() -> None:
+    """A permit is one upstream request in flight. A search with six quick
+    targets and one slow one keeps ONE permit for the slow one; the search
+    behind starts as soon as the quick ones are done, not 1.5 s later."""
+
+    async def main():
+        admission = SearchAdmission(10)
+        log: list = []
+
+        async def search(name):
+            async with admission.admit(7) as grant:
+                log.append((name, "start", virtual_now()))
+                await asyncio.sleep(0.05)
+                for _ in range(6):
+                    admission.target_done(grant.token)
+                await asyncio.sleep(1.45)
+                admission.target_done(grant.token)
+                assert admission._holders[grant.token].held == 0
+
+        first = asyncio.ensure_future(search("a"))
+        await asyncio.sleep(0)
+        second = asyncio.ensure_future(search("b"))
+        await asyncio.sleep(0.06)
+        assert admission.in_use == 1 + 7, "a keeps one permit; b is running"
+        await asyncio.gather(first, second)
+        assert log == [("a", "start", 0.0), ("b", "start", 0.05)]
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_target_done_never_returns_more_than_was_taken() -> None:
+    async def main():
+        admission = SearchAdmission(5)
+        # Clamped: 8 targets share 5 permits, so the first three to finish
+        # free nothing (five targets are still to run on five permits).
+        async with admission.admit(8) as grant:
+            assert admission.in_use == 5
+            for expected in (5, 5, 5, 4, 3, 2, 1, 0):
+                admission.target_done(grant.token)
+                assert admission.in_use == expected
+            admission.target_done(grant.token)  # one too many: ignored
+            assert admission.in_use == 0
+        assert _idle(admission)
+        admission.target_done(grant.token)  # after release: a no-op
+        assert _idle(admission)
+        # Exit gives back whatever is still held (a cancelled fan-out).
+        async with admission.admit(4) as grant:
+            admission.target_done(grant.token)
+            assert admission.in_use == 3
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_a_slow_target_does_not_get_quick_searches_refused() -> None:
+    """Refusal for starting too late is judged by how long a search's
+    QUICKEST target has been taking, so permits held for seconds by slow or
+    hung targets do not get a search refused that could still return its
+    other targets."""
+
+    async def main():
+        admission = SearchAdmission(4)
+        log: list = []
+
+        async def search(name):
+            try:
+                async with admission.admit(2, max_wait_s=2.75, run_within_s=3.0) as grant:
+                    log.append((name, "start", virtual_now()))
+                    await asyncio.sleep(0.05)
+                    admission.target_done(grant.token)  # the quick target
+                    await asyncio.sleep(1.95)  # the slow one, cut at 2.0 s
+            except SearchShed:
+                log.append((name, "shed", virtual_now()))
+
+        await asyncio.gather(*(search(f"s{i}") for i in range(6)))
+        # Three searches get in by 0.05 s; then every permit is held by a
+        # slow target until 2.0 s. The last three start from 2.0 s with about
+        # 1 s left — plenty for a 0.05 s target — and are not refused.
+        assert [what for _, what, _ in log].count("shed") == 0
+        starts = sorted(t for _, what, t in log if what == "start")
+        assert starts[:3] == [0.0, 0.0, 0.05]
+        assert starts[3] == 2.0 and starts[5] < 2.2
         assert _idle(admission)
 
     run_virtual(main)
@@ -213,7 +307,7 @@ def test_nothing_is_refused_on_a_guess() -> None:
         log: list = []
         await asyncio.gather(
             _hold(admission, 4, 1.0, log, "a"),
-            _hold(admission, 4, 1.0, log, "b", max_wait_s=1.0),
+            _hold(admission, 4, 1.0, log, "b", max_wait_s=1.5),
         )
         assert ("b", "start", 1.0) in log
 
@@ -225,7 +319,7 @@ def test_the_pace_of_a_past_busy_period_is_forgotten_once_idle() -> None:
         admission = SearchAdmission(4)
         log: list = []
         await asyncio.gather(*(_hold(admission, 4, 5.0, log, f"slow{i}") for i in range(2)))
-        assert _idle(admission) and admission._hold_s is None
+        assert _idle(admission) and admission.quick_s is None
         # A new burst of fast searches must not be judged by the 5 s holds.
         log.clear()
         await asyncio.gather(
@@ -298,13 +392,14 @@ def test_random_cancellations_and_timeouts_never_leak_a_permit(seed) -> None:
                     "x",
                     max_wait_s=rng.choice([None, 0.0, 0.05, 0.5]),
                     run_within_s=rng.choice([None, 0.3, 1.0]),
+                    early=rng.randint(0, 16),
                 )
             )
             tasks.append(task)
             if rng.random() < 0.4:
                 asyncio.get_running_loop().call_later(rng.random() * 0.2, task.cancel)
             assert admission.in_use <= admission.width
-            assert admission.in_use == sum(w for _, w in admission._holders.values())
+            assert admission.in_use == sum(h.held for h in admission._holders.values())
         await asyncio.gather(*tasks, return_exceptions=True)
         assert _idle(admission)
         assert admission.peak_in_use <= admission.width

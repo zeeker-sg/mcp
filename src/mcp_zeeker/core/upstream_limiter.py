@@ -48,8 +48,9 @@ Whole-search admission (`SearchAdmission`, owned by the limiter as
 to dispatch, out of `search_max` permits, BEFORE it dispatches any. Searches
 are admitted strictly in arrival order. An admitted search therefore finds a
 slot for every target at once and finishes in about one upstream round trip.
-Without it, a burst gave every search a few slots each and they all ran out
-of time together.
+Each permit is given back as soon as its target has finished, so a slow
+target keeps one permit, not the whole search's. Without admission, a burst
+gave every search a few slots each and they all ran out of time together.
 
 Lock order — why this cannot deadlock or starve:
 
@@ -181,11 +182,34 @@ class SearchGrant:
     token: int = 0
 
 
-class _Waiter:
-    __slots__ = ("admit_by", "event", "finish_by", "granted", "shed", "token", "weight")
+class _Holder:
+    """An admitted search: the permits it still holds and the targets it
+    still has to finish."""
 
-    def __init__(self, weight: int, admit_by: float, finish_by: float) -> None:
+    __slots__ = ("answered", "granted_at", "held", "targets")
+
+    def __init__(self, granted_at: float, held: int, targets: int) -> None:
+        self.granted_at = granted_at
+        self.held = held
+        self.targets = targets
+        self.answered = False  # has it given a first permit back yet?
+
+
+class _Waiter:
+    __slots__ = (
+        "admit_by",
+        "event",
+        "finish_by",
+        "granted",
+        "shed",
+        "targets",
+        "token",
+        "weight",
+    )
+
+    def __init__(self, weight: int, targets: int, admit_by: float, finish_by: float) -> None:
         self.weight = weight
+        self.targets = targets
         self.admit_by = admit_by  # latest time it may still be admitted
         self.finish_by = finish_by  # when its whole budget ends
         self.event = anyio.Event()
@@ -197,25 +221,38 @@ class _Waiter:
 class SearchAdmission:
     """Weighted, first-come-first-served admission for whole searches.
 
-    `width` permits; a search asks for `weight` of them (its dispatchable
-    target count, clamped to 1..width) and holds them for its fan-out.
-    Counters and timestamps only: no request data is held.
+    `width` permits; a search asks for one per target it is about to
+    dispatch (clamped to 1..width) and is admitted when ALL of them are
+    free. Counters and timestamps only: no request data is held.
+
+    A permit stands for one upstream request the search may have in flight,
+    so it is given back as soon as the target it was for has finished
+    (`target_done`), not when the whole search has. One slow table in scope
+    therefore keeps ONE permit, not the search's whole share, and the
+    searches behind are not held up by it. Whatever is left is given back
+    when the search ends, however it ends.
 
     Failing early: a waiter is refused as soon as it is clear it cannot be
-    admitted by its latest start time — or would start so late that it could
-    not finish inside its budget — not only when its wait runs out. The
-    queue is projected forward on every arrival and every release: the
-    searches running now are assumed to hold for the average hold time seen
-    in this busy period, then each waiter is started in turn and assumed to
-    hold that long too. The projection errs towards waiting: a search
-    already running longer than the average is assumed to finish now, and
-    nothing is refused before a hold time has been observed. It is an
-    estimate: when searches differ a lot in size, one that would have been
-    quick can be refused near the end of its wait.
+    admitted by its latest start time — or would start so late that not
+    even its quickest target could answer inside its budget — not only when
+    its wait runs out. The one thing measured is how long admitted searches
+    take to give their FIRST permit back (their quickest target), in the
+    current busy period. The queue is projected forward with it on every
+    arrival and every permit returned: every permit held now is assumed to
+    come back that long after it was granted, then each waiter is started in
+    turn and assumed to hold its permits that long too.
+
+    The projection deliberately errs towards waiting: a permit held longer
+    than that (a slow or hung target) is assumed to come back now, and
+    nothing is refused before a first answer has been seen. So with uniform
+    latencies it is exact, and behind a stall (every permit held by a slow
+    target) nobody is refused early — they are refused when their own wait
+    runs out. It is never used to refuse a search that could still return
+    its quick targets.
     """
 
-    # Weight of the most recent hold time in the running average.
-    _HOLD_SMOOTHING = 0.5
+    # Weight of the newest search in the running mean time-to-first-answer.
+    _QUICK_SMOOTHING = 0.5
 
     def __init__(self, width: int) -> None:
         if width < 1:
@@ -223,10 +260,11 @@ class SearchAdmission:
         self.width = width
         self._in_use = 0
         self._waiters: deque[_Waiter] = deque()
-        # token -> (granted at, weight) for every search holding permits.
-        self._holders: dict[int, tuple[float, int]] = {}
+        self._holders: dict[int, _Holder] = {}
         self._tokens = 0
-        self._hold_s: float | None = None  # average hold time, this busy period
+        # Running mean of the time from admission to a search's FIRST
+        # returned permit (its quickest target), this busy period.
+        self._quick_s: float | None = None
         self.peak_in_use = 0
         self.admitted = 0
         self.shed = 0
@@ -244,103 +282,138 @@ class SearchAdmission:
     def snapshot(self) -> dict[str, int]:
         return {"in_use": self._in_use, "waiting": len(self._waiters)}
 
-    # -- admission ---------------------------------------------------------
+    @property
+    def quick_s(self) -> float | None:
+        """How long admitted searches have been taking to give their first
+        permit back in the current busy period; None before any has."""
+        return self._quick_s
 
-    def _take(self, weight: int) -> int:
+    # -- permits -----------------------------------------------------------
+
+    def _take(self, weight: int, targets: int) -> int:
         self._in_use += weight
         self.peak_in_use = max(self.peak_in_use, self._in_use)
         self._tokens += 1
-        self._holders[self._tokens] = (anyio.current_time(), weight)
+        self._holders[self._tokens] = _Holder(anyio.current_time(), weight, targets)
         return self._tokens
 
-    def _give_back(self, token: int) -> float:
-        """Return a holder's permits; the time it held them."""
-        granted_at, weight = self._holders.pop(token)
-        self._in_use -= weight
-        return anyio.current_time() - granted_at
+    def _give_back(self, holder: _Holder, permits: int) -> None:
+        """Return `permits` of a holder's permits; the first time, note how
+        long the search took to get there."""
+        if permits <= 0:
+            return
+        holder.held -= permits
+        self._in_use -= permits
+        if not holder.answered:
+            holder.answered = True
+            held_for = anyio.current_time() - holder.granted_at
+            self._quick_s = (
+                held_for
+                if self._quick_s is None
+                else (1 - self._QUICK_SMOOTHING) * self._quick_s + self._QUICK_SMOOTHING * held_for
+            )
+
+    def _permits_came_back(self) -> None:
+        self._grant()
+        self._shed_hopeless()
+        if self._in_use == 0 and not self._waiters:
+            # Idle again: the pace of a past busy period says nothing about
+            # the next one, so the next burst starts without an estimate.
+            self._quick_s = None
+
+    def target_done(self, token: int) -> None:
+        """One target of the search holding `token` has finished: give its
+        permit back. A search whose weight was clamped to the width keeps
+        its permits until it has fewer targets left than permits. A no-op
+        once the search has been released."""
+        holder = self._holders.get(token)
+        if holder is None:
+            return
+        holder.targets -= 1
+        self._give_back(holder, holder.held - max(holder.targets, 0))
+        self._permits_came_back()
+
+    def _release(self, token: int) -> None:
+        holder = self._holders.pop(token)
+        self._give_back(holder, holder.held)
+        self._permits_came_back()
+
+    # -- admission ---------------------------------------------------------
 
     def _grant(self) -> None:
         """Admit from the head while the head fits (strict arrival order)."""
         while self._waiters and self._in_use + self._waiters[0].weight <= self.width:
             waiter = self._waiters.popleft()
-            waiter.token = self._take(waiter.weight)
+            waiter.token = self._take(waiter.weight, waiter.targets)
             waiter.granted = True
             waiter.event.set()
 
     def _shed_hopeless(self) -> None:
         """Refuse, now, every waiter whose projected start is past its
-        latest start time, or leaves it less than one average hold before
-        its budget ends (see class doc). In arrival order, so each waiter is
-        measured against a queue that already excludes the ones refused
-        before it."""
-        hold = self._hold_s
-        if hold is None or not self._waiters:
+        latest start time, or leaves it less time than a search's quickest
+        target has been taking before its budget ends (see class doc). In
+        arrival order, so each waiter is measured against a queue that
+        already excludes the ones refused before it."""
+        quick = self._quick_s
+        if quick is None or not self._waiters:
             return
         now = anyio.current_time()
-        running = [(max(now, at + hold), weight) for at, weight in self._holders.values()]
+        running = [
+            (max(now, holder.granted_at + quick), holder.held)
+            for holder in self._holders.values()
+            if holder.held
+        ]
         heapq.heapify(running)
         in_use = self._in_use
         clock = now
         for waiter in list(self._waiters):
-            # Free permits for this waiter by letting running searches
-            # finish, earliest first. (`running` always holds exactly
-            # `in_use` permits, and a weight never exceeds the width, so it
-            # cannot run dry here.)
+            # Free permits for this waiter by letting running permits come
+            # back, earliest first. (`running` always holds exactly `in_use`
+            # permits, and a weight never exceeds the width, so it cannot
+            # run dry here.)
             start, left, finished = clock, in_use, []
             while left + waiter.weight > self.width:
                 finishes, weight = heapq.heappop(running)
                 finished.append((finishes, weight))
                 start = max(start, finishes)
                 left -= weight
-            if start > waiter.admit_by or start + hold >= waiter.finish_by:
+            if start > waiter.admit_by or start + quick >= waiter.finish_by:
                 self._waiters.remove(waiter)
                 waiter.shed = True
                 waiter.event.set()
-                # It never runs: the searches it would have waited for are
-                # still running as far as the waiters behind it are concerned.
+                # It never runs: the permits it would have waited for are
+                # still held as far as the waiters behind it are concerned.
                 for item in finished:
                     heapq.heappush(running, item)
                 continue
             clock = start
             in_use = left + waiter.weight
-            heapq.heappush(running, (start + hold, waiter.weight))
-
-    def _release(self, token: int) -> None:
-        held_s = self._give_back(token)
-        self._hold_s = (
-            held_s
-            if self._hold_s is None
-            else (1 - self._HOLD_SMOOTHING) * self._hold_s + self._HOLD_SMOOTHING * held_s
-        )
-        self._grant()
-        self._shed_hopeless()
-        if self._in_use == 0 and not self._waiters:
-            # Idle again: the pace of a past busy period says nothing about
-            # the next one, so the next burst starts without an estimate.
-            self._hold_s = None
+            heapq.heappush(running, (start + quick, waiter.weight))
 
     def _abandon(self, waiter: _Waiter) -> None:
         """A waiter is leaving without running (cancelled, or out of time)."""
         if waiter.granted:
-            # Granted in the same instant it gave up: hand the permits on.
-            self._give_back(waiter.token)
+            # Granted in the same instant it gave up: hand the permits on
+            # (it never ran, so it says nothing about the pace).
+            self._in_use -= self._holders.pop(waiter.token).held
         elif not waiter.shed:
             self._waiters.remove(waiter)
         # It may have been the head that everyone behind was waiting on.
         self._grant()
 
     async def _acquire(
-        self, weight: int, max_wait_s: float | None, run_within_s: float | None
+        self, weight: int, targets: int, max_wait_s: float | None, run_within_s: float | None
     ) -> SearchGrant:
         if not self._waiters and self._in_use + weight <= self.width:
-            self._take(weight)
-            return SearchGrant(weight=weight, waited=False, wait_ms=0.0, token=self._tokens)
+            token = self._take(weight, targets)
+            return SearchGrant(weight=weight, waited=False, wait_ms=0.0, token=token)
         started = anyio.current_time()
         wait_s = math.inf if max_wait_s is None else max(0.0, max_wait_s)
         if wait_s <= 0.0:
             raise SearchShed("search capacity is busy")
         waiter = _Waiter(
             weight,
+            targets,
             admit_by=started + wait_s,
             finish_by=math.inf if run_within_s is None else started + run_within_s,
         )
@@ -374,7 +447,8 @@ class SearchAdmission:
         max_wait_s: float | None = None,
         run_within_s: float | None = None,
     ) -> AsyncIterator[SearchGrant]:
-        """Hold `weight` permits for the enclosed fan-out.
+        """Hold one permit per target (`weight` of them) for the enclosed
+        fan-out; call `target_done(grant.token)` as each target finishes.
 
         Waits at most `max_wait_s` (None = until cancelled); `run_within_s`
         is the caller's whole budget for waiting AND running (None = no
@@ -382,11 +456,12 @@ class SearchAdmission:
         start within the wait, or not early enough to finish within the
         budget — possibly at once — and at the latest when the wait runs
         out. Cancellation-safe: a task cancelled while waiting holds
-        nothing, and a holder releases on any exit.
+        nothing, and a holder gives back whatever it still holds on any
+        exit.
         """
-        weight = min(max(1, weight), self.width)
+        targets = max(1, weight)
         try:
-            grant = await self._acquire(weight, max_wait_s, run_within_s)
+            grant = await self._acquire(min(targets, self.width), targets, max_wait_s, run_within_s)
         except SearchShed:
             self.shed += 1
             raise

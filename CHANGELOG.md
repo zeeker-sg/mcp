@@ -20,7 +20,9 @@ search received a few slots each, so they all ran out of time together.
 - **Whole-search admission.** A search takes one permit per target it will dispatch,
   out of as many permits as the search share has slots (47 by default), before it
   dispatches anything; searches are admitted in arrival order. An admitted search
-  finds a slot for every target at once. A search that cannot be admitted in time
+  finds a slot for every target at once, and each permit is given back as soon as its
+  target has finished (one slow table keeps one permit, not the search's whole share).
+  A search that cannot be admitted in time
   fails with `upstream_unavailable: search capacity is busy; retry later` — as soon
   as the queue ahead of it, at the pace searches are finishing right now, is longer
   than the time it has. Direct lookups take no admission and keep their reserve; the
@@ -63,13 +65,37 @@ concurrent searches; complete / partial / errored / refused). Not production num
 | 300 ms, legacy (7 targets) | 40 / 1 / 9 / – | 50 / 0 / 0 / 0 |
 | 300 ms, ranked (9 targets) | 31 / 1 / 18 / – | 45 / 0 / 0 / 5 |
 
-A refused search learned so after about one upstream round trip (p95 193–450 ms),
-not after its whole budget. The cost: searches now finish one group after another, and
-capacity is used in whole searches (two 19-target searches use 38 of 47 slots), so in
-a burst that completed anyway the slowest calls are slower — all-six p95 452 → 619 ms
-at 20 ms and 1055 → 1317 ms at 50 ms; the median improved (388 → 329 ms, 847 → 715 ms).
-`scripts/perf/search_load.py` prints the full tables; `tests/test_search_load.py`
-locks the behaviour in on a virtual clock.
+One in-scope table slower than the rest (50 searches, 50 ms per request otherwise,
+virtual clock, legacy ranking; complete / partial / errored / refused):
+
+| | before | after |
+|---|---|---|
+| default scope, one table at 0.5 s | 50 / 0 / 0 / – | 50 / 0 / 0 / 0 |
+| default scope, one table at 1.5 s | 35 / 15 / 0 / – | 41 / 9 / 0 / 0 |
+| default scope, one table hangs | 0 / 47 / 3 / – | 0 / 50 / 0 / 0 |
+| all six, one table at 1.5 s | 0 / 50 / 0 / – | 29 / 21 / 0 / 0 |
+| all six, one table hangs | 0 / 50 / 0 / – | 0 / 45 / 0 / 5 |
+
+A refused search usually learned so after about one upstream round trip (p95
+222–349 ms in the uniform tables, one row 1.3 s), not after its whole budget; behind a
+stall of slow targets it is refused only when its wait runs out (2.75 s).
+
+What got worse, measured on the same mock upstream:
+
+- Searches now finish one group after another instead of all together, and a burst of
+  identical searches uses capacity in whole searches. In bursts that completed anyway
+  the median and the tail are slower: default searches p50 220 → 286 ms at 50 ms,
+  421 → 559 ms at 100 ms, 836 → 1061 ms at 200 ms (p95 within 7%); all-six searches
+  p95 452 → 595 ms at 20 ms, 1055 → 1333 ms at 50 ms (their median improved,
+  388 → 325 ms and 847 → 733 ms).
+- The warm worst case for one search call rose from about 2.0 s to 3.1 s (time queued
+  for admission is now counted separately from the 2.0 s fan-out budget).
+- With one table hung and the widest scope, 5 of 50 searches (8 of 50 ranked) were
+  refused after 2.75 s where each used to return a partial answer at 2.0 s.
+
+`scripts/perf/search_load.py` prints the uniform tables (`--virtual` for the
+deterministic ones); `tests/test_search_load.py` locks the behaviour in on a virtual
+clock.
 
 **Migration notes**
 

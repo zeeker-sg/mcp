@@ -82,7 +82,7 @@ References: D4-02 / D4-05 / D4-12 / D4-18, 04-RESEARCH.md §3.1 / §3.2 / §3.7 
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import zip_longest
@@ -1519,6 +1519,7 @@ async def execute_plan(
     limit: int,
     *,
     budget_s: float | None = None,
+    on_target_done: Callable[[], None] | None = None,
 ) -> SearchRun:
     """Dispatch the executable targets of a resolved plan and account for
     EVERY planned target (D4-05 / D4-06 / D4-18, SRCH-2).
@@ -1529,6 +1530,9 @@ async def execute_plan(
     config.SEARCH_FAN_OUT_CONCURRENCY, in the "search" upstream class, for at
     most `budget_s` seconds (default config.SEARCH_FAN_OUT_TIMEOUT_S) and
     never past the request deadline less the merge reserve (PERF-1).
+    `on_target_done` is called once per dispatched target when it stops —
+    answered, failed or cancelled — so the caller can give that target's
+    admission permit back at once.
 
     Totality is structural: the outcomes are built by iterating the frozen
     plan, and each planned target takes exactly one branch —
@@ -1555,11 +1559,19 @@ async def execute_plan(
         config.SEARCH_FAN_OUT_TIMEOUT_S if budget_s is None else budget_s,
         reserve=config.SEARCH_MERGE_RESERVE_S,
     )
+
+    async def run_target(item: ResolvedTarget) -> None:
+        worker = _one_table if item.record is not None else _one_fragment
+        try:
+            await worker(item, escaped_query, limit, answers, sem)
+        finally:
+            if on_target_done is not None:
+                on_target_done()
+
     with upstream_work_class(SEARCH), deadline.budget(fan_out_s):
         async with anyio.create_task_group() as tg:
             for item in order:
-                worker = _one_table if item.record is not None else _one_fragment
-                tg.start_soon(worker, item, escaped_query, limit, answers, sem)
+                tg.start_soon(run_target, item)
 
     # One outcome per planned target, by iterating the plan.
     outcomes: list[TargetOutcome] = []

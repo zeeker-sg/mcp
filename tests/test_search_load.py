@@ -116,6 +116,49 @@ def test_broad_searches_past_capacity_complete_or_fail_early_never_partial(
     assert result.drained
 
 
+# One in-scope table much slower than the rest — the realistic shape (one
+# large corpus among small ones). A permit is given back as each target
+# finishes, so the slow table keeps ONE permit per search, not the search's
+# whole share. "Before" figures: same burst at the previous change's tip.
+_SLOW_TABLE = ("zeeker-judgements", "judgments", "record")
+
+
+def _skewed(fault, **kwargs) -> BurstResult:
+    return burst(50, fault=fault, **kwargs)
+
+
+def test_one_slow_table_does_not_hold_up_the_searches_behind(ranking) -> None:
+    """One table at 0.5 s among 50 ms tables. Before: 50 complete. If a
+    search kept all its permits until its slowest target finished, only six
+    searches could run per 0.5 s and 20 of 50 would be refused."""
+    result = _skewed(lambda up: up.slow(*_SLOW_TABLE, 0.5))
+    assert (result.complete, result.partial, result.errored, result.shed) == (50, 0, 0, 0)
+    assert result.p95_ms < 1500
+    assert result.drained
+
+
+def test_one_very_slow_table_still_serves_every_search(ranking) -> None:
+    """One table at 1.5 s. Before: 35 complete / 15 partial (legacy),
+    31 / 19 (ranked). Now at least as many complete, and nobody is refused
+    or left with nothing."""
+    result = _skewed(lambda up: up.slow(*_SLOW_TABLE, 1.5))
+    assert result.complete >= {"legacy": 35, "bm25_rrf": 31}[ranking]
+    assert result.complete + result.partial == 50
+    assert (result.errored, result.shed) == (0, 0)
+    assert result.drained
+
+
+def test_one_hung_table_costs_each_search_that_target_only(ranking) -> None:
+    """One table never answers. Before: 0 complete / 47 partial / 3 errored
+    — the hung requests ended up holding every search slot. Now every
+    search (bar at most one refused) returns its other targets."""
+    result = _skewed(lambda up: up.fail(*_SLOW_TABLE, "hang"))
+    assert result.complete == 0, "the hung table is in every search's scope"
+    assert result.partial >= 49 and result.errored == 0
+    assert result.partial + result.shed == 50
+    assert result.drained
+
+
 def test_default_searches_at_300_ms_no_longer_error(ranking) -> None:
     """Before: 40 complete / 1 partial / 9 errored (legacy), 31 / 1 / 18
     (ranked)."""
@@ -193,10 +236,9 @@ def test_capacity_is_never_exceeded_and_work_is_never_duplicated(ranking) -> Non
     result = burst(50, search_args=ALL_DATABASES)
     per_search = _targets_per_search(result)
     assert result.upstream_requests == 50 * per_search, "one request per planned target"
-    # Whole searches only: the permits in use are always a multiple of one
-    # search's targets, and never more than the search share.
-    assert result.peak_admission_in_use == (config.UPSTREAM_SEARCH_MAX // per_search) * per_search
-    assert result.peak_in_flight == result.peak_admission_in_use
+    # A permit is one upstream request in flight: never more requests in
+    # flight than permits held, never more permits than the search share.
+    assert result.peak_in_flight <= result.peak_admission_in_use <= config.UPSTREAM_SEARCH_MAX
 
 
 def test_a_burst_leaves_the_server_ready_for_the_next_call(ranking) -> None:
