@@ -19,8 +19,8 @@ Each request to the MCP server generates one structured log line. The logged fie
 |--------------|-------------|
 | `request_id` | Random UUID generated per request; used to correlate log entries |
 | `tool` | Name of the MCP tool called (e.g. `search`, `query_table`) |
-| `database` | Database name — only ever a validated public name (e.g. `pdpc`, `zeeker-judgements`); a name the caller typed that is not public is never logged |
-| `table` | Table name — only ever a validated public name (e.g. `enforcement_decisions`); never a caller-typed unknown name |
+| `database` | Reserved field for the database name. Not currently written on `tool_call` lines; where a line does carry one, it is a validated public name (e.g. `pdpc`), never a name the caller typed |
+| `table` | Reserved field for the table name. Not currently written on `tool_call` lines; where a line does carry one, it is a validated public name (e.g. `enforcement_decisions`) |
 | `duration_ms` | Time in milliseconds from request receipt to response sent |
 | `status` | HTTP response status code (e.g. `200`, `429`, `500`) |
 | `ip_prefix` | Truncated IP prefix — first three octets of the caller's IPv4 address (e.g. `203.0.113`, the `/24` network), or the `/48` network base address for IPv6. The full IP address is never retained. Inputs that do not parse as a valid IP address are recorded as the fixed sentinel `_invalid` instead. |

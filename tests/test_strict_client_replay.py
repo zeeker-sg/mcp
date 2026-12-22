@@ -194,7 +194,8 @@ async def test_strict_client_over_asgi_every_protocol_version(version, monkeypat
 # ---------------------------------------------------------------------------
 
 # Minted by the 3171d2f server and frozen in the legacy golden (second call of the
-# cursor round-trip). Copied here so a golden edit cannot silently change it.
+# cursor round-trip). Read from the raw golden file, which is never edited, and
+# cross-checked against the corrected view.
 LEGACY_CURSOR_GOLDEN = "payloads/query_table_cursor_roundtrip.json"
 
 

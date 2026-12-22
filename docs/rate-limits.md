@@ -59,7 +59,14 @@ Clients should:
 ## Notes
 
 - The limits apply to every tool call and every request to the MCP endpoint.
-- The `healthz` endpoint is **not** rate-limited.
+- `/healthz` is not rate-limited for the platform's own loopback probe. A probe that
+  reaches it through the reverse proxy is counted against the caller's IP bucket like any
+  other request (it never calls upstream either way).
+- The limiter keys on the client IP taken from `X-Forwarded-For` with
+  `TRUSTED_PROXY_DEPTH = 1`. That is only safe because the reverse proxy **overwrites** the
+  header with the peer address (`Caddyfile.prod`: `header_up X-Forwarded-For {remote_ip}`).
+  A proxy that appends instead would let a client choose its own bucket by sending its own
+  `X-Forwarded-For`.
 - Rate limiting is applied before tool execution — a `rate_limited` response means no tool
   was called and no upstream data was fetched.
 - The `rate_limited` error code appears in the [Error Catalog](errors.md) as an ASGI-layer

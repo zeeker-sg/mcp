@@ -487,3 +487,19 @@ print('SERVED-OK')
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert "SERVED-OK" in proc.stdout
     assert not forbidden.exists()
+
+
+async def test_healthz_through_the_proxy_shares_the_callers_bucket(monkeypatch, clock):
+    """FINDING (PR 12, not changed): /healthz is exempt only for loopback peers
+    (the platform's own probe). A probe that arrives through the proxy with an
+    X-Forwarded-For whose bucket is drained gets the 429 like any other request.
+    It still never calls upstream. docs/rate-limits.md states this."""
+    app = make_app(clock)
+    ip = "198.51.100.35"
+    async with served(monkeypatch, app=app) as (client, up):
+        for i in range(config.RATE_BURST):
+            assert (await _hit(client, ip, i)).status_code == 200
+        before = len(up.urls)
+        hz = await client.get("/healthz", headers={"x-forwarded-for": ip})
+        assert len(up.urls) == before
+    _assert_429(hz, 1)
