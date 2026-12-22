@@ -212,3 +212,67 @@ def decode_keyset_cursor(
         raise ToolError("invalid_cursor: cursor does not match current request shape")
 
     return last_order_by_value, last_id
+
+
+# ---------------------------------------------------------------------------
+# Collection-directory cursors (CAT-2) — a sibling of the query_table cursor.
+# ---------------------------------------------------------------------------
+
+_DIRECTORY_CURSOR_MAX_CHARS = 512
+
+
+def canonical_directory_shape(revision: str, view: str, q: str | None, limit: int) -> str:
+    """Stable JSON of the directory request shape a cursor is bound to.
+
+    `q` must already be normalised (trimmed, casefolded) by the caller so
+    `"ZEBRA "` and `"zebra"` share cursors. The `kind` marker keeps this shape
+    disjoint from every `canonical_shape_str` (query_table) shape, so a
+    query_table cursor can never validate here, nor the reverse.
+    """
+    shape = {
+        "kind": "collection-directory",
+        "revision": revision,
+        "view": view,
+        "q": q,
+        "limit": limit,
+    }
+    return json.dumps(shape, sort_keys=True, separators=(",", ":"))
+
+
+def _directory_digest(canonical_shape_str_value: str, last_id: str) -> str:
+    material = f"{canonical_shape_str_value}\x00{last_id}"
+    return hashlib.blake2b(material.encode(), digest_size=8).hexdigest()
+
+
+def encode_directory_cursor(canonical_shape_str_value: str, last_id: str) -> str:
+    """Encode the last collection id of a page.
+
+    Unlike `encode_cursor` the digest also covers the position, so a cursor whose
+    position was altered (or mangled in transit) is rejected, not silently
+    followed. The digest is an error detector, not a security primitive: the
+    directory is static, public, read-only data.
+    """
+    raw = f"{_directory_digest(canonical_shape_str_value, last_id)}|{last_id}"
+    return base64.urlsafe_b64encode(raw.encode()).rstrip(b"=").decode()
+
+
+def decode_directory_cursor(cursor: str, canonical_shape_str_value: str) -> str:
+    """Return the last collection id the cursor was issued after.
+
+    Every failure — empty, oversized, not base64, wrong shape (other revision,
+    view, filter or limit; a query_table cursor), altered position — raises a
+    fixed-literal `invalid_cursor` ToolError that never echoes the cursor.
+    """
+    if not cursor or len(cursor) > _DIRECTORY_CURSOR_MAX_CHARS:
+        raise ToolError("invalid_cursor: cursor is malformed")
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        raw = base64.urlsafe_b64decode(padded).decode()
+        digest_part, last_id = raw.split("|", 1)
+    except Exception:  # noqa: BLE001 — any decode failure → malformed
+        raise ToolError("invalid_cursor: cursor is malformed") from None
+    if not last_id:
+        raise ToolError("invalid_cursor: cursor is malformed")
+    if digest_part != _directory_digest(canonical_shape_str_value, last_id):
+        raise ToolError("invalid_cursor: cursor does not match current request shape")
+    return last_id

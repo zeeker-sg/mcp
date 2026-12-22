@@ -26,6 +26,14 @@ sorts definitions by name and sorts JSON keys to make changes easy to review.
   uses, because the loopback capture cannot bind a port in the agent
   sandbox. Schemas and annotations are unchanged.
 
+- Refreshed for CAT-2 (collection directory): only the `list_databases` tool
+  changed — its description gained the `view="collections"` explanation and its
+  input schema gained four optional properties (`view`, default `"databases"`;
+  `q`, `limit` and `cursor`; none required). The six tool names, every other
+  definition, the output schemas and all annotations are unchanged. Captured
+  in-process with the same `Client(mcp).list_tools()` call the boundary test
+  uses (sorted by name, `sort_keys=True`, `indent=2`, ASCII escapes), because
+  the loopback capture cannot bind a port in the agent sandbox.
 - Refreshed for SRCH-1 (collection scopes): only the `search` tool changed —
   its description (a sentence on `collections`; the discovery sentence now
   says reviewed tables are searched) and one added optional input property,
