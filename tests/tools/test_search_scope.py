@@ -121,7 +121,8 @@ async def test_explicit_database_searches_only_that_database(ranking) -> None:
 async def test_unknown_database_error_is_preserved(ranking) -> None:
     async with catalog_env() as env:
         text = await _rejected(env, databases=["pdpc", "nope"])
-    assert text == "unknown_database: Database not found: nope"
+    # Code prefix only: the wording after it belongs to the error catalog.
+    assert text.startswith("unknown_database: ")
     assert env.upstream.seen == []
 
 
