@@ -1484,6 +1484,23 @@ SEARCH_TIMING_FIELDS: tuple[str, ...] = (
 #   wait_ms_max       — longest single slot wait in this call
 #   in_flight/queued  — process-wide limiter gauges when the call finished
 # NEVER a query, URL, URL parameter or filter value.
+# PUB-1: the private `catalog_drift` event (core/database_summary_cache.py),
+# logged once per change of a database's drift fingerprint. COUNTS ONLY —
+# never a table, column or index name (an undeclared name is unreviewed
+# upstream data); scripts/catalog_drift.py lists the names for operators.
+# Locked by tests/test_catalog_drift.py.
+CATALOG_DRIFT_FIELDS: tuple[str, ...] = (
+    "database",
+    "catalog_revision",
+    "undeclared_tables",
+    "undeclared_columns",
+    "unconfined_indexes",
+    "missing_tables",
+    "missing_columns",
+    "missing_indexes",
+    "drift_fingerprint",
+)
+
 UPSTREAM_ADMISSION_FIELDS: tuple[str, ...] = (
     "request_id",
     "ip_prefix",

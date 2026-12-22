@@ -113,9 +113,14 @@ async def test_single_flight_concurrent_misses(
     )
 
 
-async def test_stale_on_error_serves_cached(httpx_mock: pytest_httpx.HTTPXMock):
-    """If a refresh fails after a successful fetch, the cached value is served."""
-    # First call succeeds.
+async def test_expired_summary_never_served_after_failed_refresh(
+    httpx_mock: pytest_httpx.HTTPXMock,
+):
+    """PUB-1 (stale decisions never permit access): once the TTL has expired,
+    a failed refresh re-raises like a cold miss — the cached summary, which may
+    still show a table or field upstream has since hidden, is NOT served."""
+    from mcp_zeeker.core.datasette_client import UpstreamCallFailed
+
     httpx_mock.add_response(url=_db_url("zeeker-judgements"), json=_sample_payload())
 
     async with httpx.AsyncClient(base_url=config.UPSTREAM_URL) as http:
@@ -124,19 +129,61 @@ async def test_stale_on_error_serves_cached(httpx_mock: pytest_httpx.HTTPXMock):
         cache = DatabaseSummaryCache(dc, ttl=0)  # always stale → always refresh
         cache_token = DatabaseSummaryCache.bind(cache)
         try:
-            # First call: fetches successfully.
             result1 = await cache.get_database("zeeker-judgements")
             assert result1.tables[0].name == "judgments"
 
-            # Second call: upstream fails with 502 (retry-once means 2x 502 responses).
+            # Refresh fails (retry-once means 2x 502 responses).
             httpx_mock.add_response(url=_db_url("zeeker-judgements"), status_code=502)
             httpx_mock.add_response(url=_db_url("zeeker-judgements"), status_code=502)
-            result2 = await cache.get_database("zeeker-judgements")
-            assert result2.tables[0].name == "judgments"
+            with pytest.raises(UpstreamCallFailed):
+                await cache.get_database("zeeker-judgements")
         finally:
             DatabaseSummaryCache.reset(cache_token)
             DatasetteClient.reset(token)
             DatabaseSummaryCache.clear_singleton()
+
+
+async def test_waiters_behind_a_refresh_read_the_new_summary_not_the_expired_one(
+    httpx_mock: pytest_httpx.HTTPXMock,
+):
+    """PUB-1: a caller arriving while a refresh is in flight waits for it
+    (single-flight: still one upstream request) instead of being handed the
+    expired summary."""
+    import anyio
+
+    gate = anyio.Event()
+    calls = {"n": 0}
+    first = _sample_payload()
+    second = {"tables": [{**first["tables"][0], "columns": ["id", "case_name"]}]}
+
+    async def _respond(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(200, json=first)
+        await gate.wait()
+        return httpx.Response(200, json=second)
+
+    httpx_mock.add_callback(_respond, url=_db_url("zeeker-judgements"), is_reusable=True)
+
+    async with httpx.AsyncClient(base_url=config.UPSTREAM_URL) as http:
+        dc = DatasetteClient(http)
+        cache = DatabaseSummaryCache(dc, ttl=300)
+        await cache.get_database("zeeker-judgements")
+        cache._last_fetch["zeeker-judgements"] = float("-inf")  # expire it
+        results: list = []
+
+        async def _reader() -> None:
+            results.append(await cache.get_database("zeeker-judgements"))
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(_reader)
+            tg.start_soon(_reader)
+            await anyio.sleep(0.05)
+            assert results == []  # nobody got the expired summary
+            gate.set()
+
+    assert calls["n"] == 2  # one initial fetch + ONE shared refresh
+    assert [r.tables[0].columns for r in results] == [["id", "case_name"]] * 2
 
 
 async def test_force_refresh_bypasses_ttl(cache_and_client, httpx_mock: pytest_httpx.HTTPXMock):

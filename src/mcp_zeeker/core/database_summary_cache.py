@@ -10,7 +10,16 @@ eliminates those redundant upstream calls in steady state.
 Design mirrors `MetadataCache`:
 - anyio.Lock per key for single-flight refresh (prevents stampede on the
   8-parallel-search burst pattern from #6).
-- TTL-based expiry, stale-on-error (failed refresh keeps serving stale data).
+- TTL-based expiry. PUB-1: an EXPIRED summary is never served — not to
+  waiters behind an in-flight refresh, not after a failed refresh. The
+  summary is a visibility input (upstream hiding a field must close access
+  within one TTL), so a stale copy could keep open what upstream has closed.
+  A failed refresh re-raises exactly like a cold miss.
+- Private drift reporting: each successful refresh compares the summary with
+  config.CATALOG and, when the drift fingerprint changes, logs ONE
+  `catalog_drift` event (counts + fingerprint only — never names; fields
+  locked in config.CATALOG_DRIFT_FIELDS). scripts/catalog_drift.py prints
+  the names for operators.
 - Singleton + contextvar lifecycle (identical pattern to MetadataCache /
   DatasetteClient — production reads the singleton; tests read the contextvar).
 - The cache wraps a `DatasetteClient` and delegates the actual HTTP call to it.
@@ -27,6 +36,9 @@ import time
 import anyio
 import structlog
 
+from mcp_zeeker import config
+from mcp_zeeker.core.catalog import compute_drift
+from mcp_zeeker.core.config_lookup import hidden_columns_for
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient
 from mcp_zeeker.core.upstream_limiter import DIRECT, upstream_work_class
 
@@ -58,6 +70,8 @@ class DatabaseSummaryCache:
         self._locks: dict[str, anyio.Lock] = {}
         # Guard lock for the _locks dict itself (adding new keys).
         self._locks_guard = anyio.Lock()
+        # Last drift fingerprint logged per DB (rate limit: one event per change).
+        self._drift_logged: dict[str, str] = {}
 
     @classmethod
     def current(cls) -> DatabaseSummaryCache:
@@ -112,9 +126,10 @@ class DatabaseSummaryCache:
         if stale or absent. Single-flight per key: concurrent callers for the
         same DB share one upstream fetch.
 
-        Stale-on-error: if the upstream fetch fails, the previously cached
-        value (if any) is served so the search can proceed with slightly stale
-        metadata rather than failing outright.
+        PUB-1 — never stale: an expired entry is never returned. Waiters
+        queue behind the in-flight refresh and read its result; a failed
+        refresh re-raises (the caller maps it to upstream_unavailable), so a
+        cache can never keep open what upstream has since hidden.
         """
         now = time.monotonic()
         cached = self._data.get(db)
@@ -126,13 +141,8 @@ class DatabaseSummaryCache:
 
         # Slow path: need to refresh. Acquire the per-DB lock so only one
         # coroutine fetches; concurrent waiters get the result after the
-        # holder completes (or serve stale if available).
+        # holder completes (single-flight — still one upstream request).
         lock = await self._get_lock(db)
-
-        # If another coroutine is already refreshing and we have stale data,
-        # serve stale without waiting (thundering-herd protection).
-        if lock.locked() and cached is not None:
-            return cached
 
         async with lock:
             # Double-check after acquiring: another task may have refreshed.
@@ -152,14 +162,40 @@ class DatabaseSummaryCache:
                     summary = await self._client.get_database(db)
                 self._data[db] = summary
                 self._last_fetch[db] = time.monotonic()
-                return summary
             except Exception:
                 log.warning("database_summary_cache_refresh_failed", database=db)
-                # Stale-on-error: if we have a cached value, serve it.
-                if cached is not None:
-                    return cached
-                # No cached value — re-raise so the caller can handle the error.
+                # PUB-1: no stale-on-error. Re-raise like a cold miss.
                 raise
+            self._report_drift(db, summary)
+            return summary
+
+    def _report_drift(self, db: str, summary: DatabaseSummary) -> None:
+        """Log one private `catalog_drift` event when this database's drift
+        fingerprint changes (and once on first sight of any drift). Counts
+        and a fingerprint only: no table or column name ever reaches a log.
+        Never raises — drift reporting must not break a refresh."""
+        try:
+            drift = compute_drift(config.CATALOG, db, summary.tables, hidden_columns_for)
+        except Exception:  # pragma: no cover — defensive
+            return
+        fingerprint = drift.fingerprint() if drift else ""
+        if self._drift_logged.get(db, "") == fingerprint:
+            return
+        self._drift_logged[db] = fingerprint
+        if not drift:
+            return
+        log.warning(
+            "catalog_drift",
+            database=db,
+            catalog_revision=config.CATALOG_REVISION,
+            undeclared_tables=len(drift.undeclared_tables),
+            undeclared_columns=len(drift.undeclared_columns),
+            unconfined_indexes=len(drift.unconfined_indexes),
+            missing_tables=len(drift.missing_tables),
+            missing_columns=len(drift.missing_columns),
+            missing_indexes=len(drift.missing_indexes),
+            drift_fingerprint=drift.fingerprint(),
+        )
 
     async def force_refresh(self, db: str | None = None) -> None:
         """Force cache expiry for `db` (or all DBs if None) and re-fetch.
