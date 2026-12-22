@@ -245,7 +245,7 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
 - If upstream becomes unreachable for longer than the summary TTL
   (`DATABASE_SUMMARY_TTL_SECONDS`), discovery and lookups now return
   `upstream_unavailable` instead of answering from the expired summary.
-- Contract corrections (goldens unchanged) are recorded in
+- The frozen 3171d2f contract goldens replay unchanged: no entry in
   `tests/fixtures/contract/expected_corrections.json`.
 
 ### Fixed — Both prompts failed on `prompts/get`; prompt errors echoed the query and the rendered text
