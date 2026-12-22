@@ -2,6 +2,45 @@
 
 ## [Unreleased]
 
+### Changed — One process-wide bound on upstream work, with capacity reserved for direct lookups (PERF-1)
+
+Each search used its own `Semaphore(10)`, and nothing bounded the process as a
+whole. With 50 concurrent searches, a fan-out could put 500 requests in flight at
+once (measured offline with a mock transport) against a 150-connection pool. Pool
+exhaustion then showed up as `PoolTimeout` failures.
+
+- **One limiter for every upstream request.** It lives in the lifespan httpx client
+  (`LimitedAsyncClient.send`). That covers `DatasetteClient`, the direct
+  `MetadataCache` read, discovery probes, parent-PK lookups, fragment joins,
+  table and passage searches, and the FTS warmer. A slot is held through the
+  response-body read. Each retry attempt takes its own slot, so the D-16 back-off
+  sleep holds none. A static test stops any other module from building its own
+  httpx client.
+- **Work classes with reserved capacity.** `list_tables`, `describe_table`,
+  `query_table` and `fetch` run as *direct*. Direct requests may use any free slot,
+  and `UPSTREAM_DIRECT_RESERVED` (default 16 of 64) is theirs alone. Search, and
+  anything that does not declare a class (including `list_databases`), shares the
+  rest. The FTS warmer is *background*: it holds at most `UPSTREAM_BACKGROUND_MAX`
+  (default 1) slots, never waits, and skips a pass while user requests are queued.
+  Single-flight metadata cache refreshes run as direct, so a direct lookup never
+  waits behind a refresh queued in the search share.
+- **No fast failure.** The limiter never rejects user work. A queued request waits
+  inside its caller's existing budget, and a search target still queued when
+  `SEARCH_FAN_OUT_TIMEOUT_S` expires is reported in `failed_tables` (WR-260829),
+  never as zero hits.
+- **Pool sized from the limiter.** `max_connections` is the limiter total plus a
+  headroom of 8, and keepalive matches the total. Our own load therefore cannot
+  queue on the pool.
+- **New knobs**, documented in `.env.example`, `docker-compose.yml` and the README
+  "Upstream concurrency" section: `UPSTREAM_MAX_CONCURRENCY`,
+  `UPSTREAM_DIRECT_RESERVED`, `UPSTREAM_BACKGROUND_MAX` and
+  `SEARCH_FAN_OUT_CONCURRENCY`.
+- **New log event.** `upstream_admission` (`config.UPSTREAM_ADMISSION_FIELDS`) is
+  logged at most once per tool call, and only when that call queued for a slot. It
+  carries aggregate counts only. The locked `tool_call` fields are unchanged.
+- No response shape, tool schema or error code changes. The warmer's internal pass
+  map can now contain `"skipped:busy"` and `{"status": "skipped_busy"}`.
+
 ### Fixed — GET /mcp/ status probe 405'd on Starlette 1.10; status body advertised the stale 2025-06-18 protocol
 
 The lightweight GET /mcp/ status JSON (for clients that probe the endpoint
