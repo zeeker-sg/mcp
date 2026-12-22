@@ -223,6 +223,9 @@ class FtsWarmer:
             try:
                 tables, fragments = await select_warm_targets(db)
             except Exception as exc:
+                if _refused_for_user_traffic(exc):
+                    out[f"{db}.<discovery>"] = "skipped:busy"
+                    continue
                 # Discovery failure (upstream down, cache unbound, client
                 # unbound) — skip the DB this pass; recorded so the pass
                 # map stays honest.
