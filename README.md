@@ -85,7 +85,7 @@ counsel routinely need this for "are we at enforcement-level risk for X practice
 > "I need to understand the Singapore regulatory landscape for AI-generated content. Find
 > relevant court judgments, PDPC guidance, and legal commentaries."
 
-1. `search(query="artificial intelligence generated content", limit=20)` — fans out across all four databases (`zeeker-judgements`, `pdpc`, `sg-gov-newsrooms`, `sglawwatch`).
+1. `search(query="artificial intelligence generated content", databases=["zeeker-judgements", "sglawwatch", "sg-law-cookies", "pdpc", "sg-gov-newsrooms", "sg-parliament"], limit=20)` — fans out across every database. Omitting `databases` searches only the default core scope (`zeeker-judgements`, `sglawwatch`, `sg-law-cookies`); `pdpc`, `sg-gov-newsrooms` and `sg-parliament` are searched only when listed. If `pagination.failed_tables > 0`, the results are incomplete: retry with a narrower `databases` scope.
 2. `search(query="AI copyright authorship Singapore", limit=20)` — second sweep with different framing.
 3. For high-relevance PDPC or judgment hits: `query_table(database="pdpc", table="enforcement_decisions", filters=[{"column":"topic","op":"contains","value":"AI"}], limit=10)` to narrow by column.
 4. Return a synthesis with provenance per source, labeled `[retrieved from data.zeeker.sg — verify currency]`.

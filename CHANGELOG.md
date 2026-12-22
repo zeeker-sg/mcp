@@ -105,6 +105,41 @@ each protocol version's negotiation result, the `server/discover` behavior,
 tool-list identity across versions, `serverInfo.name == "zeeker"`, and the
 corrected status body.
 
+### Changed — Operational tables withheld; search scope description generated from config (CAT-1, SRCH-1)
+
+- **Withdrawn pending review:** `_zeeker_provenance` and
+  `_pdpc_detail_backfill` (pipeline provenance and backfill bookkeeping) are
+  now withheld from every public path in every database — `list_databases`
+  counts, `list_tables`, `describe_table`, `query_table` (including filters
+  and sorts), `fetch`, search discovery, passage search and the FTS warmer.
+  A request naming either table gets the same `unknown_table` error as a
+  table that does not exist. The mechanism is a `"*"` entry in
+  `config.HIDDEN_TABLES`, read only through
+  `core.config_lookup.hidden_tables_for`, so a database cannot be missed.
+- **Search description:** the default-scope and specialist-database
+  sentences of the `search` description and of its `databases` parameter
+  are now generated from `SEARCH_DEFAULT_DATABASES`, `ALLOWED_DATABASES` and
+  `SEARCH_DATABASE_BLURBS`. `sg-parliament` (explicit-only) was missing and
+  is now listed, with the Open Hansard attribution. The description also
+  says that `pagination.failed_tables > 0` means the results are incomplete
+  and the caller should retry with a narrower `databases` scope.
+
+**Migration notes.**
+
+- The two tables are withdrawn with no safe public alternative yet; it
+  depends on a data-steward review of their audience. Callers that read
+  them now get `unknown_table`.
+- `list_databases` `table_count` drops by the number of these tables that
+  exist upstream in that database (`pdpc` lists `_pdpc_detail_backfill`;
+  `_zeeker_provenance` was reported by an earlier discovery run and is
+  withheld wherever it appears).
+- The `search` tool description and `databases` parameter description
+  changed text (the served contract fixture
+  `tests/identity/fixtures/legacy-tools.json` was refreshed for these two
+  fields only). Schemas and annotations are unchanged.
+- Older clients that ignore `failed_tables` should treat `failed_tables > 0`
+  as an incomplete result and retry with a narrower scope.
+
 ### Fixed — Search returned no results for any query that actually matched
 
 `search()` was returning `data: []` with every `upstream_total_hits` entry at

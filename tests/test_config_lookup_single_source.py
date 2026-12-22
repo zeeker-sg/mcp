@@ -63,3 +63,14 @@ def test_hidden_columns_only_read_via_helper() -> None:
         f"direct config.HIDDEN_COLUMNS reads outside core/config_lookup.py: {offenders}. "
         f"Use core.config_lookup.hidden_columns_for(database, table) instead (D2-10)."
     )
+
+
+def test_hidden_tables_only_read_via_helper() -> None:
+    """CAT-1: config.HIDDEN_TABLES must not be referenced outside config_lookup,
+    so the names withheld from every database cannot be bypassed by an
+    inline per-database read."""
+    offenders = _scan_attribute_offenders("HIDDEN_TABLES")
+    assert not offenders, (
+        f"direct config.HIDDEN_TABLES reads outside core/config_lookup.py: {offenders}. "
+        f"Use core.config_lookup.hidden_tables_for(database) instead (CAT-1)."
+    )
