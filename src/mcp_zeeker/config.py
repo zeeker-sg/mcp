@@ -1105,8 +1105,12 @@ SEARCH_FAN_OUT_TIMEOUT_S: float = (
 
 def _int_env(name: str, default: int, minimum: int) -> int:
     raw = os.getenv(name, "").strip()
-    if raw.isdigit() and int(raw) >= minimum:
-        return int(raw)
+    try:
+        value = int(raw) if raw.isdigit() else None
+    except ValueError:  # isdigit() accepts e.g. "²" and >4300-digit strings
+        value = None
+    if value is not None and value >= minimum:
+        return value
     return default
 
 

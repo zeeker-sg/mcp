@@ -322,6 +322,20 @@ def test_upstream_concurrency_bad_env_falls_back(monkeypatch):
     _reload_with(monkeypatch)
 
 
+def test_upstream_concurrency_unparseable_digits_do_not_crash_import(monkeypatch):
+    """`str.isdigit()` accepts strings `int()` rejects (superscripts, and
+    more than 4,300 digits): such an env value must fall back, never raise
+    at import."""
+    try:
+        for name in _UPSTREAM_ENV:
+            for raw in ("\u00b2", "9" * 5000):
+                cfg = _reload_with(monkeypatch, **{name: raw})
+                _assert_shares_consistent(cfg)
+                assert cfg.UPSTREAM_MAX_CONCURRENCY == 64
+    finally:
+        _reload_with(monkeypatch)
+
+
 def test_upstream_tool_work_classes():
     """Only single-record / single-table tools are direct; everything else
     (search, list_databases, future tools) runs in the shared class."""
