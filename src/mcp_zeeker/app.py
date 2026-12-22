@@ -163,6 +163,9 @@ async def lifespan(app: Starlette):
             if warmer_task_group is not None:
                 warmer_task_group.cancel_scope.cancel()
                 await warmer_task_group.__aexit__(None, None, None)
+            # PERF-1: a summary refresh runs in its own task; stop any still
+            # in flight before the upstream client closes.
+            await dsc.aclose()
             ParentPKCache.reset(pk_token)
             DatabaseSummaryCache.reset(dsc_token)
             DatasetteClient.reset(token)
