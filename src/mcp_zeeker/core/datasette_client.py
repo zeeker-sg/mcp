@@ -106,6 +106,12 @@ class DatasetteClient:
     def __init__(self, http: httpx.AsyncClient) -> None:
         self._http = http
 
+    @property
+    def upstream_limiter(self):
+        """The process-wide upstream limiter of the bound client (PERF-1), or
+        None for a plain test client built without one."""
+        return getattr(self._http, "upstream_limiter", None)
+
     @classmethod
     def current(cls) -> DatasetteClient:
         """Return the DatasetteClient bound to the current context, or the

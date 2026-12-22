@@ -229,3 +229,125 @@ def test_single_source_of_truth():
                 f"{py_file} redefines a locked constant matching '{pattern}' "
                 f"(CFG-01 violation): {matches}"
             )
+
+
+# ---------------------------------------------------------------------------
+# PERF-1 — upstream concurrency knobs
+# ---------------------------------------------------------------------------
+
+_UPSTREAM_ENV = (
+    "UPSTREAM_MAX_CONCURRENCY",
+    "UPSTREAM_DIRECT_RESERVED",
+    "UPSTREAM_BACKGROUND_MAX",
+    "SEARCH_FAN_OUT_CONCURRENCY",
+)
+
+
+def _reload_with(monkeypatch, **env):
+    import mcp_zeeker.config as cfg_module
+
+    for name in _UPSTREAM_ENV:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    importlib.reload(cfg_module)
+    return cfg_module
+
+
+def _assert_shares_consistent(cfg) -> None:
+    assert cfg.UPSTREAM_DIRECT_RESERVED >= 1
+    assert cfg.UPSTREAM_BACKGROUND_MAX >= 1
+    assert cfg.UPSTREAM_SEARCH_MAX >= 1
+    assert (
+        cfg.UPSTREAM_DIRECT_RESERVED + cfg.UPSTREAM_BACKGROUND_MAX + cfg.UPSTREAM_SEARCH_MAX
+        == cfg.UPSTREAM_MAX_CONCURRENCY
+    )
+    assert cfg.UPSTREAM_MAX_CONNECTIONS > cfg.UPSTREAM_MAX_CONCURRENCY
+    assert 1 <= cfg.SEARCH_FAN_OUT_CONCURRENCY <= cfg.UPSTREAM_SEARCH_MAX
+
+
+def test_upstream_concurrency_defaults():
+    """PERF-1: locked defaults and share arithmetic."""
+    assert config.UPSTREAM_MAX_CONCURRENCY == 64
+    assert config.UPSTREAM_DIRECT_RESERVED == 16
+    assert config.UPSTREAM_BACKGROUND_MAX == 1
+    assert config.UPSTREAM_SEARCH_MAX == 47
+    assert config.UPSTREAM_MAX_CONNECTIONS == 64 + config.UPSTREAM_POOL_HEADROOM
+    assert config.SEARCH_FAN_OUT_CONCURRENCY == 10
+    _assert_shares_consistent(config)
+
+
+def test_upstream_concurrency_env_overrides(monkeypatch):
+    cfg = _reload_with(
+        monkeypatch,
+        UPSTREAM_MAX_CONCURRENCY="20",
+        UPSTREAM_DIRECT_RESERVED="5",
+        UPSTREAM_BACKGROUND_MAX="2",
+        SEARCH_FAN_OUT_CONCURRENCY="6",
+    )
+    try:
+        assert cfg.UPSTREAM_MAX_CONCURRENCY == 20
+        assert cfg.UPSTREAM_DIRECT_RESERVED == 5
+        assert cfg.UPSTREAM_BACKGROUND_MAX == 2
+        assert cfg.UPSTREAM_SEARCH_MAX == 13
+        assert cfg.SEARCH_FAN_OUT_CONCURRENCY == 6
+        _assert_shares_consistent(cfg)
+    finally:
+        _reload_with(monkeypatch)
+
+
+def test_upstream_concurrency_bad_env_falls_back(monkeypatch):
+    """Non-integer or out-of-range values can never disable the bound or
+    leave a share empty."""
+    for env in (
+        {"UPSTREAM_MAX_CONCURRENCY": "abc"},
+        {"UPSTREAM_MAX_CONCURRENCY": "-5"},
+        {"UPSTREAM_MAX_CONCURRENCY": "2"},
+        {"UPSTREAM_MAX_CONCURRENCY": "4", "UPSTREAM_DIRECT_RESERVED": "4"},
+        {"UPSTREAM_MAX_CONCURRENCY": "8", "UPSTREAM_BACKGROUND_MAX": "50"},
+        {"UPSTREAM_DIRECT_RESERVED": "0", "UPSTREAM_BACKGROUND_MAX": "0"},
+        {"SEARCH_FAN_OUT_CONCURRENCY": "0"},
+        {"UPSTREAM_MAX_CONCURRENCY": "3", "SEARCH_FAN_OUT_CONCURRENCY": "99"},
+    ):
+        cfg = _reload_with(monkeypatch, **env)
+        _assert_shares_consistent(cfg)
+    cfg = _reload_with(monkeypatch, UPSTREAM_MAX_CONCURRENCY="abc")
+    assert cfg.UPSTREAM_MAX_CONCURRENCY == 64
+    # Lowering only the total keeps the split proportional (reserve = total // 4).
+    for total, reserved, search in ((24, 6, 17), (18, 4, 13), (3, 1, 1)):
+        cfg = _reload_with(monkeypatch, UPSTREAM_MAX_CONCURRENCY=str(total))
+        assert (cfg.UPSTREAM_DIRECT_RESERVED, cfg.UPSTREAM_SEARCH_MAX) == (reserved, search)
+    cfg = _reload_with(monkeypatch, UPSTREAM_MAX_CONCURRENCY="4", UPSTREAM_DIRECT_RESERVED="4")
+    assert cfg.UPSTREAM_DIRECT_RESERVED == 1  # derived: total // 4
+    _reload_with(monkeypatch)
+
+
+def test_upstream_tool_work_classes():
+    """Only single-record / single-table tools are direct; everything else
+    (search, list_databases, future tools) runs in the shared class."""
+    assert config.UPSTREAM_TOOL_WORK_CLASSES == {
+        "list_tables": "direct",
+        "describe_table": "direct",
+        "query_table": "direct",
+        "fetch": "direct",
+    }
+
+
+def test_upstream_admission_fields_locked():
+    """PERF-1: aggregate-only admission event — no query/URL/filter field."""
+    assert config.UPSTREAM_ADMISSION_FIELDS == (
+        "request_id",
+        "ip_prefix",
+        "tool",
+        "work_class",
+        "upstream_requests",
+        "queued_requests",
+        "wait_ms_max",
+        "in_flight",
+        "queued",
+    )
+    assert not set(config.UPSTREAM_ADMISSION_FIELDS) & set(config.LOG_FIELDS) - {
+        "request_id",
+        "ip_prefix",
+        "tool",
+    }

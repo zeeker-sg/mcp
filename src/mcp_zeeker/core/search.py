@@ -97,6 +97,7 @@ from mcp_zeeker.core.citation import (
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient, UpstreamCallFailed
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
+from mcp_zeeker.core.upstream_limiter import SEARCH, upstream_work_class
 
 log = structlog.get_logger()
 
@@ -1181,14 +1182,14 @@ async def fan_out_search(
     out_totals: dict[str, int] = {}
     failures: list[Exception] = []
 
-    # Per-call semaphore caps concurrent upstream connections for this search
-    # request. With ~15 searchable tables, an unbounded task group would open
-    # 15 simultaneous connections per call; at soak concurrency=50 with 20%
-    # search traffic that peaks at 150 connections, exhausting the httpx pool
-    # and causing PoolTimeout → 502. Semaphore(10) bounds each call to 10
-    # concurrent connections: worst case 10 searches × 10 = 100 (search) +
-    # 40 (non-search) = 140, within the pool limit of 150.
-    sem = anyio.Semaphore(10)
+    # Per-call fan-out cap: one search holds at most
+    # config.SEARCH_FAN_OUT_CONCURRENCY upstream requests at once, so a single
+    # broad search cannot monopolise the search share. The PROCESS-WIDE bound
+    # (PERF-1) is the upstream limiter inside the lifespan client: every
+    # dispatch below runs in the "search" work class and waits for a slot
+    # INSIDE the move_on_after budget, so a target still queued when the
+    # budget expires is cancelled and reconciled as a failure (WR-260829).
+    sem = anyio.Semaphore(config.SEARCH_FAN_OUT_CONCURRENCY)
     # D4-06: structured concurrency under the outer
     # config.SEARCH_FAN_OUT_TIMEOUT_S budget. The move_on_after cancellation
     # surfaces as task cancellation inside the task group; tasks that
@@ -1196,7 +1197,7 @@ async def fan_out_search(
     # out_totals. WR-260829: cancelled tasks are reconciled into the failure
     # count AFTER the block (see below) so a timeout is never reported as a
     # zero-hit table.
-    with anyio.move_on_after(config.SEARCH_FAN_OUT_TIMEOUT_S):
+    with upstream_work_class(SEARCH), anyio.move_on_after(config.SEARCH_FAN_OUT_TIMEOUT_S):
         async with anyio.create_task_group() as tg:
             for db, table, preview in target_tables:
                 tg.start_soon(
