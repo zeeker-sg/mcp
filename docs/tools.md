@@ -440,3 +440,22 @@ instructions.
   }
 }
 ```
+
+---
+
+## Prompts
+
+Two optional prompts route a client to the right tools. They fetch nothing and run no
+tool; each renders **one `user` message**: maintained instructions first, then a marker
+line, then your `query` verbatim as the last thing in the message (data, not
+instructions).
+
+| Prompt | Argument | Routes to |
+|--------|----------|-----------|
+| `search_judgements` | `query` (required) | `zeeker-judgements.judgments`: an exact neutral citation goes first to `query_table` (`exact` filter on `citation`); a `contains` match is only a candidate to inspect; metadata and `source_url` first, `content_text` only as an explicit, process-only opt-in |
+| `search_cookies` | `query` (required) | `sg-law-cookies` (derived summaries, not the court's words; follow `source_url` to the judgment) |
+
+Prompt failures return a fixed message with the request ID and never echo the prompt
+name, the query or the rendered text: `invalid_query: Missing or invalid prompt arguments`,
+`invalid_query: Unknown prompt`, or `Prompt could not be rendered`. Prompt requests count
+against the same per-IP rate limit as tool calls.
