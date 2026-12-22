@@ -9,6 +9,26 @@ config change path (CFG-02).
 
 import os
 
+from mcp_zeeker.core.catalog import (
+    Catalog,
+    Citation,
+    CollectionDecl,
+    ContentPolicy,
+    DatabaseDecl,
+    DateSemantics,
+    FragmentRoute,
+    LicenseStatus,
+    Lookup,
+    PassageSearch,
+    RecordSearch,
+    Review,
+    ReviewStatus,
+    SourceType,
+    SummaryOrigin,
+    TableDecl,
+    WithheldTable,
+)
+
 # ---------------------------------------------------------------------------
 # Database catalogue
 # ---------------------------------------------------------------------------
@@ -22,24 +42,6 @@ ALLOWED_DATABASES: tuple[str, ...] = (
     "sg-parliament",
 )
 
-# Default scope for the search tool when the caller omits `databases`.
-# Deliberately NARROWER than ALLOWED_DATABASES: the crown-jewel corpora
-# (court judgments, curated commentaries, SG Law Cookies summaries) get the
-# whole fan-out latency budget and all the result slots, instead of
-# competing with ~9 small specialist tables (pdpc + the 8 sg-gov-newsrooms
-# feeds) that dilute both and were observed starving the judgments dispatch
-# under the 0.8s budget.
-# The specialist databases stay fully searchable — one explicit
-# `databases=["pdpc"]` away; the tool description advertises them so LLM
-# callers know to widen scope. MUST be a subset of ALLOWED_DATABASES
-# (the unknown_database gate validates against ALLOWED_DATABASES, so a
-# typo here would fail loudly, not silently).
-SEARCH_DEFAULT_DATABASES: tuple[str, ...] = (
-    "zeeker-judgements",
-    "sglawwatch",
-    "sg-law-cookies",
-)
-
 # Open Hansard's attribution for sg-parliament, word for word as its maintainer
 # gave it (19 December 2026). Used in the database description and the content
 # policy; do not paraphrase.
@@ -47,51 +49,6 @@ OPEN_HANSARD_ATTRIBUTION: str = (
     "Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), "
     "an unofficial archive."
 )
-
-# SRCH-1: one short search-scope blurb per allowed database. The search tool's
-# default-scope and explicit-only sentences (description AND the `databases`
-# field) are generated from this, SEARCH_DEFAULT_DATABASES and
-# ALLOWED_DATABASES, so a database cannot be added without being described
-# or be misclassified. tests/tools/test_search_description.py checks every
-# allowed database has exactly one blurb.
-SEARCH_DATABASE_BLURBS: dict[str, str] = {
-    "zeeker-judgements": "court judgments",
-    "sglawwatch": "legal commentaries and headlines",
-    "sg-law-cookies": "curated summaries of Singapore court judgments",
-    "pdpc": "PDPC enforcement decisions and guidance — use for personal-data/PDPA questions",
-    "sg-gov-newsrooms": "government agency press releases",
-    "sg-parliament": (
-        "Singapore's parliamentary record (Hansard), 1955 to the present. Source: "
-        + OPEN_HANSARD_ATTRIBUTION
-    ),
-}
-
-DATABASE_DESCRIPTIONS: dict[str, str] = {
-    "zeeker-judgements": (
-        "Singapore court judgments — High Court, Court of Appeal, and subordinate courts."
-    ),
-    "pdpc": ("PDPC enforcement decisions and advisory guidelines on Singapore personal data law."),
-    "sg-gov-newsrooms": (
-        "Official Singapore government ministry and agency newsroom press releases."
-    ),
-    "sglawwatch": (
-        "Curated Singapore legal commentaries, headlines, and about-Singapore-law articles."
-    ),
-    "sg-law-cookies": (
-        "Singapore law cookies — curated case summaries, judgment issues, "
-        "and metadata extracted from Singapore court judgments."
-    ),
-    # Wording agreed with Open Hansard's maintainer (19 December 2026): the
-    # attribution sentence is his, and zeeker_summary must read as Zeeker's own.
-    "sg-parliament": (
-        "Singapore's parliamentary record (Hansard), 1955 to the present: one row per "
-        "report (a question and answer, a Bill at one stage, a motion, a statement), "
-        "with speakers, Bill and a link to the report. Source: "
-        + OPEN_HANSARD_ATTRIBUTION
-        + " zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's."
-        " Quote from the Official Report (official_record_url)."
-    ),
-}
 
 # ---------------------------------------------------------------------------
 # Hidden tables / columns (Phase 2 extended values per D2-09, D2-10)
@@ -133,254 +90,1141 @@ HIDDEN_COLUMNS: dict[str, set[str]] = {
     "sg-law-cookies.judgment_issues": {"id", "judgment_id"},
 }
 
-# Phase 3 (FETCH-01) is the consumer; describe_table reads keys for url_keyed bool
-URL_COLUMNS: dict[str, str] = {
-    "zeeker-judgements.judgments": "source_url",
-    "pdpc.enforcement_decisions": "decision_url",
-    "sg-gov-newsrooms.acra_news": "source_url",
-    "sg-gov-newsrooms.agc_news": "source_url",
-    "sg-gov-newsrooms.ccs_news": "source_url",
-    "sg-gov-newsrooms.ipos_news": "source_url",
-    "sg-gov-newsrooms.judiciary_news": "source_url",
-    "sg-gov-newsrooms.mlaw_news": "source_url",
-    "sg-gov-newsrooms.mom_news": "source_url",
-    "sg-gov-newsrooms.pdpc_news": "source_url",
-    # One row per report, so source_url (the report's page on Open Hansard) is unique.
-    "sg-parliament.hansard_reports": "source_url",
-    "sglawwatch.headlines": "source_link",
-    "sglawwatch.commentaries": "link",
-    "sglawwatch.about_singapore_law": "item_url",
-    "sg-law-cookies.cookies": "source_url",
-    "sg-law-cookies.judgment_issues": "source_url",
-    "sg-law-cookies.judgments": "source_url",
-}
-
-# Phase 5 is consumer; describe_table reads keys for supports_fragments bool.
-# parent_match_order_by is the column used by FRAG-06 multi-match resolution via
-# `_sort_desc=<col>&_size=1` upstream (NOT `_sort=-col` — Datasette rejects that
-# syntax with HTTP 500 per 05-RESEARCH §4.2 / Pitfall 1). `updated_at` does NOT
-# exist on any current parent table (05-RESEARCH §1 / Probe 1); per-table
-# fallbacks are MANDATORY, not optional.
-FRAGMENT_PARENTS: dict[str, dict] = {
-    "zeeker-judgements.judgments_fragments": {
-        "parent_table": "judgments",
-        "parent_fk": "judgment_id",
-        "parent_pk": "id",
-        "order_by": "ordinal",
-        "parent_match_order_by": "created_at",
-    },
-    "sglawwatch.about_singapore_law_fragments": {
-        "parent_table": "about_singapore_law",
-        "parent_fk": "item_id",
-        "parent_pk": "id",
-        "order_by": "fragment_order",
-        "parent_match_order_by": "last_scraped",
-    },
-    "pdpc.enforcement_decisions_fragments": {
-        "parent_table": "enforcement_decisions",
-        "parent_fk": "parent_id",
-        "parent_pk": "id",
-        "order_by": "sequence",
-        "parent_match_order_by": "imported_on",
-    },
-}
-
-# D2-11: heavy text excluded; describe_table reads this for the light vs available diff (DISC-04)
-LIGHT_COLUMNS: dict[str, list[str]] = {
-    "zeeker-judgements.judgments": [
-        "citation",
-        "case_name",
-        "case_numbers",
-        "decision_date",
-        "court",
-        "subject_tags",
-        "source_url",
-        "pdf_url",
-        "summary",
-    ],
-    "zeeker-judgements.judgments_fragments": [
-        "ordinal",
-        "paragraph_number",
-        "class_name",
-        "section_heading",
-    ],
-    # key_principle is heavy (process-only): see HEAVY_COLUMNS.
-    "zeeker-judgements.citation_principles": [
-        "citing_citation",
-        "cited_case",
-        "cited_citation",
-        "paragraph_number",
-        "issue",
-        "issue_group",
-        "precedential_weight",
-        "cited_court_level",
-        "cited_link_tier",
-        "source",
-        "caution",
-        "source_url",
-    ],
-    "pdpc.enforcement_decisions": [
-        "title",
-        "organisation",
-        "decision_type",
-        "decision_date",
-        "decision_url",
-        "penalty_amount",
-        "summary",
-    ],
-    "pdpc.enforcement_decisions_fragments": [
-        "sequence",
-        "content_type",
-        "char_count",
-    ],
-    # PDPC guidance (EVID-1). Metadata only: `summary` has no reviewed text
-    # policy yet, so it stays out of the default projection and search preview
-    # (still reachable with an explicit columns=["summary"], as before).
-    "pdpc.guidance_by_topic": ["title", "topic", "published_date", "page_url", "pdf_url"],
-    "pdpc.regulatory_guidance": ["title", "topic", "published_date", "page_url", "pdf_url"],
-    # sg-gov-newsrooms tables (uniform schema)
-    "sg-gov-newsrooms.acra_news": ["title", "published_date", "category", "source_url", "summary"],
-    "sg-gov-newsrooms.agc_news": ["title", "published_date", "category", "source_url", "summary"],
-    "sg-gov-newsrooms.ccs_news": ["title", "published_date", "category", "source_url", "summary"],
-    "sg-gov-newsrooms.ipos_news": ["title", "published_date", "category", "source_url", "summary"],
-    "sg-gov-newsrooms.judiciary_news": [
-        "title",
-        "published_date",
-        "content_type",
-        "courts",
-        "source_url",
-        "summary",
-    ],
-    "sg-gov-newsrooms.mlaw_news": ["title", "published_date", "category", "source_url", "summary"],
-    "sg-gov-newsrooms.mom_news": ["title", "published_date", "category", "source_url", "summary"],
-    "sg-gov-newsrooms.pdpc_news": ["title", "published_date", "category", "source_url", "summary"],
-    # sg-parliament — content_text is heavy and process-only (CONTENT_POLICIES).
-    "sg-parliament.hansard_reports": [
-        "sitting_date",
-        "title",
-        "subtitle",
-        "report_type",
-        "parliament_number",
-        "speakers",
-        "askers",
-        "bill_title",
-        "zeeker_summary",
-        "source_url",
-        "official_record_url",
-    ],
-    # sglawwatch tables
-    "sglawwatch.headlines": ["category", "title", "source_link", "author", "date", "summary"],
-    "sglawwatch.commentaries": [
-        "title",
-        "author",
-        "pub_date",
-        "link",
-        "content_type",
-        "description",
-    ],
-    "sglawwatch.about_singapore_law": ["item_url", "title", "section", "home_page"],
-    "sglawwatch.about_singapore_law_fragments": ["fragment_order", "char_count"],
-    # sg-law-cookies tables
-    "sg-law-cookies.cookies": [
-        "headline",
-        "summary",
-        "significance",
-        "date",
-        "item_type",
-        "primary_area",
-        "source_url",
-        "source_title",
-    ],
-    "sg-law-cookies.judgment_issues": [
-        "citation",
-        "court",
-        "issue_index",
-        "question",
-        "date",
-        "source_url",
-    ],
-    "sg-law-cookies.judgments": [
-        "citation",
-        "case_name",
-        "court",
-        "date",
-        "source_url",
-    ],
-    "sg-law-cookies.unresolved_terms": [
-        "term",
-        "first_seen_date",
-        "count",
-    ],
-}
-
 # ---------------------------------------------------------------------------
-# Metadata fallback (D2-07)
+# Licensing constants (used by the catalog declarations below)
 # ---------------------------------------------------------------------------
 
-# Fallback table descriptions for tables absent/incomplete in /-/metadata.json
-TABLE_DESCRIPTIONS: dict[str, dict[str, str]] = {
-    "sg-parliament": {
-        "hansard_reports": (
-            "One row per report of Singapore's parliamentary record, 1955 to the present. "
-            "zeeker_summary is Zeeker's own AI summary, not Open Hansard's or "
-            "Parliament's; the report text is process-only."
+LICENSE_MIXED: str = "mixed"
+
+# Phase 6 (D6-02 / D6-16) — default URL for CC-BY-4.0 fallback values.
+LICENSE_DEFAULT_URL: str = "https://creativecommons.org/licenses/by/4.0/"
+
+# Source URLs for content policies:
+#   _SODL_URL — Singapore Open Data Licence v1.0 (gov.tech.sg PDF)
+#   _SGLAWWATCH_ABOUT_URL — sglawwatch.sg/about page
+#   _SAL_ABOUT_SG_LAW_URL — sglawwatch.sg/About-Singapore-Law page
+#   _ELIT_URL — eLitigation portal for Singapore court judgments
+_SODL_URL: str = (
+    "https://www.tech.gov.sg/files/media/corporate-publications/"
+    "FY2018/dgx_2018_singapore_open_data_license.pdf"
+)
+_SGLAWWATCH_ABOUT_URL: str = "https://www.singaporelawwatch.sg/about"
+_SAL_ABOUT_SG_LAW_URL: str = "https://www.singaporelawwatch.sg/About-Singapore-Law"
+_ELIT_URL: str = "https://www.elitigation.sg/"
+_SODL_NAME: str = "Singapore Open Data Licence v1.0"
+
+# ---------------------------------------------------------------------------
+# PUB-1 / CAT-1 — the publication catalog (single source of truth)
+# ---------------------------------------------------------------------------
+#
+# Every public table, field and operation is declared here, once. The legacy
+# lookup maps further down (URL_COLUMNS, LIGHT_COLUMNS, TABLE_DESCRIPTIONS,
+# CITATION_TEMPLATES, CONTENT_POLICIES, LICENSES, SEARCH_* ...) are DERIVED
+# from these declarations — edit the declaration, never the map.
+#
+# Runtime rule (core/visibility.py): public = declared ∩ upstream-visible. An
+# upstream table, column or index that is not declared here is
+# indistinguishable from one that does not exist; a search channel whose live
+# index holds an undeclared column is blocked. Drift is logged privately (counts
+# only — `catalog_drift`, CATALOG_DRIFT_FIELDS) and listed by name by
+# scripts/catalog_drift.py.
+#
+# Review status: no data-steward approval has been recorded yet, so no
+# declaration names a reviewer. GRANDFATHERED = public at 3171d2f; PENDING =
+# opened after 3171d2f and served only in its documented safe position;
+# WITHDRAWN = not served. See docs/collections.md (generated) for the list.
+#
+# CHANGING ANY DECLARATION REQUIRES a CATALOG_REVISION bump and a new pin in
+# tests/fixtures/catalog/revision_pins.json (tests/test_catalog.py).
+
+CATALOG_REVISION: str = "2026-12-22.1"
+
+_PENDING_GUIDANCE_SEARCH = Review(
+    ReviewStatus.PENDING,
+    "Opened after 3171d2f by the EVID-1 guidance repair. Safe position until "
+    "data-steward review of the guidance text policy: titles/topics/summaries "
+    "are matched, the preview carries metadata only (summary null), "
+    "match_context is suppressed, no passage channel, no URL fetch.",
+)
+
+_CATALOG_DATABASES: tuple[DatabaseDecl, ...] = (
+    DatabaseDecl(
+        name="zeeker-judgements",
+        description=(
+            "Singapore court judgments — High Court, Court of Appeal, and subordinate courts."
         ),
-    },
-    "pdpc": {
-        "enforcement_decisions": (
-            "PDPC enforcement decisions and regulatory actions on personal data protection."
+        search_blurb="court judgments",
+        license=("CC-BY-4.0", LICENSE_DEFAULT_URL),
+    ),
+    DatabaseDecl(
+        name="pdpc",
+        description=(
+            "PDPC enforcement decisions and advisory guidelines on Singapore personal data law."
         ),
-        "enforcement_decisions_fragments": (
-            "Paragraph-level fragments of PDPC enforcement decision documents."
+        search_blurb=(
+            "PDPC enforcement decisions and guidance — use for personal-data/PDPA questions"
         ),
-        "guidance_by_topic": (
-            "PDPC guidance by topic: publications, templates and checklists "
-            "(for example the Deemed Consent Checklist). Recommendations, not "
-            "enforcement findings. Cite page_url; pdf_url is often empty. For a "
-            "known document use query_table with an exact filter on title."
+        license=("CC-BY-4.0", LICENSE_DEFAULT_URL),
+    ),
+    DatabaseDecl(
+        name="sg-gov-newsrooms",
+        description=("Official Singapore government ministry and agency newsroom press releases."),
+        search_blurb="government agency press releases",
+        license=("CC-BY-4.0", LICENSE_DEFAULT_URL),
+        # Gap review (22 Dec 2026): live /-/metadata.json says "All rights
+        # reserved" (MinLaw terms of use) while this config says CC-BY-4.0.
+        # Unresolved; a later PR decides what text to withhold. Responses are
+        # unchanged in this revision.
+        license_status=LicenseStatus.CONFLICTING,
+        license_note=(
+            "Upstream metadata reports 'All rights reserved' (MinLaw terms of use); "
+            "the configured fallback says CC-BY-4.0. Pending data-steward decision."
         ),
-        "regulatory_guidance": (
-            "PDPC regulatory guidance: advisory guidelines, practical guidance and "
-            "industry-led guidelines. Recommendations, not enforcement findings. "
-            "Cite page_url. For a known document use query_table with an exact "
-            "filter on title."
+    ),
+    DatabaseDecl(
+        name="sglawwatch",
+        description=(
+            "Curated Singapore legal commentaries, headlines, and about-Singapore-law articles."
         ),
-    },
-    "zeeker-judgements": {
-        "judgments_fragments": "Paragraph-level fragments of Singapore court judgment documents.",
-        "citation_principles": (
+        search_blurb="legal commentaries and headlines",
+        license=("CC-BY-4.0", LICENSE_DEFAULT_URL),
+    ),
+    DatabaseDecl(
+        name="sg-law-cookies",
+        description=(
+            "Singapore law cookies — curated case summaries, judgment issues, "
+            "and metadata extracted from Singapore court judgments."
+        ),
+        search_blurb="curated summaries of Singapore court judgments",
+        license=("CC-BY-4.0", LICENSE_DEFAULT_URL),
+    ),
+    DatabaseDecl(
+        name="sg-parliament",
+        # Wording agreed with Open Hansard's maintainer (19 December 2026): the
+        # attribution sentence is his, and zeeker_summary must read as Zeeker's own.
+        description=(
+            "Singapore's parliamentary record (Hansard), 1955 to the present: one row per "
+            "report (a question and answer, a Bill at one stage, a motion, a statement), "
+            "with speakers, Bill and a link to the report. Source: "
+            + OPEN_HANSARD_ATTRIBUTION
+            + " zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's."
+            " Quote from the Official Report (official_record_url)."
+        ),
+        search_blurb=(
+            "Singapore's parliamentary record (Hansard), 1955 to the present. Source: "
+            + OPEN_HANSARD_ATTRIBUTION
+        ),
+        # The record is Parliament's; Zeeker's own index fields and summaries sit on top.
+        license=(
+            "Parliamentary record © Parliament of Singapore; reuse governed by Parliament's "
+            "terms of use",
+            "https://www.parliament.gov.sg/terms-of-use",
+        ),
+    ),
+)
+
+# -- content policies (text policy for heavy/body fields) ---------------------
+# [OPERATOR REVIEW] conservative defaults from Phase 6, never steward-approved.
+_CROWN = ContentPolicy(
+    source="Singapore Supreme Court / Crown Copyright Singapore",
+    license="Crown Copyright Singapore",
+    license_url=_ELIT_URL,
+    redistribution="process-only",
+)
+_PDPC_SOURCE = "Personal Data Protection Commission (PDPC) Singapore"
+
+
+def _sodl(source: str) -> ContentPolicy:
+    return ContentPolicy(source, _SODL_NAME, _SODL_URL, "allowed")
+
+
+# -- newsroom feeds (uniform schema; judiciary_news differs) ------------------
+_NEWSROOM_FEEDS: tuple[tuple[str, str, str], ...] = (
+    # (table, agency for descriptions, content-policy source)
+    ("acra_news", "ACRA", "Accounting and Corporate Regulatory Authority (ACRA) Singapore"),
+    ("agc_news", "the Attorney-General's Chambers", "Attorney-General's Chambers Singapore"),
+    (
+        "ccs_news",
+        "the Competition and Consumer Commission of Singapore",
+        "Competition and Consumer Commission of Singapore (CCCS)",
+    ),
+    ("ipos_news", "IPOS", "Intellectual Property Office of Singapore (IPOS)"),
+    ("judiciary_news", "the Singapore Judiciary", "Singapore Judiciary"),
+    ("mlaw_news", "the Ministry of Law", "Ministry of Law Singapore"),
+    ("mom_news", "the Ministry of Manpower", "Ministry of Manpower Singapore"),
+    ("pdpc_news", "the PDPC", "Personal Data Protection Commission Singapore"),
+)
+
+
+def _newsroom(table: str, agency: str, source: str) -> TableDecl:
+    judiciary = table == "judiciary_news"
+    kind = "content_type" if judiciary else "category"
+    fields = (
+        ("source_url", "title", "published_date", "content_type", "courts")
+        if judiciary
+        else ("source_url", "category", "title", "published_date")
+    ) + ("content_text", "summary", "created_at")
+    light = (
+        ("title", "published_date", "content_type", "courts", "source_url", "summary")
+        if judiciary
+        else ("title", "published_date", "category", "source_url", "summary")
+    )
+    return TableDecl(
+        database="sg-gov-newsrooms",
+        table=table,
+        description=(
+            f"Press releases, speeches and announcements from {agency}, with "
+            f"{'content type and courts' if judiciary else 'category'}, publication "
+            "date, summary and the release on the agency's website (source_url)."
+        ),
+        source_type=SourceType.GOVERNMENT_ANNOUNCEMENT,
+        summary_origin=SummaryOrigin.UNKNOWN,
+        attribution=source,
+        fields=fields,
+        light=light,
+        date=DateSemantics("published_date", "Date the agency published the release"),
+        citation=Citation(f"{{title}} ({{{kind}}}, {{published_date}}) — {{source_url}}"),
+        content_policy=_sodl(source),
+        url_column="source_url",
+        record_search=RecordSearch(
+            fields=("title", "summary"), weights={"title": 10.0, "summary": 5.0}
+        ),
+    )
+
+
+_CATALOG_TABLES: tuple[TableDecl, ...] = (
+    # ---- zeeker-judgements -------------------------------------------------
+    TableDecl(
+        database="zeeker-judgements",
+        table="judgments",
+        description=(
+            "Singapore court judgments: citation, case name, court, decision date, "
+            "subject tags and a summary, with the judgment on eLitigation "
+            "(source_url). The judgment text is process-only."
+        ),
+        source_type=SourceType.COURT_DECISION,
+        summary_origin=SummaryOrigin.UNKNOWN,
+        attribution=_CROWN.source,
+        fields=(
+            "citation",
+            "case_name",
+            "case_numbers",
+            "decision_date",
+            "court",
+            "subject_tags",
+            "source_url",
+            "pdf_url",
+            "content_text",
+            "court_summary",
+            "summary",
+            "created_at",
+            "has_content",
+            "has_court_summary",
+            "fragment_count",
+            "extracted_at",
+            "summary_generated_at",
+            "principles_extracted_at",
+        ),
+        light=(
+            "citation",
+            "case_name",
+            "case_numbers",
+            "decision_date",
+            "court",
+            "subject_tags",
+            "source_url",
+            "pdf_url",
+            "summary",
+        ),
+        date=DateSemantics("decision_date", "Date of the court's decision"),
+        citation=Citation("{case_name} {citation} ({court}, {decision_date}) — {source_url}"),
+        content_policy=_CROWN,
+        url_column="source_url",
+        # fts columns: [case_name, summary, court_summary]
+        record_search=RecordSearch(
+            fields=("case_name", "summary", "court_summary"),
+            weights={"case_name": 10.0, "summary": 5.0, "court_summary": 5.0},
+        ),
+        passage_search=PassageSearch(
+            fragment_table="judgments_fragments",
+            link="judgment_id",
+            key="id",
+            fields=("content_text",),
+        ),
+    ),
+    TableDecl(
+        database="zeeker-judgements",
+        table="judgments_fragments",
+        description="Paragraph-level fragments of Singapore court judgment documents.",
+        source_type=SourceType.COURT_DECISION,
+        summary_origin=SummaryOrigin.NONE,
+        attribution=_CROWN.source,
+        fields=(
+            "ordinal",
+            "paragraph_number",
+            "class_name",
+            "section_heading",
+            "content_text",
+            "html_raw",
+            "footnote_text",
+            "has_footnotes",
+            "has_table",
+            "has_figure",
+            "figure_src",
+            "figure_descriptions",
+        ),
+        light=("ordinal", "paragraph_number", "class_name", "section_heading"),
+        content_policy=_CROWN,
+        fragment_of=FragmentRoute(
+            parent_table="judgments",
+            parent_fk="judgment_id",
+            parent_pk="id",
+            order_by="ordinal",
+            parent_match_order_by="created_at",
+        ),
+    ),
+    TableDecl(
+        database="zeeker-judgements",
+        table="citation_principles",
+        description=(
             "What each cited case is cited for: one row per citing judgment and "
             "cited case, with the issue and area of law. Model-written and "
             "unverified (see each row's caution); the principle itself "
             "(key_principle) often quotes the judgment, so it is returned only "
             "on request and is process-only. Check the judgment at source_url."
         ),
-    },
-    "sglawwatch": {
-        "commentaries": "Curated Singapore legal commentaries and academic articles.",
-        "about_singapore_law_fragments": (
-            "Paragraph-level fragments of about-Singapore-law articles."
+        source_type=SourceType.MODEL_EXTRACTION,
+        summary_origin=SummaryOrigin.MODEL_EXTRACTION,
+        attribution=_CROWN.source,
+        fields=(
+            "source_url",
+            "citing_citation",
+            "cited_case",
+            "cited_citation",
+            "cited_link_tier",
+            "key_principle",
+            "caution",
+            "issue",
+            "issue_group",
+            "facts",
+            "cited_court_level",
+            "precedential_weight",
+            "paragraph_number",
+            "source",
+            "model",
+            "created_at",
         ),
-    },
-    "sg-law-cookies": {
-        "cookies": (
+        # key_principle is heavy (process-only): see HEAVY_COLUMNS.
+        light=(
+            "citing_citation",
+            "cited_case",
+            "cited_citation",
+            "paragraph_number",
+            "issue",
+            "issue_group",
+            "precedential_weight",
+            "cited_court_level",
+            "cited_link_tier",
+            "source",
+            "caution",
+            "source_url",
+        ),
+        citation=Citation(
+            "{cited_case} as cited in {citing_citation} at [{paragraph_number}] — {source_url}"
+        ),
+        # key_principle is model-written but mostly quotes the judgment (86% of
+        # sampled SG-LegalCite principles more than half copied word for word,
+        # December 2026 check), so it carries the judgments' Crown Copyright posture.
+        content_policy=_CROWN,
+        # Structured query only: kept out of search on purpose (~100k
+        # unverified, model-written rows would crowd judgments out). Its
+        # upstream FTS index is never searched or warmed.
+    ),
+    # ---- pdpc --------------------------------------------------------------
+    TableDecl(
+        database="pdpc",
+        table="enforcement_decisions",
+        description=(
+            "PDPC enforcement decisions and regulatory actions on personal data protection."
+        ),
+        source_type=SourceType.ENFORCEMENT_DECISION,
+        summary_origin=SummaryOrigin.UNKNOWN,
+        attribution=_PDPC_SOURCE,
+        fields=(
+            "title",
+            "organisation",
+            "decision_type",
+            "decision_date",
+            "decision_url",
+            "penalty_amount",
+            "summary",
+            "pdf_url",
+            "imported_on",
+        ),
+        light=(
+            "title",
+            "organisation",
+            "decision_type",
+            "decision_date",
+            "decision_url",
+            "penalty_amount",
+            "summary",
+        ),
+        date=DateSemantics("decision_date", "Date the PDPC issued the decision"),
+        citation=Citation(
+            "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}"
+        ),
+        url_column="decision_url",
+        # fts columns: [title, organisation, decision_type, summary]
+        record_search=RecordSearch(
+            fields=("title", "organisation", "decision_type", "summary"),
+            weights={"title": 10.0, "organisation": 8.0, "decision_type": 2.0, "summary": 5.0},
+        ),
+        passage_search=PassageSearch(
+            fragment_table="enforcement_decisions_fragments",
+            link="parent_id",
+            key="id",
+            fields=("text",),
+        ),
+    ),
+    TableDecl(
+        database="pdpc",
+        table="enforcement_decisions_fragments",
+        description="Paragraph-level fragments of PDPC enforcement decision documents.",
+        source_type=SourceType.ENFORCEMENT_DECISION,
+        summary_origin=SummaryOrigin.NONE,
+        attribution=_PDPC_SOURCE,
+        fields=("text", "sequence", "content_type", "char_count"),
+        light=("sequence", "content_type", "char_count"),
+        content_policy=_sodl(_PDPC_SOURCE),
+        fragment_of=FragmentRoute(
+            parent_table="enforcement_decisions",
+            parent_fk="parent_id",
+            parent_pk="id",
+            order_by="sequence",
+            parent_match_order_by="imported_on",
+        ),
+    ),
+    TableDecl(
+        database="pdpc",
+        table="guidance_by_topic",
+        description=(
+            "PDPC guidance by topic: publications, templates and checklists "
+            "(for example the Deemed Consent Checklist). Recommendations, not "
+            "enforcement findings. Cite page_url; pdf_url is often empty. For a "
+            "known document use query_table with an exact filter on title."
+        ),
+        source_type=SourceType.REGULATORY_GUIDANCE,
+        summary_origin=SummaryOrigin.UNKNOWN,
+        attribution=_PDPC_SOURCE,
+        fields=(
+            "title",
+            "topic",
+            "published_date",
+            "page_url",
+            "pdf_url",
+            "summary",
+            "imported_on",
+        ),
+        # EVID-1: metadata only — `summary` has no reviewed text policy yet.
+        light=("title", "topic", "published_date", "page_url", "pdf_url"),
+        date=DateSemantics("published_date", "Date PDPC published the guidance (may be empty)"),
+        # EVID-1: page_url is the locator; pdf_url is often empty and never needed.
+        citation=Citation(
+            "PDPC guidance: {title} ({published_date}) — {page_url}",
+            locator="page_url",
+            optional_segments={"published_date": " ({published_date})"},
+        ),
+        # fts columns: [title, topic, summary]
+        record_search=RecordSearch(
+            fields=("title", "topic", "summary"),
+            weights={"title": 10.0, "topic": 3.0, "summary": 5.0},
+            preview={"date": "published_date", "summary": None, "url": "page_url"},
+            snippet=False,
+            review=_PENDING_GUIDANCE_SEARCH,
+        ),
+    ),
+    TableDecl(
+        database="pdpc",
+        table="regulatory_guidance",
+        description=(
+            "PDPC regulatory guidance: advisory guidelines, practical guidance and "
+            "industry-led guidelines. Recommendations, not enforcement findings. "
+            "Cite page_url. For a known document use query_table with an exact "
+            "filter on title."
+        ),
+        source_type=SourceType.REGULATORY_GUIDANCE,
+        summary_origin=SummaryOrigin.UNKNOWN,
+        attribution=_PDPC_SOURCE,
+        fields=(
+            "title",
+            "topic",
+            "published_date",
+            "page_url",
+            "pdf_url",
+            "summary",
+            "imported_on",
+        ),
+        light=("title", "topic", "published_date", "page_url", "pdf_url"),
+        date=DateSemantics("published_date", "Date PDPC published the guidance (may be empty)"),
+        citation=Citation(
+            "PDPC regulatory guidance: {title} ({published_date}) — {page_url}",
+            locator="page_url",
+            optional_segments={"published_date": " ({published_date})"},
+        ),
+        record_search=RecordSearch(
+            fields=("title", "topic", "summary"),
+            weights={"title": 10.0, "topic": 3.0, "summary": 5.0},
+            preview={"date": "published_date", "summary": None, "url": "page_url"},
+            snippet=False,
+            review=_PENDING_GUIDANCE_SEARCH,
+        ),
+    ),
+    # ---- sg-gov-newsrooms --------------------------------------------------
+    *(_newsroom(table, agency, source) for table, agency, source in _NEWSROOM_FEEDS),
+    # ---- sglawwatch --------------------------------------------------------
+    TableDecl(
+        database="sglawwatch",
+        table="about_singapore_law",
+        description=(
+            "About Singapore Law: the Singapore Academy of Law's reference chapters "
+            "on Singapore law, by section, with the chapter page (item_url)."
+        ),
+        source_type=SourceType.REFERENCE_MATERIAL,
+        summary_origin=SummaryOrigin.NONE,
+        attribution="Singapore Academy of Law — About Singapore Law",
+        fields=("item_url", "title", "section", "home_page", "last_scraped", "content_length"),
+        light=("item_url", "title", "section", "home_page"),
+        citation=Citation("{title} ({section}) — {item_url}"),
+        url_column="item_url",
+        # fts columns: [title]
+        record_search=RecordSearch(fields=("title",), weights={"title": 10.0}),
+        passage_search=PassageSearch(
+            fragment_table="about_singapore_law_fragments",
+            link="item_id",
+            key="id",
+            fields=("content_text",),
+        ),
+    ),
+    TableDecl(
+        database="sglawwatch",
+        table="about_singapore_law_fragments",
+        description="Paragraph-level fragments of about-Singapore-law articles.",
+        source_type=SourceType.REFERENCE_MATERIAL,
+        summary_origin=SummaryOrigin.NONE,
+        attribution="Singapore Academy of Law — About Singapore Law",
+        fields=("fragment_order", "content_text", "char_count"),
+        light=("fragment_order", "char_count"),
+        content_policy=ContentPolicy(
+            source="Singapore Academy of Law — About Singapore Law",
+            license="Singapore Academy of Law publication terms",
+            license_url=_SAL_ABOUT_SG_LAW_URL,
+            redistribution="process-only",
+        ),
+        fragment_of=FragmentRoute(
+            parent_table="about_singapore_law",
+            parent_fk="item_id",
+            parent_pk="id",
+            order_by="fragment_order",
+            parent_match_order_by="last_scraped",
+        ),
+    ),
+    TableDecl(
+        database="sglawwatch",
+        table="commentaries",
+        description="Curated Singapore legal commentaries and academic articles.",
+        source_type=SourceType.COMMENTARY,
+        summary_origin=SummaryOrigin.UNKNOWN,
+        attribution="Singapore Academy of Law / individual academics",
+        fields=(
+            "title",
+            "author",
+            "pub_date",
+            "link",
+            "content_type",
+            "description",
+            "full_text",
+            "imported_on",
+        ),
+        light=("title", "author", "pub_date", "link", "content_type", "description"),
+        date=DateSemantics("pub_date", "Publication date of the commentary"),
+        citation=Citation("{title} — {author} ({pub_date}) — {link}"),
+        content_policy=ContentPolicy(
+            source="Singapore Academy of Law / individual academics",
+            license="Third-party academic copyright",
+            license_url=_SGLAWWATCH_ABOUT_URL,
+            redistribution="process-only",
+        ),
+        url_column="link",
+        # fts columns: [title, author, description, full_text]
+        record_search=RecordSearch(
+            fields=("title", "author", "description", "full_text"),
+            weights={"title": 10.0, "author": 3.0, "description": 5.0, "full_text": 1.0},
+        ),
+    ),
+    TableDecl(
+        database="sglawwatch",
+        table="headlines",
+        description=(
+            "Singapore legal news headlines from third-party publishers, with a "
+            "summary and the publisher's link (source_link)."
+        ),
+        source_type=SourceType.PRESS_REPORT,
+        summary_origin=SummaryOrigin.UNKNOWN,
+        attribution="Various Singapore news publishers (Business Times, Straits Times, etc.)",
+        fields=(
+            "category",
+            "title",
+            "source_link",
+            "author",
+            "date",
+            "summary",
+            "text",
+            "imported_on",
+        ),
+        light=("category", "title", "source_link", "author", "date", "summary"),
+        date=DateSemantics("date", "Date of the news report"),
+        citation=Citation("{title} — {author} ({date}) — {source_link}"),
+        content_policy=ContentPolicy(
+            source="Various Singapore news publishers (Business Times, Straits Times, etc.)",
+            license="Third-party publisher copyright",
+            license_url=_SGLAWWATCH_ABOUT_URL,
+            redistribution="process-only",
+        ),
+        url_column="source_link",
+        # fts columns: [title, summary]
+        record_search=RecordSearch(
+            fields=("title", "summary"), weights={"title": 10.0, "summary": 5.0}
+        ),
+    ),
+    # ---- sg-law-cookies ----------------------------------------------------
+    TableDecl(
+        database="sg-law-cookies",
+        table="cookies",
+        description=(
             "Curated Singapore law cookies — concise summaries of legal "
             "developments with significance ratings and Folio taxonomy tags."
         ),
-        "judgment_issues": (
+        source_type=SourceType.CASE_SUMMARY,
+        summary_origin=SummaryOrigin.UNKNOWN,
+        attribution="Zeeker — curated Singapore legal cookies",
+        fields=(
+            "headline",
+            "summary",
+            "why_it_matters",
+            "significance",
+            "date",
+            "item_type",
+            "primary_area",
+            "folio_areas",
+            "folio_entities",
+            "folio_concepts",
+            "unresolved",
+            "is_duplicate",
+            "source_url",
+            "source_title",
+        ),
+        light=(
+            "headline",
+            "summary",
+            "significance",
+            "date",
+            "item_type",
+            "primary_area",
+            "source_url",
+            "source_title",
+        ),
+        date=DateSemantics("date", "Date of the judgment or development"),
+        citation=Citation("{headline} ({date}) — {source_url}"),
+        content_policy=ContentPolicy(
+            source="Zeeker — curated Singapore legal cookies",
+            license="CC-BY-4.0",
+            license_url=LICENSE_DEFAULT_URL,
+            redistribution="allowed",
+        ),
+        url_column="source_url",
+        # fts columns: [headline, summary, why_it_matters]
+        record_search=RecordSearch(
+            fields=("headline", "summary", "why_it_matters"),
+            weights={"headline": 10.0, "summary": 5.0, "why_it_matters": 3.0},
+            # "headline" is not a default title candidate.
+            preview={"title": "headline"},
+        ),
+    ),
+    TableDecl(
+        database="sg-law-cookies",
+        table="judgment_issues",
+        description=(
             "Issues extracted from Singapore court judgments — each issue "
             "has a question, holding, and reasoning."
         ),
-        "judgments": (
+        source_type=SourceType.CASE_SUMMARY,
+        summary_origin=SummaryOrigin.UNKNOWN,
+        attribution="Singapore courts — extracted judgment issues via Zeeker",
+        fields=(
+            "citation",
+            "court",
+            "issue_index",
+            "question",
+            "holding",
+            "reasoning",
+            "concepts",
+            "date",
+            "source_url",
+        ),
+        light=("citation", "court", "issue_index", "question", "date", "source_url"),
+        date=DateSemantics("date", "Date of the judgment"),
+        citation=Citation("{citation} — {question} ({date}) — {source_url}"),
+        content_policy=ContentPolicy(
+            source="Singapore courts — extracted judgment issues via Zeeker",
+            license="Crown Copyright Singapore",
+            license_url=_ELIT_URL,
+            redistribution="process-only",
+        ),
+        url_column="source_url",
+        # fts columns: [question, holding, reasoning]
+        record_search=RecordSearch(
+            fields=("question", "holding", "reasoning"),
+            weights={"question": 10.0, "holding": 5.0, "reasoning": 3.0},
+            preview={"title": "question", "summary": "holding"},
+        ),
+    ),
+    TableDecl(
+        database="sg-law-cookies",
+        table="judgments",
+        description=(
             "Singapore court judgment metadata — citation, case name, court, "
             "judges, parties, legislation, and cases cited."
         ),
-        "unresolved_terms": (
-            "Terms not yet resolved in the Folio legal taxonomy, with first-seen "
-            "date and occurrence count."
+        source_type=SourceType.CASE_METADATA,
+        summary_origin=SummaryOrigin.NONE,
+        attribution="Singapore courts — judgment metadata via Zeeker",
+        fields=(
+            "citation",
+            "case_name",
+            "court",
+            "judges",
+            "parties",
+            "legislation",
+            "cases_cited",
+            "orders",
+            "issue_count",
+            "date",
+            "source_url",
         ),
-    },
+        light=("citation", "case_name", "court", "date", "source_url"),
+        date=DateSemantics("date", "Date of the judgment"),
+        citation=Citation("{case_name} {citation} ({court}, {date}) — {source_url}"),
+        url_column="source_url",
+        # fts columns: [case_name, orders]
+        record_search=RecordSearch(
+            fields=("case_name", "orders"),
+            weights={"case_name": 10.0, "orders": 2.0},
+            # No summary candidate: the neutral citation is informative.
+            preview={"summary": "citation"},
+        ),
+    ),
+    # ---- sg-parliament -----------------------------------------------------
+    TableDecl(
+        database="sg-parliament",
+        table="hansard_reports",
+        description=(
+            "One row per report of Singapore's parliamentary record, 1955 to the present. "
+            "zeeker_summary is Zeeker's own AI summary, not Open Hansard's or "
+            "Parliament's; the report text is process-only."
+        ),
+        source_type=SourceType.PARLIAMENTARY_RECORD,
+        summary_origin=SummaryOrigin.ZEEKER_AI,
+        attribution=OPEN_HANSARD_ATTRIBUTION,
+        fields=(
+            "report_slug",
+            "title",
+            "subtitle",
+            "report_type",
+            "sitting_date",
+            "parliament_number",
+            "volume_number",
+            "sitting_number",
+            "session_number",
+            "speech_count",
+            "division_count",
+            "is_text_available",
+            "source_url",
+            "official_record_url",
+            "speakers",
+            "askers",
+            "bill_title",
+            "bill_text_url",
+            "acts",
+            "content_text",
+            "zeeker_summary",
+            "created_at",
+            "checked_at",
+            "detail_fetched_at",
+        ),
+        # content_text is heavy and process-only (content policy).
+        light=(
+            "sitting_date",
+            "title",
+            "subtitle",
+            "report_type",
+            "parliament_number",
+            "speakers",
+            "askers",
+            "bill_title",
+            "zeeker_summary",
+            "source_url",
+            "official_record_url",
+        ),
+        date=DateSemantics(
+            "sitting_date",
+            "Date of the sitting at which the business was taken (not a Bill's "
+            "other stages, not the archive's capture date)",
+        ),
+        citation=Citation(
+            "{title} ({report_type}, Parliament of Singapore, sitting of {sitting_date})"
+            " — {source_url}"
+        ),
+        # The report text (content_text) is Parliament's, whose terms restrict
+        # reproduction; Open Hansard publishes no database for that reason.
+        content_policy=ContentPolicy(
+            source=OPEN_HANSARD_ATTRIBUTION,
+            license="© Parliament of Singapore; Parliament's terms of use",
+            license_url="https://www.parliament.gov.sg/terms-of-use",
+            redistribution="process-only",
+        ),
+        # One row per report, so source_url (the report's page on Open Hansard) is unique.
+        url_column="source_url",
+        # fts columns: [title, subtitle, zeeker_summary, speakers, bill_title, content_text]
+        record_search=RecordSearch(
+            fields=(
+                "title",
+                "subtitle",
+                "zeeker_summary",
+                "speakers",
+                "bill_title",
+                "content_text",
+            ),
+            # Dated by sitting, summarised by Zeeker's own summary.
+            preview={"date": "sitting_date", "summary": "zeeker_summary"},
+        ),
+    ),
+)
+
+_PLATFORM = "platform-internal bookkeeping table; never public"
+_OPERATIONAL = (
+    "operational table (pipeline provenance / backfill bookkeeping) with no reviewed "
+    "public audience; withheld from every public path pending data-steward review (CAT-1)"
+)
+_FRAGMENT_PENDING = (
+    "fragment table without a reviewed text policy or parent join; its direct "
+    "query_table route is withdrawn (PUB-1: keep only reviewed direct fragment "
+    "routes). Use the parent table's light fields and its page or link."
+)
+_NEVER = Review(ReviewStatus.WITHDRAWN, "never public")
+_WITHDRAWN_NEXT = Review(ReviewStatus.WITHDRAWN, "public at 3171d2f; withdrawn in this release")
+
+
+def _platform_tables(db: str, names: tuple[str, ...]) -> tuple[WithheldTable, ...]:
+    return tuple(WithheldTable(db, n, _PLATFORM, _NEVER) for n in names)
+
+
+_CATALOG_WITHHELD: tuple[WithheldTable, ...] = (
+    *_platform_tables("zeeker-judgements", ("_zeeker_schemas", "_zeeker_updates")),
+    WithheldTable("zeeker-judgements", "_zeeker_provenance", _OPERATIONAL, _WITHDRAWN_NEXT),
+    *_platform_tables("pdpc", ("_zeeker_schemas", "_zeeker_updates")),
+    WithheldTable("pdpc", "_pdpc_detail_backfill", _OPERATIONAL, _WITHDRAWN_NEXT),
+    WithheldTable(
+        "pdpc",
+        "guidance_by_topic_fragments",
+        _FRAGMENT_PENDING,
+        _WITHDRAWN_NEXT,
+        parent_table="guidance_by_topic",
+    ),
+    WithheldTable(
+        "pdpc",
+        "regulatory_guidance_fragments",
+        _FRAGMENT_PENDING,
+        _WITHDRAWN_NEXT,
+        parent_table="regulatory_guidance",
+    ),
+    *_platform_tables("sg-gov-newsrooms", ("_zeeker_schemas", "_zeeker_updates")),
+    *_platform_tables(
+        "sglawwatch", ("_zeeker_schemas", "_zeeker_updates", "metadata", "schema_versions")
+    ),
+    WithheldTable(
+        "sglawwatch",
+        "commentaries_fragments",
+        _FRAGMENT_PENDING,
+        _WITHDRAWN_NEXT,
+        parent_table="commentaries",
+    ),
+    *_platform_tables("sg-law-cookies", ("_zeeker_schemas", "_zeeker_updates")),
+    WithheldTable(
+        "sg-law-cookies",
+        "unresolved_terms",
+        "taxonomy bookkeeping (term, first_seen_date, count): no source locator or "
+        "identifying source, so no citation can be built (CAT-1: outside the "
+        "directory and search; direct access withdrawn)",
+        _WITHDRAWN_NEXT,
+    ),
+    *_platform_tables("sg-parliament", ("_zeeker_schemas", "_zeeker_updates")),
+)
+
+_CATALOG_COLLECTIONS: tuple[CollectionDecl, ...] = (
+    CollectionDecl(
+        id="judgments",
+        label="Court judgments",
+        purpose=(
+            "Singapore court decisions with citation, court, date and summary. Use the "
+            "publisher's record (source_url) for the court's reasons."
+        ),
+        source_type=SourceType.COURT_DECISION,
+        database="zeeker-judgements",
+        tables=("judgments",),
+        default_search=True,
+        aliases=("judgment", "judgement", "case law", "court decision", "grounds of decision"),
+        limitations=(
+            "Summaries are not the court's words; quote from the judgment at source_url.",
+            "The judgment text is process-only and returned only on explicit request.",
+        ),
+        lookups=(
+            Lookup("query_table", "Exact neutral citation: an exact filter on citation."),
+            Lookup("fetch", "Exact judgment URL (source_url)."),
+        ),
+    ),
+    CollectionDecl(
+        id="citing-cases",
+        label="Why a case was cited (model-extracted)",
+        purpose=(
+            "Leads on what a cited case was cited for, one row per citing judgment and "
+            "cited case. Verify the citing paragraph in the judgment before relying on it."
+        ),
+        source_type=SourceType.MODEL_EXTRACTION,
+        database="zeeker-judgements",
+        tables=("citation_principles",),
+        default_search=False,
+        aliases=("cited for", "citing cases", "citation principles", "why was a case cited"),
+        limitations=(
+            "Structured query only: not searchable.",
+            "Model-extracted and unverified; read each row's caution.",
+            "key_principle often quotes the judgment and is process-only.",
+        ),
+        lookups=(Lookup("query_table", "Exact filter on citing_citation or cited_citation."),),
+    ),
+    CollectionDecl(
+        id="case-notes",
+        label="Case summaries and extracted issues",
+        purpose=(
+            "Derived summaries of Singapore judgments, the issues they decide, and "
+            "judgment metadata. Research leads: check the judgment before quoting."
+        ),
+        source_type=SourceType.CASE_SUMMARY,
+        database="sg-law-cookies",
+        tables=("cookies", "judgment_issues", "judgments"),
+        default_search=True,
+        aliases=("case summary", "case note", "law cookie", "legal issue", "holding"),
+        limitations=(
+            "Derived material, not the court's words.",
+            "Issue holdings and reasoning are process-only.",
+        ),
+    ),
+    CollectionDecl(
+        id="commentary",
+        label="Legal commentary and reference chapters",
+        purpose=(
+            "Author analysis of Singapore law and the About Singapore Law reference "
+            "chapters. Distinguish the authors' analysis from the decisions it discusses."
+        ),
+        source_type=SourceType.COMMENTARY,
+        database="sglawwatch",
+        tables=("commentaries", "about_singapore_law"),
+        default_search=True,
+        aliases=("commentary", "article", "academic", "About Singapore Law", "reference"),
+        limitations=(
+            "Commentary full text and chapter text are process-only.",
+            "Commentaries are searched as records only (no passage search).",
+        ),
+    ),
+    CollectionDecl(
+        id="headlines",
+        label="Legal news headlines",
+        purpose="Press reports on Singapore legal developments. Follow the publisher link.",
+        source_type=SourceType.PRESS_REPORT,
+        database="sglawwatch",
+        tables=("headlines",),
+        default_search=True,
+        aliases=("news", "headline", "press report"),
+        limitations=("Third-party press reports; the article text is process-only.",),
+    ),
+    CollectionDecl(
+        id="enforcement",
+        label="PDPC enforcement decisions",
+        purpose="PDPC findings, outcomes and penalties under the PDPA.",
+        source_type=SourceType.ENFORCEMENT_DECISION,
+        database="pdpc",
+        tables=("enforcement_decisions",),
+        default_search=False,
+        aliases=("PDPC decision", "enforcement", "financial penalty", "undertaking", "PDPA breach"),
+        limitations=("Findings, not guidance: for recommendations see guidance.",),
+        lookups=(Lookup("fetch", "Exact decision URL (decision_url)."),),
+    ),
+    CollectionDecl(
+        id="guidance",
+        label="PDPC guidance and checklists",
+        purpose=(
+            "PDPC advisory guidelines, practical guidance, topic guides, templates and "
+            "checklists. Recommendations, not enforcement findings."
+        ),
+        source_type=SourceType.REGULATORY_GUIDANCE,
+        database="pdpc",
+        tables=("guidance_by_topic", "regulatory_guidance"),
+        default_search=False,
+        aliases=("PDPC guidance", "advisory guidelines", "checklist", "practical guidance"),
+        limitations=(
+            "Record search only (no passage search); summaries are not shown pending review.",
+            "No fetch by URL: use query_table with an exact filter on title.",
+        ),
+        lookups=(Lookup("query_table", "Exact filter on title in either table."),),
+        review=_PENDING_GUIDANCE_SEARCH,
+    ),
+    CollectionDecl(
+        id="newsrooms",
+        label="Government press releases",
+        purpose="Press releases and announcements from eight Singapore ministries and agencies.",
+        source_type=SourceType.GOVERNMENT_ANNOUNCEMENT,
+        database="sg-gov-newsrooms",
+        tables=tuple(table for table, _, _ in _NEWSROOM_FEEDS),
+        default_search=False,
+        aliases=("press release", "media release", "ministry", "agency", "announcement"),
+        limitations=("License metadata conflicts upstream; reuse terms are unconfirmed.",),
+        lookups=(Lookup("query_table", "For one agency, query its feed table (e.g. mlaw_news)."),),
+    ),
+    CollectionDecl(
+        id="hansard",
+        label="Parliamentary debates and answers (Hansard)",
+        purpose=(
+            "Singapore's parliamentary record, 1955 to the present: questions and "
+            "answers, Bills at each stage, motions and statements. Source: "
+            + OPEN_HANSARD_ATTRIBUTION
+        ),
+        source_type=SourceType.PARLIAMENTARY_RECORD,
+        database="sg-parliament",
+        tables=("hansard_reports",),
+        default_search=False,
+        aliases=(
+            "Hansard",
+            "parliament",
+            "parliamentary question",
+            "second reading",
+            "debate",
+            "Bill",
+        ),
+        limitations=(
+            "Open Hansard is an unofficial archive: quote from the Official Report "
+            "(official_record_url), which may be missing for a report.",
+            "zeeker_summary is Zeeker's own AI summary, not the record.",
+            "Check report_type and sitting_date for the debate stage and sitting.",
+            "The report text is process-only.",
+        ),
+        lookups=(Lookup("fetch", "Exact Open Hansard report URL (source_url)."),),
+    ),
+)
+
+CATALOG: Catalog = Catalog(
+    revision=CATALOG_REVISION,
+    databases=_CATALOG_DATABASES,
+    tables=_CATALOG_TABLES,
+    withheld=_CATALOG_WITHHELD,
+    collections=_CATALOG_COLLECTIONS,
+)
+
+# ---------------------------------------------------------------------------
+# Legacy lookup maps — DERIVED from CATALOG (do not edit by hand)
+# ---------------------------------------------------------------------------
+# Names and value shapes are unchanged so every existing consumer keeps
+# working; tests/test_catalog_derived_maps.py pins them to their frozen
+# pre-catalog values (with an explicit list of intended corrections).
+
+_PUBLIC_TABLES: tuple[TableDecl, ...] = tuple(t for t in CATALOG.tables if t.operations)
+
+# Default scope for the search tool when the caller omits `databases`: the
+# databases of the collections declared `default_search`, in
+# ALLOWED_DATABASES order. Deliberately NARROWER than ALLOWED_DATABASES (the
+# specialist corpora stay one explicit `databases=[...]` away).
+SEARCH_DEFAULT_DATABASES: tuple[str, ...] = tuple(
+    db
+    for db in ALLOWED_DATABASES
+    if any(c.default_search and c.database == db for c in CATALOG.collections)
+)
+
+# SRCH-1: one short search-scope blurb per allowed database (search tool text).
+SEARCH_DATABASE_BLURBS: dict[str, str] = {d.name: d.search_blurb for d in CATALOG.databases}
+
+DATABASE_DESCRIPTIONS: dict[str, str] = {d.name: d.description for d in CATALOG.databases}
+
+# Phase 6 (D6-02 / D6-16) — (license_text, license_url) per database. Read by
+# MetadataCache.license_for[/_sync] under the D6-04 fallback chain:
+# upstream non-empty (/-/metadata.json) → these config values → ("", "").
+LICENSES: dict[str, tuple[str, str]] = {d.name: d.license for d in CATALOG.databases}
+
+# fetch key per table; describe_table reads keys for the url_keyed bool.
+URL_COLUMNS: dict[str, str] = {t.key: t.url_column for t in _PUBLIC_TABLES if t.url_column}
+
+# Parent join per fragment table (Phase 5). parent_match_order_by is the column
+# used by FRAG-06 multi-match resolution via `_sort_desc=<col>&_size=1`.
+FRAGMENT_PARENTS: dict[str, dict] = {
+    t.key: t.fragment_of.as_dict() for t in _PUBLIC_TABLES if t.fragment_of is not None
 }
+
+# D2-11: explicit default projection per approved table (no heavy text).
+LIGHT_COLUMNS: dict[str, list[str]] = {t.key: list(t.light) for t in _PUBLIC_TABLES}
+
+# Table descriptions served when /-/metadata.json has none (CAT-1: every
+# approved table has a nonempty description).
+TABLE_DESCRIPTIONS: dict[str, dict[str, str]] = {}
+for _t in _PUBLIC_TABLES:
+    TABLE_DESCRIPTIONS.setdefault(_t.database, {})[_t.table] = _t.description
+
+# Per-(db, table) policy block emitted under `retrieved_content["_policy"]`
+# when a heavy column is returned (D6-13/14/15). Tuple keys (D6-15).
+CONTENT_POLICIES: dict[tuple[str, str], dict] = {
+    (t.database, t.table): t.content_policy.as_dict()
+    for t in _PUBLIC_TABLES
+    if t.content_policy is not None
+}
+
+# Citation synthesis (D6-05/06/07/08) — core.citation.synthesize_citation.
+# Templates use ONLY simple `{name}` placeholders over permitted fields.
+# Fragment tables have no template and fall through to
+# DEFAULT_CITATION_TEMPLATE.
+DEFAULT_CITATION_TEMPLATE: str = "{url} (retrieved {retrieved_at})"
+
+CITATION_TEMPLATES: dict[tuple[str, str], str] = {
+    (t.database, t.table): t.citation.template for t in _PUBLIC_TABLES if t.citation is not None
+}
+
+# Template segments dropped when their field is blank, so a missing date never
+# renders as "()". Keyed like CITATION_TEMPLATES → {field: exact segment}.
+CITATION_OPTIONAL_SEGMENTS: dict[tuple[str, str], dict[str, str]] = {
+    (t.database, t.table): dict(t.citation.optional_segments)
+    for t in _PUBLIC_TABLES
+    if t.citation is not None and t.citation.optional_segments
+}
+
+# EVID-1: tables whose rows cannot be cited without a source locator. A row
+# whose locator column is blank or NULL fails the query_table call, or counts
+# its search target as failed. Only the two guidance tables declare one so
+# far; other tables keep their current behaviour pending review.
+CITATION_LOCATOR_COLUMNS: dict[tuple[str, str], str] = {
+    (t.database, t.table): t.citation.locator
+    for t in _PUBLIC_TABLES
+    if t.citation is not None and t.citation.locator is not None
+}
+
+# ---------------------------------------------------------------------------
+# Metadata fallback (D2-07)
+# ---------------------------------------------------------------------------
 
 # Fallback column descriptions (minimal-viable for Phase 2)
 COLUMN_DESCRIPTIONS: dict[str, dict[str, dict[str, str]]] = {
@@ -498,260 +1342,6 @@ METADATA_TTL_SECONDS: int = int(os.getenv("METADATA_TTL_SECONDS", "1800"))
 # because FTS-index changes should propagate faster); env-overridable for
 # operational tuning.
 DATABASE_SUMMARY_TTL_SECONDS: int = int(os.getenv("DATABASE_SUMMARY_TTL_SECONDS", "300"))
-
-# ---------------------------------------------------------------------------
-# Licensing
-# ---------------------------------------------------------------------------
-
-LICENSE_MIXED: str = "mixed"
-
-# Phase 6 (D6-02 / D6-16) — default URL for CC-BY-4.0 fallback values; referenced
-# by every fallback entry in LICENSES below.
-LICENSE_DEFAULT_URL: str = "https://creativecommons.org/licenses/by/4.0/"
-
-# Phase 6 (D6-02 / D6-16) reshaped from `dict[str, str]` to
-# `dict[str, tuple[str, str]]` — (license_text, license_url). Read by
-# MetadataCache.license_for[/_sync] under the D6-04 fallback chain:
-# upstream non-empty (/-/metadata.json) → these config values → ("", "").
-# RESEARCH Probe 1 confirms these are the cold-start AND silent-upstream values
-# served until MetadataCache populates.
-LICENSES: dict[str, tuple[str, str]] = {
-    "zeeker-judgements": ("CC-BY-4.0", LICENSE_DEFAULT_URL),
-    "pdpc": ("CC-BY-4.0", LICENSE_DEFAULT_URL),
-    "sg-gov-newsrooms": ("CC-BY-4.0", LICENSE_DEFAULT_URL),
-    "sglawwatch": ("CC-BY-4.0", LICENSE_DEFAULT_URL),
-    "sg-law-cookies": ("CC-BY-4.0", LICENSE_DEFAULT_URL),
-    # The record is Parliament's; Zeeker's own index fields and summaries sit on top.
-    "sg-parliament": (
-        "Parliamentary record © Parliament of Singapore; reuse governed by Parliament's "
-        "terms of use",
-        "https://www.parliament.gov.sg/terms-of-use",
-    ),
-}
-
-# ---------------------------------------------------------------------------
-# Content-license policy (D6-13/14/15) — Phase 6
-# ---------------------------------------------------------------------------
-#
-# Per-(db, table) policy block emitted under `retrieved_content["_policy"]`
-# when a heavy column is returned. Tuple keys (NOT "<db>.<table>" string keys
-# per D6-15: explicit two-segment unambiguous parsing).
-#
-# Shape per entry: {source, license, license_url, redistribution} with
-# `redistribution` ∈ {"allowed", "process-only"} (the "forbidden" enum value is
-# reserved for v2; no current entry uses it).
-#
-# [OPERATOR REVIEW] — 5 row groups ship with conservative defaults pending
-# Plan 06-03 operator confirmation:
-#   - zeeker-judgements.judgments (process-only; Crown Copyright posture)
-#   - pdpc.enforcement_decisions (allowed; SODL — verify applies to text)
-#   - sg-gov-newsrooms.{acra,agc,ccs,ipos,judiciary,mlaw,mom,pdpc}_news (SODL)
-#   - sglawwatch.headlines / commentaries (process-only; third-party copyright)
-#   - sglawwatch.about_singapore_law_fragments (process-only; SAL terms)
-#
-# Source URLs:
-#   _SODL_URL — Singapore Open Data Licence v1.0 (gov.tech.sg PDF)
-#   _SGLAWWATCH_ABOUT_URL — sglawwatch.sg/about page
-#   _SAL_ABOUT_SG_LAW_URL — sglawwatch.sg/About-Singapore-Law page
-#   _ELIT_URL — eLitigation portal for Singapore court judgments
-_SODL_URL: str = (
-    "https://www.tech.gov.sg/files/media/corporate-publications/"
-    "FY2018/dgx_2018_singapore_open_data_license.pdf"
-)
-_SGLAWWATCH_ABOUT_URL: str = "https://www.singaporelawwatch.sg/about"
-_SAL_ABOUT_SG_LAW_URL: str = "https://www.singaporelawwatch.sg/About-Singapore-Law"
-_ELIT_URL: str = "https://www.elitigation.sg/"
-_SODL_NAME: str = "Singapore Open Data Licence v1.0"
-
-CONTENT_POLICIES: dict[tuple[str, str], dict] = {
-    # The report text (content_text) is Parliament's, whose terms restrict
-    # reproduction; Open Hansard publishes no database for that reason.
-    ("sg-parliament", "hansard_reports"): {
-        "source": OPEN_HANSARD_ATTRIBUTION,
-        "license": "© Parliament of Singapore; Parliament's terms of use",
-        "license_url": "https://www.parliament.gov.sg/terms-of-use",
-        "redistribution": "process-only",
-    },
-    ("zeeker-judgements", "judgments"): {
-        "source": "Singapore Supreme Court / Crown Copyright Singapore",
-        "license": "Crown Copyright Singapore",
-        "license_url": _ELIT_URL,
-        "redistribution": "process-only",
-    },
-    ("zeeker-judgements", "judgments_fragments"): {
-        "source": "Singapore Supreme Court / Crown Copyright Singapore",
-        "license": "Crown Copyright Singapore",
-        "license_url": _ELIT_URL,
-        "redistribution": "process-only",
-    },
-    # key_principle is model-written but mostly quotes the judgment (86% of
-    # sampled SG-LegalCite principles more than half copied word for word,
-    # December 2026 check), so it carries the judgments' Crown Copyright posture.
-    ("zeeker-judgements", "citation_principles"): {
-        "source": "Singapore Supreme Court / Crown Copyright Singapore",
-        "license": "Crown Copyright Singapore",
-        "license_url": _ELIT_URL,
-        "redistribution": "process-only",
-    },
-    ("pdpc", "enforcement_decisions_fragments"): {
-        "source": "Personal Data Protection Commission (PDPC) Singapore",
-        "license": _SODL_NAME,
-        "license_url": _SODL_URL,
-        "redistribution": "allowed",
-    },
-    ("sg-gov-newsrooms", "acra_news"): {
-        "source": "Accounting and Corporate Regulatory Authority (ACRA) Singapore",
-        "license": _SODL_NAME,
-        "license_url": _SODL_URL,
-        "redistribution": "allowed",
-    },
-    ("sg-gov-newsrooms", "agc_news"): {
-        "source": "Attorney-General's Chambers Singapore",
-        "license": _SODL_NAME,
-        "license_url": _SODL_URL,
-        "redistribution": "allowed",
-    },
-    ("sg-gov-newsrooms", "ccs_news"): {
-        "source": "Competition and Consumer Commission of Singapore (CCCS)",
-        "license": _SODL_NAME,
-        "license_url": _SODL_URL,
-        "redistribution": "allowed",
-    },
-    ("sg-gov-newsrooms", "ipos_news"): {
-        "source": "Intellectual Property Office of Singapore (IPOS)",
-        "license": _SODL_NAME,
-        "license_url": _SODL_URL,
-        "redistribution": "allowed",
-    },
-    ("sg-gov-newsrooms", "judiciary_news"): {
-        "source": "Singapore Judiciary",
-        "license": _SODL_NAME,
-        "license_url": _SODL_URL,
-        "redistribution": "allowed",
-    },
-    ("sg-gov-newsrooms", "mlaw_news"): {
-        "source": "Ministry of Law Singapore",
-        "license": _SODL_NAME,
-        "license_url": _SODL_URL,
-        "redistribution": "allowed",
-    },
-    ("sg-gov-newsrooms", "mom_news"): {
-        "source": "Ministry of Manpower Singapore",
-        "license": _SODL_NAME,
-        "license_url": _SODL_URL,
-        "redistribution": "allowed",
-    },
-    ("sg-gov-newsrooms", "pdpc_news"): {
-        "source": "Personal Data Protection Commission Singapore",
-        "license": _SODL_NAME,
-        "license_url": _SODL_URL,
-        "redistribution": "allowed",
-    },
-    ("sglawwatch", "headlines"): {
-        "source": "Various Singapore news publishers (Business Times, Straits Times, etc.)",
-        "license": "Third-party publisher copyright",
-        "license_url": _SGLAWWATCH_ABOUT_URL,
-        "redistribution": "process-only",
-    },
-    ("sglawwatch", "commentaries"): {
-        "source": "Singapore Academy of Law / individual academics",
-        "license": "Third-party academic copyright",
-        "license_url": _SGLAWWATCH_ABOUT_URL,
-        "redistribution": "process-only",
-    },
-    ("sglawwatch", "about_singapore_law_fragments"): {
-        "source": "Singapore Academy of Law — About Singapore Law",
-        "license": "Singapore Academy of Law publication terms",
-        "license_url": _SAL_ABOUT_SG_LAW_URL,
-        "redistribution": "process-only",
-    },
-    ("sg-law-cookies", "cookies"): {
-        "source": "Zeeker — curated Singapore legal cookies",
-        "license": "CC-BY-4.0",
-        "license_url": LICENSE_DEFAULT_URL,
-        "redistribution": "allowed",
-    },
-    ("sg-law-cookies", "judgment_issues"): {
-        "source": "Singapore courts — extracted judgment issues via Zeeker",
-        "license": "Crown Copyright Singapore",
-        "license_url": _ELIT_URL,
-        "redistribution": "process-only",
-    },
-}
-
-# ---------------------------------------------------------------------------
-# Citation synthesis (D6-05/06/07/08) — Phase 6
-# ---------------------------------------------------------------------------
-#
-# Per-(db, table) citation templates used by core.citation.synthesize_citation.
-# Tuple keys (NOT "<db>.<table>" string — D6-15 two-segment parsing).
-#
-# Templates use ONLY simple `{name}` placeholders — no attribute access
-# (`{x.y}`) and no indexing (`{x[0]}`). Pitfall 5 prevention: rendering goes
-# through `core.citation._SafeDict.format_map`, which (a) pre-rewrites
-# None-valued source fields to "" so `{name}` doesn't render `"None"`, and
-# (b) injects a synthetic `{retrieved_at}` placeholder bound to the ISO-8601
-# timestamp from `RetrievedAtMiddleware`.
-#
-# Fragment tables (`*_fragments`) are intentionally omitted and fall through
-# to DEFAULT_CITATION_TEMPLATE — fragments have no `url` column. The LLM has
-# the parent URL from the filter that drove the fragment-join query, so
-# per-fragment citation is not load-bearing.
-DEFAULT_CITATION_TEMPLATE: str = "{url} (retrieved {retrieved_at})"
-
-CITATION_TEMPLATES: dict[tuple[str, str], str] = {
-    ("sg-parliament", "hansard_reports"): (
-        "{title} ({report_type}, Parliament of Singapore, sitting of {sitting_date}) — {source_url}"
-    ),
-    ("zeeker-judgements", "judgments"): (
-        "{case_name} {citation} ({court}, {decision_date}) — {source_url}"
-    ),
-    ("zeeker-judgements", "citation_principles"): (
-        "{cited_case} as cited in {citing_citation} at [{paragraph_number}] — {source_url}"
-    ),
-    ("pdpc", "enforcement_decisions"): (
-        "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}"
-    ),
-    # EVID-1: page_url is the locator; pdf_url is often empty and never needed.
-    ("pdpc", "guidance_by_topic"): "PDPC guidance: {title} ({published_date}) — {page_url}",
-    ("pdpc", "regulatory_guidance"): (
-        "PDPC regulatory guidance: {title} ({published_date}) — {page_url}"
-    ),
-    ("sg-gov-newsrooms", "acra_news"): ("{title} ({category}, {published_date}) — {source_url}"),
-    ("sg-gov-newsrooms", "agc_news"): ("{title} ({category}, {published_date}) — {source_url}"),
-    ("sg-gov-newsrooms", "ccs_news"): ("{title} ({category}, {published_date}) — {source_url}"),
-    ("sg-gov-newsrooms", "ipos_news"): ("{title} ({category}, {published_date}) — {source_url}"),
-    ("sg-gov-newsrooms", "mlaw_news"): ("{title} ({category}, {published_date}) — {source_url}"),
-    ("sg-gov-newsrooms", "mom_news"): ("{title} ({category}, {published_date}) — {source_url}"),
-    ("sg-gov-newsrooms", "pdpc_news"): ("{title} ({category}, {published_date}) — {source_url}"),
-    ("sg-gov-newsrooms", "judiciary_news"): (
-        "{title} ({content_type}, {published_date}) — {source_url}"
-    ),
-    ("sglawwatch", "headlines"): "{title} — {author} ({date}) — {source_link}",
-    ("sglawwatch", "commentaries"): "{title} — {author} ({pub_date}) — {link}",
-    ("sglawwatch", "about_singapore_law"): "{title} ({section}) — {item_url}",
-    ("sg-law-cookies", "cookies"): "{headline} ({date}) — {source_url}",
-    ("sg-law-cookies", "judgment_issues"): "{citation} — {question} ({date}) — {source_url}",
-    ("sg-law-cookies", "judgments"): "{case_name} {citation} ({court}, {date}) — {source_url}",
-}
-
-# Template segments dropped when their field is blank, so a missing date never
-# renders as "()". Keyed like CITATION_TEMPLATES → {field: exact segment}.
-CITATION_OPTIONAL_SEGMENTS: dict[tuple[str, str], dict[str, str]] = {
-    ("pdpc", "guidance_by_topic"): {"published_date": " ({published_date})"},
-    ("pdpc", "regulatory_guidance"): {"published_date": " ({published_date})"},
-}
-
-# EVID-1: tables whose rows cannot be cited without a source locator. A row
-# whose locator column is blank or NULL fails the query_table call, or counts
-# its search target as failed — never a timestamp-only or locator-less
-# citation, never a silently dropped row. The locator column is fetched
-# internally even under a narrow projection. Only the two guidance tables are
-# declared so far; other tables keep their current behaviour pending review.
-CITATION_LOCATOR_COLUMNS: dict[tuple[str, str], str] = {
-    ("pdpc", "guidance_by_topic"): "page_url",
-    ("pdpc", "regulatory_guidance"): "page_url",
-}
 
 # ---------------------------------------------------------------------------
 # Upstream HTTP client
@@ -965,78 +1555,22 @@ SEARCH_PREVIEW_DEFAULTS: dict[str, tuple[str, ...]] = {
     "url": ("source_url", "decision_url", "source_link", "link", "item_url", "url", "permalink"),
 }
 
-# D4-12 / D4-22: per-table overrides for tables that don't follow the defaults
-# above. Empty in v1 — 04-RESEARCH §3.8 confirmed all 12 currently-searchable
-# tables resolve cleanly via defaults. Format: {f"{db}.{table}": {field:
-# column_name | None}} — mirrors URL_COLUMNS flat-key style. `None` value
-# means "explicitly suppress this field" (emit the preview row's field as null).
+# D4-12 / D4-22: per-table preview overrides, DERIVED from each table's
+# `RecordSearch.preview` declaration. `None` means "explicitly suppress this
+# field" (the preview row's field is null). A table with no record-search
+# declaration is not a search target at all (PUB-1) — exclusion no longer
+# needs a `title: None` override.
 SEARCH_PREVIEW_OVERRIDES: dict[str, dict[str, str | None]] = {
-    # sg-law-cookies — cookies has "headline" (not "title"/"case_name"/"name"/
-    # "heading" in SEARCH_PREVIEW_DEFAULTS); map it explicitly so the table
-    # passes Gate 4 of searchable_tables_for.
-    "sg-law-cookies.cookies": {
-        "title": "headline",
-    },
-    # sg-parliament — dated by sitting, summarised by Zeeker's own summary.
-    # Reachable only with databases=["sg-parliament"]: it is not in
-    # SEARCH_DEFAULT_DATABASES.
-    "sg-parliament.hansard_reports": {
-        "date": "sitting_date",
-        "summary": "zeeker_summary",
-    },
-    # sg-law-cookies — judgment_issues has no "title" candidate in
-    # SEARCH_PREVIEW_DEFAULTS (question is the descriptive field); map it
-    # explicitly so the table passes Gate 4 of searchable_tables_for.
-    "sg-law-cookies.judgment_issues": {
-        "title": "question",
-        "summary": "holding",
-    },
-    # sg-law-cookies — judgments has no "summary" candidate in defaults;
-    # use "citation" as a summary-like fallback (neutral citation is
-    # informative in a search preview row).
-    "sg-law-cookies.judgments": {
-        "summary": "citation",
-    },
-    # sg-law-cookies — unresolved_terms has no title/date/summary/url
-    # candidates at all. Setting title=None drops it from search discovery
-    # at Gate 4 (resolve_preview_columns returns None when title is None),
-    # which is desired — it's a taxonomy reference table, not a search target.
-    # query_table and describe_table still work on it directly.
-    "sg-law-cookies.unresolved_terms": {
-        "title": None,
-    },
-    # zeeker-judgements — citation_principles has no title candidate and is
-    # kept out of search on purpose: ~100k unverified, model-written rows would
-    # crowd judgments out of the result slots. query_table and describe_table
-    # reach it directly.
-    "zeeker-judgements.citation_principles": {
-        "title": None,
-    },
-    # pdpc guidance (EVID-1) — page_url is not a default URL candidate, so
-    # without these entries both tables dropped out of search before dispatch.
-    # Mapped per table on purpose: adding page_url to SEARCH_PREVIEW_DEFAULTS
-    # would silently change resolution for every table. summary is suppressed
-    # until the guidance text policy is reviewed.
-    "pdpc.guidance_by_topic": {
-        "date": "published_date",
-        "summary": None,
-        "url": "page_url",
-    },
-    "pdpc.regulatory_guidance": {
-        "date": "published_date",
-        "summary": None,
-        "url": "page_url",
-    },
+    t.key: dict(t.record_search.preview)
+    for t in _PUBLIC_TABLES
+    if t.record_search is not None and t.record_search.preview
 }
 
 # Searchable tables whose `match_context` extract is suppressed (always null)
 # because their text policy has not been reviewed. The snippet is not even
-# computed upstream for these tables. Keyed "<db>.<table>".
+# computed upstream for these tables. DERIVED from `RecordSearch.snippet`.
 SEARCH_SNIPPET_SUPPRESSED: frozenset[str] = frozenset(
-    {
-        "pdpc.guidance_by_topic",
-        "pdpc.regulatory_guidance",
-    }
+    t.key for t in _PUBLIC_TABLES if t.record_search is not None and not t.record_search.snippet
 )
 
 # D4-06: wall-clock budget (seconds) for the whole per-search upstream
@@ -1188,63 +1722,9 @@ SEARCH_RANKING: str = os.getenv("SEARCH_RANKING", "bm25_rrf" if UPSTREAM_TOKEN e
 # back to 1.0 rather than interpolating anything non-numeric (INJ defense:
 # weights are the ONLY config-sourced literals in the ranked-search SQL).
 SEARCH_BM25_WEIGHTS: dict[str, dict[str, float]] = {
-    # fts columns: [case_name, summary, court_summary]
-    "zeeker-judgements.judgments": {
-        "case_name": 10.0,
-        "summary": 5.0,
-        "court_summary": 5.0,
-    },
-    # fts columns: [title, organisation, decision_type, summary]
-    "pdpc.enforcement_decisions": {
-        "title": 10.0,
-        "organisation": 8.0,
-        "decision_type": 2.0,
-        "summary": 5.0,
-    },
-    # fts columns: [title, topic, summary]
-    "pdpc.guidance_by_topic": {"title": 10.0, "topic": 3.0, "summary": 5.0},
-    "pdpc.regulatory_guidance": {"title": 10.0, "topic": 3.0, "summary": 5.0},
-    # sg-gov-newsrooms — uniform fts columns: [title, summary]
-    "sg-gov-newsrooms.acra_news": {"title": 10.0, "summary": 5.0},
-    "sg-gov-newsrooms.agc_news": {"title": 10.0, "summary": 5.0},
-    "sg-gov-newsrooms.ccs_news": {"title": 10.0, "summary": 5.0},
-    "sg-gov-newsrooms.ipos_news": {"title": 10.0, "summary": 5.0},
-    "sg-gov-newsrooms.judiciary_news": {"title": 10.0, "summary": 5.0},
-    "sg-gov-newsrooms.mlaw_news": {"title": 10.0, "summary": 5.0},
-    "sg-gov-newsrooms.mom_news": {"title": 10.0, "summary": 5.0},
-    "sg-gov-newsrooms.pdpc_news": {"title": 10.0, "summary": 5.0},
-    # fts columns: [title, summary]
-    "sglawwatch.headlines": {"title": 10.0, "summary": 5.0},
-    # fts columns: [title, author, description, full_text]
-    "sglawwatch.commentaries": {
-        "title": 10.0,
-        "author": 3.0,
-        "description": 5.0,
-        "full_text": 1.0,
-    },
-    # fts columns: [title]
-    "sglawwatch.about_singapore_law": {"title": 10.0},
-    # sg-law-cookies — fts columns: [headline, summary, why_it_matters]
-    "sg-law-cookies.cookies": {
-        "headline": 10.0,
-        "summary": 5.0,
-        "why_it_matters": 3.0,
-    },
-    # fts columns: [question, holding, reasoning]
-    "sg-law-cookies.judgment_issues": {
-        "question": 10.0,
-        "holding": 5.0,
-        "reasoning": 3.0,
-    },
-    # fts columns: [case_name, orders]
-    "sg-law-cookies.judgments": {
-        "case_name": 10.0,
-        "orders": 2.0,
-    },
-    # fts columns: [term]
-    "sg-law-cookies.unresolved_terms": {
-        "term": 10.0,
-    },
+    t.key: dict(t.record_search.weights)
+    for t in _PUBLIC_TABLES
+    if t.record_search is not None and t.record_search.weights
 }
 
 # ---------------------------------------------------------------------------
@@ -1275,27 +1755,13 @@ SEARCH_BM25_WEIGHTS: dict[str, dict[str, float]] = {
 # (identical [id, parent_id, text, sequence, content_type, char_count]
 # shape); about_singapore_law_fragments carries `item_id`.
 SEARCH_FRAGMENT_SOURCES: dict[str, dict[str, str]] = {
-    "zeeker-judgements.judgments_fragments": {
-        "parent_table": "judgments",
-        "parent_link": "judgment_id",
-        "parent_key": "id",
-    },
-    "pdpc.enforcement_decisions_fragments": {
-        "parent_table": "enforcement_decisions",
-        "parent_link": "parent_id",
-        "parent_key": "id",
-    },
-    # pdpc.guidance_by_topic_fragments and pdpc.regulatory_guidance_fragments
-    # (link column `parent_id` → parent `id`) are deliberately NOT listed.
-    # Their passage routes were inert only because the parents had no
-    # resolvable preview; EVID-1 forbids activating a new passage path until
-    # the guidance text policy and parent joins pass data-steward review.
-    # Re-add them here once that review is recorded.
-    "sglawwatch.about_singapore_law_fragments": {
-        "parent_table": "about_singapore_law",
-        "parent_link": "item_id",
-        "parent_key": "id",
-    },
+    f"{t.database}.{t.passage_search.fragment_table}": {
+        "parent_table": t.table,
+        "parent_link": t.passage_search.link,
+        "parent_key": t.passage_search.key,
+    }
+    for t in _PUBLIC_TABLES
+    if t.passage_search is not None
 }
 
 # ---------------------------------------------------------------------------

@@ -74,8 +74,11 @@ def _table(
 
 def _judgements_summary() -> DatabaseSummary:
     """Minimal zeeker-judgements summary: one content table + one fragment
-    table (both FTS-indexed) + the fts sidecars + one platform table."""
-    fts_cols = ["case_name", "content_text"]
+    table (both FTS-indexed) + the fts sidecars + one platform table.
+
+    PUB-1: each sidecar indexes only that channel's declared search fields
+    (judgments: case_name; judgments_fragments: content_text) and the
+    fragment table carries its parent link (judgment_id), as live."""
     return DatabaseSummary(
         tables=[
             _table(
@@ -86,18 +89,12 @@ def _judgements_summary() -> DatabaseSummary:
             _table(
                 "judgments_fragments",
                 fts="judgments_fragments_fts",
-                columns=[
-                    "judgments_fragments_fts",
-                    *fts_cols,
-                    "rank",
-                    "ordinal",
-                    "source_url",
-                ],
+                columns=["id", "judgment_id", "content_text", "ordinal"],
             ),
-            _table("judgments_fts", columns=["judgments_fts", *fts_cols, "rank"], hidden=True),
+            _table("judgments_fts", columns=["case_name", "judgments_fts", "rank"], hidden=True),
             _table(
                 "judgments_fragments_fts",
-                columns=["judgments_fragments_fts", *fts_cols, "rank"],
+                columns=["content_text", "judgments_fragments_fts", "rank"],
                 hidden=True,
             ),
             _table("_zeeker_updates", hidden=True),

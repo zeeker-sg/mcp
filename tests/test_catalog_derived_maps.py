@@ -36,7 +36,57 @@ def _encode(value):
 
 # (map name, JSON path of keys to the changed entry, new value or _REMOVED, reason)
 _REMOVED = object()
-INTENDED_CORRECTIONS: list[tuple[str, tuple[str, ...], object, str]] = []
+_UNRESOLVED = (
+    "sg-law-cookies.unresolved_terms is withdrawn (CAT-1): taxonomy bookkeeping "
+    "with no source locator, so no row can be cited"
+)
+_NO_TITLE_NONE = (
+    "search exclusion is now expressed by the absence of a RecordSearch "
+    "declaration, not a title=None preview override"
+)
+_DESCRIBED = (
+    "CAT-1: every approved table carries a nonempty description; upstream "
+    "/-/metadata.json descriptions still win in list_tables/describe_table"
+)
+
+
+def _desc(db: str, table: str) -> tuple[str, tuple[str, ...], object, str]:
+    return (
+        "TABLE_DESCRIPTIONS",
+        (db, table),
+        config.CATALOG.table(db, table).description,
+        _DESCRIBED,
+    )
+
+
+INTENDED_CORRECTIONS: list[tuple[str, tuple[str, ...], object, str]] = [
+    ("LIGHT_COLUMNS", ("sg-law-cookies.unresolved_terms",), _REMOVED, _UNRESOLVED),
+    ("SEARCH_BM25_WEIGHTS", ("sg-law-cookies.unresolved_terms",), _REMOVED, _UNRESOLVED),
+    ("SEARCH_PREVIEW_OVERRIDES", ("sg-law-cookies.unresolved_terms",), _REMOVED, _UNRESOLVED),
+    ("TABLE_DESCRIPTIONS", ("sg-law-cookies", "unresolved_terms"), _REMOVED, _UNRESOLVED),
+    (
+        "SEARCH_PREVIEW_OVERRIDES",
+        ("zeeker-judgements.citation_principles",),
+        _REMOVED,
+        _NO_TITLE_NONE,
+    ),
+    _desc("zeeker-judgements", "judgments"),
+    _desc("sglawwatch", "about_singapore_law"),
+    _desc("sglawwatch", "headlines"),
+    *(
+        _desc("sg-gov-newsrooms", t)
+        for t in (
+            "acra_news",
+            "agc_news",
+            "ccs_news",
+            "ipos_news",
+            "judiciary_news",
+            "mlaw_news",
+            "mom_news",
+            "pdpc_news",
+        )
+    ),
+]
 
 
 def _expected(name: str):

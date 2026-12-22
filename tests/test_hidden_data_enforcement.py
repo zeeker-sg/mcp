@@ -230,7 +230,11 @@ async def test_list_tables_strips_hidden(
     were broken (no denylist check), hidden_table would appear in envelope.data and
     this assertion would fail.
     """
-    visible = _VISIBLE_TABLES.get(database, ["t1", "t2"])
+    # PUB-1: the visible controls must be declared tables (undeclared ones are
+    # never public), so fall back to the catalog's tables for the database.
+    visible = _VISIBLE_TABLES.get(database) or [
+        t.table for t in config.CATALOG.tables_in(database) if t.operations
+    ]
     httpx_mock.add_response(
         url=_db_url(database),
         json=_tables_payload_with_hidden(visible, hidden_table),

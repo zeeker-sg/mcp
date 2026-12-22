@@ -1,4 +1,21 @@
 {
   "_comment": "Documented, intentional deviations from tests/fixtures/contract/legacy_3171d2f. See README.md. Empty at baseline.",
-  "corrections": []
+  "corrections": [
+    {
+      "file": "payloads/list_databases.json",
+      "pointer": "/0/structured_content/data/5/table_count",
+      "op": "replace",
+      "value": 0,
+      "reason": "allowed inventory corrected (PUB-1): sg-parliament's count now includes only declared public tables; the harness stub table 'stand_in' is undeclared, so it is not counted (live: hansard_reports is declared and still counted)",
+      "pr": "PR 4 feat/next-04-catalog"
+    },
+    {
+      "file": "payloads/list_databases.json",
+      "pointer": "/0/text_blocks/0",
+      "op": "replace",
+      "value": "{\"data\":[{\"name\":\"zeeker-judgements\",\"description\":\"Singapore court judgments — High Court, Court of Appeal, and subordinate courts.\",\"table_count\":2,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"pdpc\",\"description\":\"PDPC enforcement decisions and advisory guidelines on Singapore personal data law.\",\"table_count\":2,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sg-gov-newsrooms\",\"description\":\"Official Singapore government ministry and agency newsroom press releases.\",\"table_count\":8,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sglawwatch\",\"description\":\"Curated Singapore legal commentaries, headlines, and about-Singapore-law articles.\",\"table_count\":4,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sg-law-cookies\",\"description\":\"Singapore law cookies — curated case summaries, judgment issues, and metadata extracted from Singapore court judgments.\",\"table_count\":1,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sg-parliament\",\"description\":\"Singapore's parliamentary record (Hansard), 1955 to the present: one row per report (a question and answer, a Bill at one stage, a motion, a statement), with speakers, Bill and a link to the report. Source: Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), an unofficial archive. zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's. Quote from the Official Report (official_record_url).\",\"table_count\":0,\"license\":\"Parliamentary record © Parliament of Singapore; reuse governed by Parliament's terms of use\",\"license_url\":\"https://www.parliament.gov.sg/terms-of-use\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":null}",
+      "reason": "allowed inventory corrected (PUB-1): sg-parliament's count now includes only declared public tables; the harness stub table 'stand_in' is undeclared, so it is not counted (live: hansard_reports is declared and still counted) (text block mirror)",
+      "pr": "PR 4 feat/next-04-catalog"
+    }
+  ]
 }

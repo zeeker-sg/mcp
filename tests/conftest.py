@@ -140,6 +140,98 @@ def _table_url(database: str, table: str) -> str:
     return f"{base}/{database}/{table}.json"
 
 
+@pytest.fixture(autouse=True)
+def _stub_fts_sidecars(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test-stub shim for PUB-1 index confinement.
+
+    Production fails closed when a table's FTS sidecar is absent from the
+    upstream summary (index columns unknown → channel blocked); live Datasette
+    always lists the sidecar. Most legacy unit-test stubs declare
+    `fts_table` without a sidecar, so for those tests ONLY this shim stands in
+    a sidecar indexing the table's DECLARED search fields it carries. A real
+    sidecar in the stub is always used as-is (so an unapproved index column
+    still blocks), and tests marked `strict_fts_index` get production
+    behaviour.
+    """
+    if request.node.get_closest_marker("strict_fts_index"):
+        return
+    from mcp_zeeker.core import catalog as _catalog
+    from mcp_zeeker.core import config_lookup as _lookup
+
+    real = _catalog.fts_index_columns
+
+    def _lenient(tables, fts_table):
+        found = real(tables, fts_table)
+        if found is not None:
+            return found
+        owner = next(
+            (
+                t
+                for t in tables
+                if _catalog._get(t, "fts_table") == fts_table
+                and _catalog._get(t, "name") != fts_table
+            ),
+            None,
+        )
+        if owner is None:
+            return None
+        name = _catalog._get(owner, "name")
+        allowed: set[str] = set()
+        for decl in config.CATALOG.tables:
+            if decl.table == name and decl.record_search is not None:
+                allowed.update(decl.record_search.fields)
+            if decl.passage_search is not None and decl.passage_search.fragment_table == name:
+                allowed.update(decl.passage_search.fields)
+        cols = [c for c in (_catalog._get(owner, "columns") or []) if c in allowed]
+        return cols or None
+
+    monkeypatch.setattr(_lookup, "fts_index_columns", _lenient)
+
+
+def declare_test_tables(
+    monkeypatch: pytest.MonkeyPatch,
+    database: str,
+    tables: dict[str, list[str]],
+    *,
+    searchable: tuple[str, ...] | None = None,
+) -> None:
+    """Declare synthetic tables in config.CATALOG for one test (PUB-1).
+
+    Only declared tables are public, so tests that exercise generic gates
+    with synthetic table names (t1, t_fts, ...) must declare them. Each table
+    gets every listed column as a permitted field and light column,
+    `source_url`/`link` as its URL column when present, and a record-search
+    channel over its columns when named in `searchable` (default: all).
+    """
+    import dataclasses
+
+    from mcp_zeeker.core.catalog import RecordSearch, SourceType, SummaryOrigin, TableDecl
+
+    names = tuple(tables) if searchable is None else searchable
+    extra = []
+    for name, cols in tables.items():
+        url = next((c for c in ("source_url", "link") if c in cols), None)
+        extra.append(
+            TableDecl(
+                database=database,
+                table=name,
+                description=f"synthetic test table {name}",
+                source_type=SourceType.REFERENCE_MATERIAL,
+                summary_origin=SummaryOrigin.UNKNOWN,
+                attribution="test",
+                fields=tuple(cols),
+                light=tuple(cols),
+                url_column=url,
+                record_search=RecordSearch(fields=tuple(cols)) if name in names else None,
+            )
+        )
+    monkeypatch.setattr(
+        config,
+        "CATALOG",
+        dataclasses.replace(config.CATALOG, tables=(*config.CATALOG.tables, *extra)),
+    )
+
+
 def _tables_payload(
     names: list[str],
     *,

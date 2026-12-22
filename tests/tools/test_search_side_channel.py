@@ -85,17 +85,19 @@ def _odd_db_payload() -> dict:
     """A DB whose only FTS-indexed table has columns matching NO preview defaults.
 
     Forces resolve_preview_columns to return None → searchable_tables_for emits
-    `search_table_no_preview_columns` warning and skips the table.
+    `search_table_no_preview_columns` warning and skips the table. PUB-1: the
+    table must be DECLARED (judgments) — an undeclared table is never named in
+    any log line at all.
     """
     return {
         "tables": [
             {
-                "name": "weird_table",
+                "name": "judgments",
                 "hidden": False,
                 "count": 0,
                 "columns": ["weird_col_1", "weird_col_2", "weird_col_3"],
                 "primary_keys": [],
-                "fts_table": "weird_table_fts",
+                "fts_table": "judgments_fts",
             },
         ]
     }
@@ -133,7 +135,7 @@ async def test_no_preview_columns_log_emitted(
         if event == "search_table_no_preview_columns":
             fired = True
             assert kwargs.get("database") == "zeeker-judgements"
-            assert kwargs.get("table") == "weird_table"
+            assert kwargs.get("table") == "judgments"
             # No query string bound.
             assert "query" not in kwargs
             assert "search" not in kwargs  # defensive — kwarg name like "search_query"

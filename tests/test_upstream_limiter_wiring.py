@@ -131,7 +131,7 @@ class _Upstream:
         try:
             if self.latency:
                 await anyio.sleep(self.latency)
-            if kind == "search" and self.search_gate is not None:
+            if kind in ("search", "sql") and self.search_gate is not None:
                 await self.search_gate.wait()
             if self.statuses:
                 return httpx.Response(self.statuses.pop(0), json={"rows": []})
@@ -467,7 +467,9 @@ async def test_warmer_requests_run_in_background_class(upstream, monkeypatch) ->
     assert result == {f"{_DB}.judgments": "ok"}
     # Discovery and the warm dispatch run background; the single-flight
     # cache refresh runs direct (shared with user lookups).
-    assert [cls for kind, cls in upstream.log if kind == "search"] == [BACKGROUND]
+    # PUB-1: the judgments index is known (declared fields), so the warm
+    # dispatch takes the SQL path rather than the legacy `_search` fallback.
+    assert [cls for kind, cls in upstream.log if kind in ("search", "sql")] == [BACKGROUND]
     assert {cls for _, cls in upstream.log} <= {BACKGROUND, DIRECT}
     assert upstream.limiter.peak_in_flight <= 1
 
@@ -555,12 +557,12 @@ async def test_lifespan_warmer_is_background_and_shutdown_drains(lifespan_upstre
     monkeypatch.setattr(mcp, "list_tools", _no_tools)
     up.search_gate = anyio.Event()  # warm query stalls upstream until shutdown
     async with lifespan(Starlette()):
-        await _wait_until(lambda: any(k == "search" for k, _ in up.log))
+        await _wait_until(lambda: any(k in ("search", "sql") for k, _ in up.log))
         limiter = up.limiter
         assert limiter.in_flight(BACKGROUND) == 1
     # Shutdown cancelled the in-flight warm request and released its slot.
     assert limiter.in_flight_total == 0 and limiter.queued_total == 0
-    assert [c for k, c in up.log if k == "search"] == [BACKGROUND]
+    assert [c for k, c in up.log if k in ("search", "sql")] == [BACKGROUND]
     assert up.uncovered == 0
 
 

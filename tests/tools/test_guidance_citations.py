@@ -363,7 +363,10 @@ async def test_guidance_fragments_have_no_transparent_parent_join(
     datasette_client, metadata_cache, httpx_mock: pytest_httpx.HTTPXMock, table: str
 ) -> None:
     """The query_table parent join (FRAGMENT_PARENTS) stays off for guidance
-    fragments: a page_url filter is an unknown column, not a join trigger."""
+    fragments. PUB-1 goes further: the direct query_table route on the guidance
+    fragment tables is WITHDRAWN (its rows could only carry a timestamp-only
+    `_citation`), so the table is unknown — byte-identical to a missing one —
+    and no row request is made."""
     from mcp_zeeker.tools.retrieval import query_table
 
     assert f"pdpc.{table}_fragments" not in config.FRAGMENT_PARENTS
@@ -375,9 +378,15 @@ async def test_guidance_fragments_have_no_transparent_parent_join(
             f"{table}_fragments",
             filters=[{"column": "page_url", "op": "exact", "value": _CHECKLIST_URL}],
         )
+    with pytest.raises(ToolError) as exc_missing:
+        await query_table("pdpc", "zz_missing_fragments")
 
-    assert str(exc_info.value).startswith("unknown_column:")
+    assert str(exc_info.value) == f"unknown_table: Table not found: pdpc.{table}_fragments"
+    assert str(exc_info.value).replace(f"{table}_fragments", "X") == str(exc_missing.value).replace(
+        "zz_missing_fragments", "X"
+    )
     assert _table_requests(httpx_mock, "pdpc", table) == []
+    assert _table_requests(httpx_mock, "pdpc", f"{table}_fragments") == []
 
 
 # ---------------------------------------------------------------------------

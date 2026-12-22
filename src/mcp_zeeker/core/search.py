@@ -89,11 +89,13 @@ import anyio
 import structlog
 
 from mcp_zeeker import config
+from mcp_zeeker.core.catalog import Operation
 from mcp_zeeker.core.citation import (
     citation_input_columns,
     citation_locator_missing,
     synthesize_citation,
 )
+from mcp_zeeker.core.config_lookup import public_surface
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient, UpstreamCallFailed
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
@@ -233,35 +235,108 @@ async def searchable_tables_for(
     """
     if summary is None:
         summary = await DatasetteClient.current().get_database(db)
-    if visible is None:
-        from mcp_zeeker.core.visibility import _visible_tables
-
-        visible = await _visible_tables(db)
     assert summary is not None  # for type checkers; always assigned above
-    out: list[tuple[str, dict[str, str | None], str, list[str]]] = []
-    for t in summary.tables:
-        # Gate 1 — fts_table presence (LOAD-BEARING; Pitfall 3).
-        if t.fts_table is None:
-            continue
-        # Gate 2 — Phase 2 visibility (hidden flag + HIDDEN_TABLES denylist).
-        if t.name not in visible:
-            continue
-        # Gate 3 — denylist suffix (D4-04 — excludes *_fragments).
-        if any(t.name.endswith(p) for p in config.SEARCH_DENYLIST_PATTERNS):
-            continue
-        # Gate 4 — preview-shape resolvable (D4-12). Uses TableSummary.columns
-        # to avoid an extra upstream round-trip (#6b / #9: the preview resolved
-        # here is threaded out to the handler so it doesn't re-resolve).
-        available = set(t.columns)
-        preview = resolve_preview_columns(db, t.name, available)
-        if preview is None:
-            log.warning("search_table_no_preview_columns", database=db, table=t.name)
-            continue
-        # Issue #12: derive the fts indexed-column order from the SAME summary
-        # (no extra upstream round-trip — #6b / #9). Gate 1 guarantees
-        # t.fts_table is not None here.
-        out.append((t.name, preview, t.fts_table, _fts_indexed_columns(summary, t.fts_table)))
+    targets = declared_search_targets(db, summary)
+    out = [
+        (r.table, r.preview, r.fts_table, list(r.fts_columns))
+        for r in targets.records
+        if visible is None or r.table in visible
+    ]
+    for table, reason in targets.skipped:
+        if reason == "preview_unresolvable":
+            log.warning("search_table_no_preview_columns", database=db, table=table)
     return out
+
+
+@dataclass(frozen=True)
+class RecordTarget:
+    """One open record-search channel (PUB-1): a declared, public table whose
+    live FTS index holds only declared search fields."""
+
+    table: str
+    preview: dict[str, str | None]
+    fts_table: str
+    fts_columns: tuple[str, ...]  # confined index columns, FTS order
+
+
+@dataclass(frozen=True)
+class SearchTargets:
+    """Declared search targets for one database ∩ one upstream summary.
+
+    `records` / `passages` are the channels that may be dispatched (and
+    warmed); `skipped` lists DECLARED channels that are closed right now, as
+    `(table, reason)` with reason in {"closed", "preview_unresolvable"}.
+    Citation inputs need no gate of their own: every citation placeholder is a
+    declared field (config.CATALOG.problems() enforces it), so the citation
+    can never select an undeclared column. Undeclared upstream tables never appear here at
+    all — not even as skipped — so nothing about them can reach a response
+    or a log line.
+    """
+
+    records: tuple[RecordTarget, ...]
+    passages: tuple[FragmentSource, ...]
+    skipped: tuple[tuple[str, str], ...]
+
+
+def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
+    """THE search seam (PUB-1): declared searchable ∩ upstream index.
+
+    Pure — no I/O, no logging. A record channel is open when the resolver
+    permits `search_record` (declared, public, index confined to declared
+    fields), the preview resolves over PUBLIC columns, and every citation
+    input is public. A passage channel additionally needs the parent's
+    passage route open (`search_passage`). Later PRs scope this by
+    collection by filtering the returned targets.
+    """
+    surface = public_surface(db, summary)
+    records: list[RecordTarget] = []
+    passages: list[FragmentSource] = []
+    skipped: list[tuple[str, str]] = []
+    for t in summary.tables:
+        pt = surface.get(t.name)
+        if pt is None:
+            continue
+        decl = pt.decl
+        cols = set(pt.columns)
+        # D4-04 denylist kept as defence in depth: a fragment table is never
+        # a record target even if one were declared searchable by mistake.
+        wants_record = decl.record_search is not None and not any(
+            t.name.endswith(pat) for pat in config.SEARCH_DENYLIST_PATTERNS
+        )
+        wants_passage = decl.passage_search is not None and config.SEARCH_RANKING != "legacy"
+        if not (wants_record or wants_passage):
+            continue
+        preview = resolve_preview_columns(db, t.name, cols)
+        if preview is None:
+            skipped.append((t.name, "preview_unresolvable"))
+            continue
+        if wants_record:
+            if pt.permits(Operation.SEARCH_RECORD) and pt.record_index is not None:
+                records.append(RecordTarget(t.name, preview, t.fts_table, pt.record_index))
+            else:
+                skipped.append((t.name, "closed"))
+        if wants_passage:
+            ps = decl.passage_search
+            frag = (
+                next(x for x in summary.tables if x.name == ps.fragment_table)
+                if (pt.permits(Operation.SEARCH_PASSAGE))
+                else None
+            )
+            if frag is not None and pt.passage_index is not None:
+                passages.append(
+                    FragmentSource(
+                        fragment_table=ps.fragment_table,
+                        fragment_fts=frag.fts_table,
+                        fragment_fts_columns=list(pt.passage_index),
+                        parent_table=t.name,
+                        parent_link=ps.link,
+                        parent_key=ps.key,
+                        preview=preview,
+                    )
+                )
+            else:
+                skipped.append((ps.fragment_table, "closed"))
+    return SearchTargets(tuple(records), tuple(passages), tuple(skipped))
 
 
 def _qi(name: str) -> str:
@@ -544,48 +619,16 @@ async def fragment_sources_for(
         return []
     if summary is None:
         summary = await DatasetteClient.current().get_database(db)
-    if visible is None:
-        from mcp_zeeker.core.visibility import _visible_tables
-
-        visible = await _visible_tables(db)
     assert summary is not None  # for type checkers; always assigned above
-    tables_by_name = {t.name: t for t in summary.tables}
-    out: list[FragmentSource] = []
-    for key, spec in config.SEARCH_FRAGMENT_SOURCES.items():
-        cfg_db, _, frag_name = key.partition(".")
-        if cfg_db != db:
-            continue
-        # Gate 1 — fragment table present upstream with an fts index.
-        frag = tables_by_name.get(frag_name)
-        if frag is None or frag.fts_table is None:
-            continue
-        # Gate 2 — fragment table visibility (hidden flag + HIDDEN_TABLES).
-        if frag_name not in visible:
-            continue
-        # Gate 3 — parent present, visible, preview-resolvable (D4-12).
-        parent = tables_by_name.get(spec["parent_table"])
-        if parent is None or parent.name not in visible:
-            continue
-        preview = resolve_preview_columns(db, parent.name, set(parent.columns))
-        if preview is None:
-            log.warning("search_fragment_parent_no_preview", database=db, table=parent.name)
-            continue
-        out.append(
-            FragmentSource(
-                fragment_table=frag_name,
-                fragment_fts=frag.fts_table,
-                # Same-summary derivation — no extra round-trip (#6b / #9).
-                # [] (fts sidecar absent from summary) → zero-arg bm25()
-                # fallback in build_maxp_sql; unlike the parent-table path
-                # there is no legacy dispatch to fall back to.
-                fragment_fts_columns=_fts_indexed_columns(summary, frag.fts_table),
-                parent_table=parent.name,
-                parent_link=spec["parent_link"],
-                parent_key=spec.get("parent_key", "id"),
-                preview=preview,
-            )
-        )
-    return out
+    targets = declared_search_targets(db, summary)
+    for table, reason in targets.skipped:
+        if reason == "preview_unresolvable":
+            log.warning("search_fragment_parent_no_preview", database=db, table=table)
+    return [
+        f
+        for f in targets.passages
+        if visible is None or (f.fragment_table in visible and f.parent_table in visible)
+    ]
 
 
 def build_maxp_sql(

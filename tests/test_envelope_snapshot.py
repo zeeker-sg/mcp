@@ -38,6 +38,7 @@ from mcp_zeeker import config
 from mcp_zeeker.core.datasette_client import DatasetteClient
 from mcp_zeeker.core.middleware.retrieved_at import RetrievedAtMiddleware
 from tests._corpus.hostile_inputs import CANARY_STRINGS
+from tests.conftest import declare_test_tables
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -254,6 +255,7 @@ async def test_every_registered_tool_returns_envelope_with_correct_provenance(
     httpx_mock,
     frozen_retrieved_at,
     passthrough_retrieved_at_middleware,
+    monkeypatch,
 ) -> None:
     """ENV-01/02/03: each tool returns an Envelope with frozen retrieved_at.
 
@@ -280,6 +282,11 @@ async def test_every_registered_tool_returns_envelope_with_correct_provenance(
     frozen_iso_plus = frozen_retrieved_at.isoformat()  # "2026-01-01T00:00:00+00:00"
     frozen_iso_z = frozen_iso_plus.replace("+00:00", "Z")  # "2026-01-01T00:00:00Z"
     # Stub the 4 ALLOWED_DATABASES /{db}.json with a visible `t1` table.
+    # PUB-1: `t1` must be declared to be public.
+    for db in config.ALLOWED_DATABASES:
+        declare_test_tables(
+            monkeypatch, db, {"t1": ["title", "summary", "source_url", "decision_date"]}
+        )
     _stub_four_dbs_with_t1(httpx_mock)
     # Stub the empty table-row response for each visible stubbed table so the
     # query_table / describe_table invocations don't 404. _zeeker_schemas

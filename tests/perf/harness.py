@@ -57,7 +57,17 @@ _COOKIES_DB = {
             "columns": ["id", "headline", "summary", "date", "source_url"],
             "primary_keys": [],
             "fts_table": "cookies_fts",
-        }
+        },
+        # FTS sidecar (hidden upstream, as live): PUB-1 needs the index
+        # columns to confine the search channel to declared fields.
+        {
+            "name": "cookies_fts",
+            "hidden": True,
+            "count": None,
+            "columns": ["headline", "summary", "cookies_fts", "rank"],
+            "primary_keys": [],
+            "fts_table": "cookies_fts",
+        },
     ]
 }
 _BARE_DB = {

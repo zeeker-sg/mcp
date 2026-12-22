@@ -514,9 +514,7 @@ def normalize_snapshot(tables: list) -> dict[str, dict]:
         out[name] = {
             "hidden": bool(_get(t, "hidden")),
             "columns": list(_get(t, "columns") or []),
-            "fts_columns": (
-                fts_index_columns(tables, fts) if fts and fts != name else None
-            ),
+            "fts_columns": (fts_index_columns(tables, fts) if fts and fts != name else None),
         }
     return out
 
@@ -619,9 +617,7 @@ def compute_drift(
         undeclared_columns.extend(
             f"{decl.table}.{c}" for c in info["columns"] if c not in permitted
         )
-        missing_columns.extend(
-            f"{decl.table}.{c}" for c in decl.fields if c not in info["columns"]
-        )
+        missing_columns.extend(f"{decl.table}.{c}" for c in decl.fields if c not in info["columns"])
         if decl.record_search is not None:
             idx = info["fts_columns"]
             if idx is None:

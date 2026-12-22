@@ -33,7 +33,7 @@ import pytest_httpx
 
 from mcp_zeeker import config
 from mcp_zeeker.core.datasette_client import DatasetteClient
-from tests.conftest import _db_url, _load_search_fixture, _tables_payload
+from tests.conftest import _db_url, _load_search_fixture, _tables_payload, declare_test_tables
 
 
 def _table_url_re(database: str, table: str) -> re.Pattern[str]:
@@ -88,6 +88,12 @@ async def test_fts_gate_drops_non_fts_table(
 
     # Hide t_hidden via monkeypatch on config.HIDDEN_TABLES — preserves Plan
     # 04-01's consolidation discipline (NO conftest edits in Plan 04-03).
+    # PUB-1: synthetic tables must be declared to be public at all.
+    declare_test_tables(
+        monkeypatch,
+        "zeeker-judgements",
+        {n: ["title", "source_url"] for n in ("t_fts", "t_nofts", "t_hidden")},
+    )
     monkeypatch.setitem(
         config.HIDDEN_TABLES,
         "zeeker-judgements",
@@ -169,7 +175,7 @@ async def test_fts_gate_drops_non_fts_table(
 
 
 async def test_fragments_excluded_via_denylist(
-    datasette_client, httpx_mock: pytest_httpx.HTTPXMock
+    datasette_client, httpx_mock: pytest_httpx.HTTPXMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """D4-04 gate 3 (denylist suffix) end-to-end.
 
@@ -185,6 +191,12 @@ async def test_fragments_excluded_via_denylist(
     """
     from mcp_zeeker.tools.search import search
 
+    # PUB-1: both declared searchable, so only the suffix gate can drop t1_fragments.
+    declare_test_tables(
+        monkeypatch,
+        "zeeker-judgements",
+        {"t1": ["title", "source_url"], "t1_fragments": ["title", "source_url"]},
+    )
     # Test scopes to databases=["zeeker-judgements"] — other DBs not consulted.
     httpx_mock.add_response(
         url=_db_url("zeeker-judgements"),
@@ -276,7 +288,8 @@ async def test_pdpc_no_dispatch(datasette_client, httpx_mock: pytest_httpx.HTTPX
         json=_tables_payload(
             ["judgments"],
             fts_tables={"judgments": "judgments_fts"},
-            columns={"judgments": ["title", "source_url"]},
+            # PUB-1: judgments is searchable on its declared fields only.
+            columns={"judgments": ["case_name", "source_url"]},
         ),
         is_reusable=True,
     )

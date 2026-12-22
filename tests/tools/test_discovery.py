@@ -65,20 +65,22 @@ async def bound_client(httpx_mock: pytest_httpx.HTTPXMock):
 async def test_list_databases(
     httpx_mock: pytest_httpx.HTTPXMock, bound_client: DatasetteClient
 ) -> None:
-    """DISC-01: list_databases returns 4 rows with correct shape and provenance.
+    """DISC-01: list_databases returns one row per database with correct shape
+    and provenance.
 
-    sglawwatch payload includes 'metadata' and 'schema_versions' (HIDDEN_TABLES)
-    plus 3 real tables, so visible_count should be 3. Other DBs have 3 tables each,
-    none hidden, so visible_count is 3 for all.
+    PUB-1: table_count counts only DECLARED public tables. Each stub carries up
+    to 3 declared tables plus one undeclared table ("t_undeclared"); sglawwatch
+    also carries its two HIDDEN_TABLES. Only the declared ones are counted.
     """
+    declared = {
+        db: [t.table for t in config.CATALOG.tables_in(db) if t.operations][:3]
+        for db in config.ALLOWED_DATABASES
+    }
     # Stub responses for each database
     for db in config.ALLOWED_DATABASES:
+        tables = [*declared[db], "t_undeclared"]
         if db == "sglawwatch":
-            # 5 tables: 2 hidden + 3 visible
-            tables = ["metadata", "schema_versions", "t1", "t2", "t3"]
-        else:
-            # 3 visible tables, none hidden
-            tables = ["t1", "t2", "t3"]
+            tables = ["metadata", "schema_versions", *tables]
         httpx_mock.add_response(
             url=_db_url(db),
             json=_tables_payload(tables),
@@ -104,10 +106,7 @@ async def test_list_databases(
             "license_url",
         }
         assert row["description"] == config.DATABASE_DESCRIPTIONS[row["name"]]
-        if row["name"] == "sglawwatch":
-            assert row["table_count"] == 3  # 5 total - 2 hidden
-        else:
-            assert row["table_count"] == 3  # 3 total - 0 hidden
+        assert row["table_count"] == len(declared[row["name"]])
 
     # Provenance checks (D-07, D-08)
     assert envelope.provenance.database is None
