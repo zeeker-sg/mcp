@@ -2,6 +2,119 @@
 
 ## [Unreleased]
 
+### Added — Search coverage: what ran, what did not, and why (SRCH-2)
+
+`search` now accounts for every (collection, table, channel) target in scope.
+A collection search — and any other search called with the new
+`include_coverage=true` — returns a typed `pagination.coverage` block:
+
+```json
+{
+  "version": 1, "revision": "2026-12-22.1",
+  "collections": ["guidance"], "channels": ["record"],
+  "query_status": "partial", "limited": false,
+  "targets": [
+    {"collection": "guidance", "table": "guidance_by_topic", "channel": "record", "status": "completed", "hits": 0},
+    {"collection": "guidance", "table": "regulatory_guidance", "channel": "record", "status": "skipped", "reason": "index_missing", "next": "query_table"}
+  ]
+}
+```
+
+- One entry per planned target, built by walking the frozen plan: `completed`
+  (with `hits`, `null` when unknown), `skipped` (never dispatched) or `failed`
+  (dispatched, no usable answer). A gap has a `reason` and a `next` action
+  from closed sets and is never reported as a zero. A passage target is named
+  by its public parent table. No index name, passage-table name or upstream
+  error text can appear (`docs/envelope.md`).
+- `query_status` is `complete` or `partial`; `limited` is true when ranking
+  clipped the list, a target has more matches than were fetched, an upstream
+  response was capped, or a count is unknown.
+- The key is **absent** (not `null`) on every response that did not ask for
+  it, in both the structured content and the text block. Only the `search`
+  tool's output schema gains the optional property; the other five tools'
+  schemas are unchanged.
+- One database's metadata failing no longer fails the whole search: that
+  database's targets are skipped (`metadata_unavailable`, `retry_later`), the
+  rest run, and the response is `partial`.
+- New aggregate log event `search_outcomes` (fields locked in
+  `config.SEARCH_OUTCOMES_FIELDS`): counts of planned, completed, skipped and
+  failed targets and of gaps per reason. Counts only. The `tool_call` event
+  is unchanged.
+
+#### Migration notes (legacy-visible corrections)
+
+These change what a call **without** `collections` / `include_coverage`
+returns. Response shape is unchanged — no new key, no new null.
+
+1. **`failed_tables` counts skipped targets too.** It is now the number of
+   planned search targets that did not complete: failed or timed out (as
+   before) **plus** targets skipped before dispatch (no reviewed index, table
+   or metadata unavailable). Before, a skipped target was silently left out.
+
+   `search(query="retention", databases=["pdpc"])` with the
+   `regulatory_guidance` index missing upstream:
+
+   ```text
+   before: "upstream_total_hits": {"pdpc.enforcement_decisions": 4, "pdpc.guidance_by_topic": 1}, "failed_tables": 0
+   after:  "upstream_total_hits": {"pdpc.enforcement_decisions": 4, "pdpc.guidance_by_topic": 1}, "failed_tables": 1
+   ```
+
+   With every declared table present and indexed — the normal production
+   state — the count is unchanged. Clients should keep treating
+   `failed_tables > 0` as "incomplete, retry a narrower scope".
+
+2. **A search in which nothing ran is an error, not an empty list.** When no
+   planned target completes — including when nothing could be dispatched at
+   all — `search` fails with `upstream_unavailable`.
+
+   `search(query="retention", databases=["sg-parliament"])` with the Hansard
+   index unavailable:
+
+   ```text
+   before: {"data": [], "pagination": {"upstream_total_hits": {}, "failed_tables": 0}}   (a false "no matches")
+   after:  error  upstream_unavailable: all search targets failed [request_id: …]
+   ```
+
+   The all-failed case already returned this error; the all-skipped case is
+   new. When every *dispatched* target answers HTTP 400 the error is still
+   `invalid_query`, now also when other targets were skipped.
+
+3. **One database's metadata failure is a partial result, not a failed
+   call.** Before, a failed `/{database}.json` read failed the whole search,
+   and its text reached the caller unformatted:
+
+   ```text
+   before: error  upstream retry exhausted on /sglawwatch.json      (raw upstream failure text)
+   after:  rows from the other databases, "failed_tables": 3
+           (the sglawwatch targets: 3, or 4 when passage search is on;
+            with coverage: skipped / metadata_unavailable / retry_later)
+   ```
+
+   If every database in scope fails this way the call fails with the fixed
+   `upstream_unavailable: all search targets failed`.
+
+4. **`upstream_total_hits` never reports an unknown count as `0`.** It holds
+   completed, publicly named targets with a known count. When upstream
+   returns rows but no count (Datasette's own count timed out), the entry is
+   now absent instead of `"<db>.<table>": 0`; coverage shows `hits: null` and
+   `limited: true`. Passage totals keep their existing key
+   (`"<db>.<table>_fragments"`, a public table name).
+
+5. **A malformed upstream answer fails its target** (`upstream_error`)
+   instead of aborting the search with an unformatted error.
+
+6. The `search` tool definition gains the optional input `include_coverage`
+   (`boolean`, default `false`) and the optional output property
+   `pagination.coverage`; its description explains `failed_tables` and
+   coverage. The `search_timing` log event is now also emitted when a search
+   fails.
+
+Frozen-contract goldens moved by correction 1 (recorded in
+`tests/fixtures/contract/expected_corrections.json`, goldens untouched):
+`search_defaults` `failed_tables` 0 → 2 and `search_one_table_failed` 1 → 3,
+because the offline harness's `sg-law-cookies` stub holds one of the three
+declared case-notes tables.
+
 ### Added — Search by collection, with the scope chosen before dispatch (SRCH-1)
 
 `search` takes an optional `collections` argument: 1–9 collection IDs
