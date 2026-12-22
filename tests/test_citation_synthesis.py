@@ -128,6 +128,16 @@ _STUB_ROW_PER_TABLE: dict[tuple[str, str], dict] = {
         "published_date": "2026-01-27",
         "source_url": "https://pdpc-news.example.test/news/1",
     },
+    ("pdpc", "guidance_by_topic"): {
+        "title": "Deemed Consent Checklist",
+        "published_date": "2021-02-01",
+        "page_url": "https://pdpc.example.test/guidance/checklist.pdf",
+    },
+    ("pdpc", "regulatory_guidance"): {
+        "title": "Advisory Guidelines on Key Concepts",
+        "published_date": "2025-07-07",
+        "page_url": "https://pdpc.example.test/regulatory/key-concepts",
+    },
     ("sglawwatch", "headlines"): {
         "title": "Headline title",
         "author": "X Author",
@@ -581,3 +591,41 @@ async def test_principle_warning_survives_projection(
     else:
         assert row["retrieved_content"]["key_principle"] == stub["key_principle"]
         assert row["retrieved_content"]["_policy"]["redistribution"] == "process-only"
+
+
+@pytest.mark.parametrize("table", ["guidance_by_topic", "regulatory_guidance"])
+@pytest.mark.parametrize("blank", ["", None, "  "])
+def test_guidance_citation_drops_blank_date(table: str, blank: str | None) -> None:
+    """EVID-1: a blank published_date drops its segment instead of rendering
+    "()" — title, publisher and page_url still make the citation usable."""
+    row = {"title": "Checklist", "published_date": blank, "page_url": "https://p.test/x"}
+    rendered = synthesize_citation("pdpc", table, row, _FROZEN)
+    assert "()" not in rendered and "(  )" not in rendered
+    assert rendered.startswith("PDPC ") and rendered.endswith("Checklist — https://p.test/x")
+
+
+def test_citation_locator_helpers() -> None:
+    """EVID-1: locator declarations cover the guidance tables only for now;
+    blank, whitespace and NULL all count as missing."""
+    from mcp_zeeker.core.citation import (
+        citation_input_columns,
+        citation_locator_column,
+        citation_locator_missing,
+    )
+
+    assert set(config.CITATION_LOCATOR_COLUMNS) == {
+        ("pdpc", "guidance_by_topic"),
+        ("pdpc", "regulatory_guidance"),
+    }
+    assert citation_locator_column("pdpc", "guidance_by_topic") == "page_url"
+    assert citation_locator_column("zeeker-judgements", "judgments") is None
+    for blank in ("", "   ", None):
+        assert citation_locator_missing("pdpc", "guidance_by_topic", {"page_url": blank})
+    assert citation_locator_missing("pdpc", "guidance_by_topic", {})
+    assert not citation_locator_missing("pdpc", "guidance_by_topic", {"page_url": "https://x"})
+    assert not citation_locator_missing("zeeker-judgements", "judgments", {})
+    assert citation_input_columns("pdpc", "regulatory_guidance") == {
+        "title",
+        "published_date",
+        "page_url",
+    }
