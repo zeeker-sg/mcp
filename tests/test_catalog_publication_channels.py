@@ -174,3 +174,32 @@ async def test_parent_join_closes_when_the_parent_url_disappears_upstream(monkey
     assert text_a.startswith("unknown_column:")
     assert up_a.paths == up_b.paths
     assert not any(p.startswith("/zeeker-judgements/judgments") for p in up_a.paths)
+
+
+@pytest.mark.parametrize("ranking", ["legacy", "bm25", "bm25_rrf"])
+async def test_search_citation_never_reads_a_withheld_field(ranking, monkeypatch):
+    """A declared field withheld by configuration (HIDDEN_COLUMNS) is closed
+    on every path, including the `_citation` a search row carries — the same
+    rule query_table and fetch apply (PUB-1: citations follow visibility)."""
+    monkeypatch.setattr(config, "SEARCH_RANKING", ranking)
+    monkeypatch.setattr(
+        config,
+        "HIDDEN_COLUMNS",
+        {**config.HIDDEN_COLUMNS, "zeeker-judgements.judgments": {"court"}},
+    )
+    freeze_retrieved_at(monkeypatch)
+    upstream = RankedMarkerUpstream()
+    async with marker_env(upstream) as (client, _):
+        searched = await client.call_tool(
+            "search", {"query": "appeal", "databases": ["zeeker-judgements"]}
+        )
+        queried = await client.call_tool(
+            "query_table", {"database": "zeeker-judgements", "table": "judgments", "limit": 1}
+        )
+    citations = [r["_citation"] for r in searched.structured_content["data"]]
+    assert citations
+    # Fixture / SQL rows carry court SGCA / SGDC; the withheld value never
+    # reaches a citation (the template's court slot renders empty, exactly as
+    # query_table renders it).
+    assert all("(SGCA," not in c and "(SGDC," not in c for c in citations), citations
+    assert "(, " in queried.structured_content["data"][0]["_citation"]
