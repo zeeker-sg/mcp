@@ -18,6 +18,8 @@ import importlib
 import re
 from pathlib import Path
 
+import pytest
+
 from mcp_zeeker import config
 
 
@@ -273,7 +275,8 @@ def test_upstream_concurrency_defaults():
     assert config.UPSTREAM_BACKGROUND_MAX == 1
     assert config.UPSTREAM_SEARCH_MAX == 47
     assert config.UPSTREAM_MAX_CONNECTIONS == 64 + config.UPSTREAM_POOL_HEADROOM
-    assert config.SEARCH_FAN_OUT_CONCURRENCY == 10
+    # One wave: a search may dispatch every target of the largest plan at once.
+    assert config.SEARCH_FAN_OUT_CONCURRENCY == config.SEARCH_MAX_PLAN_TARGETS == 32
     _assert_shares_consistent(config)
 
 
@@ -334,6 +337,83 @@ def test_upstream_concurrency_unparseable_digits_do_not_crash_import(monkeypatch
                 assert cfg.UPSTREAM_MAX_CONCURRENCY == 64
     finally:
         _reload_with(monkeypatch)
+
+
+# ---------------------------------------------------------------------------
+# PERF-1 — request deadlines and admission knobs
+# ---------------------------------------------------------------------------
+
+_DEADLINE_DEFAULTS = {
+    "SEARCH_DISCOVERY_TIMEOUT_S": 10.0,
+    "SEARCH_DISPATCH_TIMEOUT_S": 3.0,
+    "SEARCH_DEADLINE_S": 13.1,
+    "TOOL_DEADLINE_S": 12.0,
+    "LIST_DATABASES_DEADLINE_S": 13.0,
+    "SEARCH_ADMISSION_MIN_DISPATCH_S": 0.25,
+    "DATABASE_SUMMARY_REFRESH_TIMEOUT_S": 12.0,
+}
+
+
+def _reload_deadlines(monkeypatch, **env):
+    import mcp_zeeker.config as cfg_module
+
+    for name in (*_DEADLINE_DEFAULTS, "SEARCH_FAN_OUT_TIMEOUT_S"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    importlib.reload(cfg_module)
+    return cfg_module
+
+
+def test_deadline_defaults():
+    for name, value in _DEADLINE_DEFAULTS.items():
+        assert getattr(config, name) == pytest.approx(value), name
+    assert config.SEARCH_FAN_OUT_TIMEOUT_S == 2.0, "the fan-out budget itself is unchanged"
+    assert config.SEARCH_MERGE_RESERVE_S == 0.1
+    assert config.UPSTREAM_RETRY_MIN_ATTEMPT_S == 0.1
+    assert config.TOOL_DEADLINES_S == {"search": 13.1, "list_databases": 13.0}
+    assert config.tool_deadline_s("search") == 13.1
+    assert config.tool_deadline_s("list_databases") == 13.0
+    for tool in ("list_tables", "describe_table", "query_table", "fetch", "a_future_tool"):
+        assert config.tool_deadline_s(tool) == 12.0
+
+
+def test_deadline_env_overrides(monkeypatch):
+    try:
+        cfg = _reload_deadlines(
+            monkeypatch,
+            SEARCH_DISCOVERY_TIMEOUT_S="1.5",
+            SEARCH_DISPATCH_TIMEOUT_S="4",
+            TOOL_DEADLINE_S="8",
+            LIST_DATABASES_DEADLINE_S="20",
+            SEARCH_ADMISSION_MIN_DISPATCH_S="0.5",
+            DATABASE_SUMMARY_REFRESH_TIMEOUT_S="6",
+        )
+        assert cfg.SEARCH_DISCOVERY_TIMEOUT_S == 1.5
+        assert cfg.SEARCH_DISPATCH_TIMEOUT_S == 4.0
+        # Derived when not set explicitly: discovery + dispatch + merge reserve.
+        assert cfg.SEARCH_DEADLINE_S == pytest.approx(5.6)
+        assert cfg.tool_deadline_s("search") == pytest.approx(5.6)
+        assert cfg.tool_deadline_s("fetch") == 8.0
+        assert cfg.tool_deadline_s("list_databases") == 20.0
+        assert cfg.SEARCH_ADMISSION_MIN_DISPATCH_S == 0.5
+        assert cfg.DATABASE_SUMMARY_REFRESH_TIMEOUT_S == 6.0
+        cfg = _reload_deadlines(monkeypatch, SEARCH_DEADLINE_S="7.5")
+        assert cfg.tool_deadline_s("search") == 7.5
+    finally:
+        _reload_deadlines(monkeypatch)
+
+
+@pytest.mark.parametrize("raw", ["abc", "", "0", "-3", "nan", "inf", "\u00b2", "9" * 5000])
+def test_deadline_bad_env_falls_back(monkeypatch, raw):
+    """A deadline can never be switched off or made non-positive by a bad
+    value, and a bad value never breaks import."""
+    try:
+        cfg = _reload_deadlines(monkeypatch, **dict.fromkeys(_DEADLINE_DEFAULTS, raw))
+        for name, value in _DEADLINE_DEFAULTS.items():
+            assert getattr(cfg, name) == pytest.approx(value), (name, raw)
+    finally:
+        _reload_deadlines(monkeypatch)
 
 
 def test_upstream_tool_work_classes():
