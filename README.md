@@ -73,6 +73,7 @@ six tools fits that workflow.
 
 1. `search(query="healthcare PDPC enforcement penalty", databases=["pdpc"], limit=20)`
 2. For each result with a `decision_url`, call `fetch(database="pdpc", table="enforcement_decisions", url=<decision_url>)` to retrieve the full case metadata.
+   The same `pdpc` search also returns PDPC guidance (`guidance_by_topic`, `regulatory_guidance`): cite those rows by their `_citation` (built on `page_url`). They are not URL-fetchable; for a known document use `query_table(database="pdpc", table="guidance_by_topic", filters=[{"column":"title","op":"exact","value":"Deemed Consent Checklist"}])`.
 3. Return a structured table with `organisation_name`, `penalty_amount`, `decision_date`, and `key_findings`, each row citing `provenance.source` and `citation`.
 
 **Why this fits regulatory-legal:** PDPC enforcement decisions are the primary Singapore

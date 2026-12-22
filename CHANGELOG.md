@@ -2,6 +2,51 @@
 
 ## [Unreleased]
 
+### Fixed — PDPC guidance was unsearchable and uncitable (EVID-1)
+
+`search(query='"Deemed Consent Checklist"', databases=["pdpc"])` returned zero
+rows and zero failures: both guidance tables (`pdpc.guidance_by_topic`,
+`pdpc.regulatory_guidance`) use `page_url`, which is not a default preview URL
+candidate, so they were dropped before dispatch. `query_table` on them returned
+a `_citation` holding only the retrieval timestamp (all 125 rows).
+
+- Both tables now have an explicit search preview (`url` = `page_url`, `date` =
+  `published_date`), citation template (`PDPC guidance: <title>
+  (<published_date>) — <page_url>`, `PDPC regulatory guidance: …`), light
+  projection (`title`, `topic`, `published_date`, `page_url`, `pdf_url`),
+  table description and column descriptions. A missing `pdf_url` never
+  affects the citation; a blank date drops its segment.
+- Narrow projections (`columns=["title"]`) return only the requested fields
+  plus a usable `_citation`; citation inputs are fetched internally.
+- A guidance row without a `page_url` is never emitted with a locator-less
+  citation: `query_table` fails with `upstream_unavailable`, and the search
+  target fails (counted in `failed_tables`). The mechanism
+  (`config.CITATION_LOCATOR_COLUMNS`) is declared for the two guidance tables
+  only.
+- `bm25_rrf` fusion no longer collapses two rows of the same table that share
+  a URL; fusion across lists (passage → parent) is unchanged.
+- Not widened pending data-steward review of the guidance text policy:
+  guidance `summary` is left out of the default projection and search
+  preview (`summary: null`) but is NOT withheld — an explicit
+  `columns=["summary"]` still returns it, as before; guidance
+  `match_context` is always null; the two guidance passage routes
+  (`*_fragments`) stay out of search and the FTS warmer (direct
+  `query_table` on those tables is unchanged); and `fetch` on the guidance
+  tables still returns `unsupported_table_for_fetch`.
+
+**Migration notes.**
+
+- `search(databases=["pdpc"])` now returns guidance rows alongside enforcement
+  decisions, and `pagination.upstream_total_hits` gains the keys
+  `pdpc.guidance_by_topic` and `pdpc.regulatory_guidance`. Callers that
+  assumed every pdpc row was an enforcement decision should check `table`.
+- `query_table` on either guidance table without `columns` now returns the
+  light set above instead of every visible column: `summary` and
+  `imported_on` are no longer in the default projection (request them in
+  `columns` if needed).
+- Guidance `_citation` values change from a bare retrieval timestamp to a
+  full citation.
+
 ### Fixed — GET /mcp/ status probe 405'd on Starlette 1.10; status body advertised the stale 2025-06-18 protocol
 
 The lightweight GET /mcp/ status JSON (for clients that probe the endpoint
