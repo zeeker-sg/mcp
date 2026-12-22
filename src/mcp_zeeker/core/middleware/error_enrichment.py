@@ -69,6 +69,11 @@ logger = structlog.get_logger()
 _PROMPT_UNKNOWN = "invalid_query: Unknown prompt"
 _PROMPT_BAD_ARGUMENTS = "invalid_query: Missing or invalid prompt arguments"
 _PROMPT_RENDER_FAILED = "Prompt could not be rendered"
+# The server advertises the resources capability but serves none (SAFE-1). A
+# read of any URI is the same fixed literal; FastMCP's own error echoes the URI
+# in both the message and `data`.
+_RESOURCE_UNKNOWN = "invalid_query: Unknown resource"
+_RESOURCE_FAILED = "Resource could not be read"
 
 
 def _safe_prompt_error(message: str, code: int) -> MCPError:
@@ -247,3 +252,21 @@ class ErrorEnrichmentMiddleware(Middleware):
             if _is_bad_arguments(exc):
                 raise _safe_prompt_error(_PROMPT_BAD_ARGUMENTS, INVALID_PARAMS) from None
             raise _safe_prompt_error(_PROMPT_RENDER_FAILED, INTERNAL_ERROR) from None
+
+    async def on_read_resource(self, context: MiddlewareContext, call_next):
+        """Render resource-read failures as fixed safe messages (SAFE-1).
+
+        No resource is registered, so every read lands here as NotFoundError.
+        The caller's URI is never echoed (FastMCP puts it in the message AND
+        in `data`); the original exception is not chained.
+        """
+        try:
+            return await call_next(context)
+        except (NotFoundError, DisabledError):
+            raise _safe_prompt_error(_RESOURCE_UNKNOWN, INVALID_PARAMS) from None
+        except MCPError as exc:
+            if exc.error.code == INVALID_PARAMS:
+                raise _safe_prompt_error(_RESOURCE_UNKNOWN, INVALID_PARAMS) from None
+            raise _safe_prompt_error(_RESOURCE_FAILED, INTERNAL_ERROR) from None
+        except Exception:
+            raise _safe_prompt_error(_RESOURCE_FAILED, INTERNAL_ERROR) from None

@@ -6,6 +6,7 @@ from fastmcp import FastMCP
 
 from mcp_zeeker.core.middleware.access_log import StructuredLogMiddleware
 from mcp_zeeker.core.middleware.error_enrichment import ErrorEnrichmentMiddleware
+from mcp_zeeker.core.middleware.protocol_errors import MethodNotFoundRedaction
 from mcp_zeeker.core.middleware.retrieved_at import RetrievedAtMiddleware
 from mcp_zeeker.core.middleware.session_log import SessionLogMiddleware
 from mcp_zeeker.core.middleware.upstream_class import UpstreamClassMiddleware
@@ -31,6 +32,11 @@ mcp.add_middleware(SessionLogMiddleware())
 # PERF-1: innermost — sets the upstream work class (direct / search) for the
 # tool handler and emits `upstream_admission` only when this call queued.
 mcp.add_middleware(UpstreamClassMiddleware())
+# SAFE-1: MCP SDK-level middleware (runs below FastMCP, around method lookup):
+# "Method not found" must not echo the requested method name in `data`.
+# `_mcp_server` is FastMCP's low-level server; tests/test_protocol_surfaces.py
+# pins that this hook is installed and effective.
+mcp._mcp_server.middleware.append(MethodNotFoundRedaction())
 
 # Tool modules register themselves on import via @mcp.tool decorator.
 # These imports MUST run before mcp.http_app() is called.
