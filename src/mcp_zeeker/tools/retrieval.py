@@ -519,8 +519,10 @@ async def query_table(
     fragment_parent_locator: str | None = None
     if is_fragment_route(database, table):
         if fragment_join_active and fragment_parent_meta is not None:
+            # The URL the parent table itself holds (cached by the join), not
+            # the caller's string — a variant may normalize to the same parent.
             parent_url_col = url_column_for(database, fragment_parent_meta["parent_table"])
-            fragment_parent_locator = next(
+            raw_parent_url = next(
                 (
                     str(f.value)
                     for f in (
@@ -531,6 +533,10 @@ async def query_table(
                 ),
                 None,
             )
+            if raw_parent_url is not None:
+                fragment_parent_locator = fragment_join.ParentPKCache.current().parent_locator(
+                    database, fragment_parent_meta["parent_table"], raw_parent_url
+                )
         elif (
             fragment_parent_meta is not None
             and parent_url_for_qhash is not None
@@ -542,7 +548,11 @@ async def query_table(
                 rows=[],
                 pagination=Pagination(next_cursor=None, truncated=False),
             )
-        if not fragment_parent_locator or not fragment_parent_locator.strip():
+        if fragment_join_active and not (fragment_parent_locator or "").strip():
+            # Joined, but the parent's locator is unknown: fail closed.
+            log.warning("query_table_uncitable_fragment", database=database, table=table)
+            raise_upstream_unavailable()
+        if not (fragment_parent_locator or "").strip():
             log.warning("query_table_uncitable_fragment", database=database, table=table)
             raise_uncitable_fragment_query()
 

@@ -125,6 +125,20 @@ def test_every_public_table_declares_a_locator_or_is_cited_through_its_parent() 
 
 
 @pytest.mark.parametrize("db_table", SEARCHABLE_TABLES, ids=lambda k: ".".join(k))
+def test_search_preview_url_is_the_citation_locator(db_table) -> None:
+    """The URL a search row shows (and the lookup filters on) is the same
+    column the citation guard checks — for record rows and for the parent
+    rows passage hits are reported as."""
+    from mcp_zeeker.core.search import resolve_preview_columns
+
+    db, table = db_table
+    decl = config.CATALOG.table(db, table)
+    preview = resolve_preview_columns(db, table, set(decl.fields))
+    assert preview is not None
+    assert preview["url"] == EXPECTED_LOCATORS[(db, table)]
+
+
+@pytest.mark.parametrize("db_table", SEARCHABLE_TABLES, ids=lambda k: ".".join(k))
 async def test_search_target_with_an_uncitable_row_fails_explicitly(ranking, db_table) -> None:
     db, table = db_table
     collection = _collection_of(db, table)
@@ -298,6 +312,28 @@ async def test_passage_cites_parent_locator_and_pinpoint_omitting_a_blank_one() 
     for r in rows:
         assert set(r) == {"ordinal", "_citation"}
         assert "retrieved" not in r["_citation"]
+
+
+async def test_passage_cites_the_parents_stored_url_not_the_callers_variant() -> None:
+    """A URL variant that normalizes to an already-resolved parent reuses the
+    cached join; the citation still carries the URL the parent table holds."""
+    db, table = "zeeker-judgements", "judgments_fragments"
+    up = _fragment_upstream(db, table, [7])
+    variant = "HTTP://EXAMPLE.TEST/parent/1/"
+    async with catalog_env(up) as env:
+        for value in (PARENT_URL, variant):
+            result = await env.client.call_tool(
+                "query_table",
+                {
+                    "database": db,
+                    "table": table,
+                    "filters": [{"column": "source_url", "op": "exact", "value": value}],
+                },
+            )
+            rows = result.structured_content["data"]
+            assert rows and all(r["_citation"] == f"{PARENT_URL} at [7]" for r in rows)
+        parent_lookups = [s for s in env.upstream.seen if s.table == "judgments"]
+    assert len(parent_lookups) == 1, "the variant was served from the cached join"
 
 
 @pytest.mark.parametrize(
