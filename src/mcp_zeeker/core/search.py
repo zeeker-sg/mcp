@@ -1039,9 +1039,11 @@ def _rrf_merge(
     contributions from each, ranking it higher. Rows with a null `url` are
     their own identity (keyed by object id — an int, so it can never collide
     with a str url key) and NEVER merge with anything. Within ONE list, only
-    the first row with a given url takes part in fusion; later rows of the
-    same list sharing that url are distinct records and keep their own
-    identity (EVID-1: a shared URL alone does not make two records one).
+    the first row with a given url takes part in fusion for tables listed in
+    config.SEARCH_RRF_DISTINCT_WITHIN_LIST; later rows of the same list
+    sharing that url are distinct records and keep their own identity
+    (EVID-1: a shared URL alone does not make two records one). Every other
+    list fuses repeated urls as before.
 
     When duplicates merge, the KEPT row is the one from the list where the
     doc ranked best (lowest rank; first-encountered wins exact rank ties via
@@ -1058,16 +1060,17 @@ def _rrf_merge(
     # identity → {"row": best-ranked row, "score": running RRF sum,
     #             "best_rank": best (lowest) rank seen for this doc}
     fused: dict[object, dict] = {}
-    for rows in rows_by_table.values():
+    for (list_db, list_table), rows in rows_by_table.items():
+        distinct = f"{list_db}.{list_table}" in config.SEARCH_RRF_DISTINCT_WITHIN_LIST
         seen_in_list: set[str] = set()
         for rank, row in enumerate(rows, start=1):
             url = row.get("url")
             # Null-url rows key on id(row) (int) — disjoint from str url keys,
             # so they can never merge with a url'd row or with each other.
-            # Fusion is ACROSS lists only: a list holds distinct records of one
-            # table, so a URL repeated within the same list is a different
-            # record and keeps its own identity rather than being collapsed.
-            if url is None or url in seen_in_list:
+            # For declared tables a URL repeated within the same list is a
+            # different record and keeps its own identity (fusion stays
+            # ACROSS lists only).
+            if url is None or (distinct and url in seen_in_list):
                 identity: object = id(row)
             else:
                 identity = url
