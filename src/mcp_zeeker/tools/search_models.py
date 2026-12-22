@@ -21,3 +21,6 @@ class SearchInput(BaseModel):
     query: str
     databases: list[str] | None = None
     limit: int = Field(default=20, ge=1, le=100)  # SEARCH-05
+    # SRCH-1: 1-9 collection IDs; count, IDs and selector conflicts are
+    # checked by core.search_plan.build_search_plan (fixed invalid_query text).
+    collections: list[str] | None = None
