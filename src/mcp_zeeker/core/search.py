@@ -1228,6 +1228,21 @@ def _answer_rows(result: object) -> list[dict] | None:
     return rows
 
 
+def _normalized_rows(
+    db: str, table: str, preview: dict, raw_rows: list[dict], *, scored: bool
+) -> list[dict] | None:
+    """`_normalize_search_rows`, or None when a row value has the wrong type
+    (a non-numeric score, a url that is not a string). Such an answer fails
+    its own target instead of breaking the merge (SRCH-2 totality)."""
+    try:
+        rows = _normalize_search_rows(db, table, preview, raw_rows, scored=scored)
+    except (TypeError, ValueError):
+        return None
+    if not all(r["url"] is None or isinstance(r["url"], str) for r in rows):
+        return None
+    return rows
+
+
 async def _one_table(
     item: ResolvedTarget,
     escaped: str,
@@ -1318,8 +1333,12 @@ async def _one_table(
         # (04-RESEARCH Probe 6), but null when upstream's own count timed
         # out: that is unknown, not zero.
         total = _as_count(result.get("filtered_table_rows_count"))
+    rows = _normalized_rows(db, table, preview, raw_rows, scored=use_sql)
+    if rows is None:
+        answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
+        return
     answers[item.target] = _Answer(
-        rows=_normalize_search_rows(db, table, preview, raw_rows, scored=use_sql),
+        rows=rows,
         total=total,
         fetched=len(raw_rows),
         capped=bool(result.get("truncated")),
@@ -1375,8 +1394,12 @@ async def _one_fragment(
     # `count(*) OVER ()` in build_maxp_sql runs after GROUP BY and before
     # LIMIT → the number of DISTINCT matched parent documents; identical on
     # every returned row (no row = the query matched nothing).
+    rows = _normalized_rows(db, source.parent_table, source.preview, raw_rows, scored=True)
+    if rows is None:
+        answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
+        return
     answers[item.target] = _Answer(
-        rows=_normalize_search_rows(db, source.parent_table, source.preview, raw_rows, scored=True),
+        rows=rows,
         total=_as_count(raw_rows[0].get("_total")) if raw_rows else 0,
         fetched=len(raw_rows),
         capped=bool(result.get("truncated")),
