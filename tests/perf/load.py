@@ -8,8 +8,9 @@ production latency, memory or real connection-pool behaviour.
 Every call goes through the in-memory MCP client, so the whole server path
 runs: middleware, deadline, admission, discovery, dispatch, merge, envelope.
 
-`run_burst` is used by tests/test_search_load.py (deterministic assertions)
-and by scripts/perf/search_load.py (the before/after tables).
+`run_burst` is used by tests/test_search_load.py (deterministic
+assertions on a virtual clock, tests/perf/virtual_clock.py) and by
+scripts/perf/search_load.py (the before/after tables, in real time).
 """
 
 from __future__ import annotations
@@ -54,7 +55,9 @@ class BurstResult:
     partial: int = 0
     shed: int = 0
     errored: int = 0
-    search_ms: list[float] = field(default_factory=list)
+    search_ms: list[float] = field(default_factory=list)  # every search call
+    complete_ms: list[float] = field(default_factory=list)
+    shed_ms: list[float] = field(default_factory=list)
     direct: int = 0
     direct_ok: int = 0
     direct_ms: list[float] = field(default_factory=list)
@@ -62,7 +65,28 @@ class BurstResult:
     upstream_requests: int = 0
     in_flight_after: int = 0
     queued_after: int = 0
+    admission_in_use_after: int = 0
+    admission_waiting_after: int = 0
+    peak_admission_in_use: int = 0
     wall_ms: float = 0.0
+
+    @property
+    def drained(self) -> bool:
+        """Every limiter and admission counter is back at zero."""
+        return not (
+            self.in_flight_after
+            or self.queued_after
+            or self.admission_in_use_after
+            or self.admission_waiting_after
+        )
+
+    @property
+    def complete_p95_ms(self) -> float:
+        return _pct(self.complete_ms, 0.95)
+
+    @property
+    def shed_p95_ms(self) -> float:
+        return _pct(self.shed_ms, 0.95)
 
     @property
     def p50_ms(self) -> float:
@@ -88,6 +112,8 @@ class BurstResult:
             str(self.errored),
             str(self.shed),
             f"{self.p50_ms:.0f} / {self.p95_ms:.0f}",
+            f"{self.complete_p95_ms:.0f}" if self.complete_ms else "-",
+            f"{self.shed_p95_ms:.0f}" if self.shed_ms else "-",
         ]
         if self.direct:
             cells.append(f"{self.direct_ok}/{self.direct} ({self.direct_p95_ms:.0f})")
@@ -95,8 +121,11 @@ class BurstResult:
 
 
 def table_header(*, mixed: bool = False) -> str:
-    head = "| per-request latency | complete | partial | errored | shed | p50 / p95 ms |"
-    rule = "|---|---:|---:|---:|---:|---|"
+    head = (
+        "| per-request latency | complete | partial | errored | shed "
+        "| p50 / p95 ms (all) | complete p95 ms | shed p95 ms |"
+    )
+    rule = "|---|---:|---:|---:|---:|---|---:|---:|"
     if mixed:
         head += " direct ok (p95 ms) |"
         rule += "---|"
@@ -134,16 +163,19 @@ async def run_burst(
         async def one_search() -> None:
             t0 = clock()
             res = await env.client.call_tool("search", args, raise_on_error=False)
-            result.search_ms.append((clock() - t0) * 1000)
+            took = (clock() - t0) * 1000
+            result.search_ms.append(took)
             if res.is_error:
                 if res.content[0].text.startswith(SHED_PREFIX):
                     result.shed += 1
+                    result.shed_ms.append(took)
                 else:
                     result.errored += 1
             elif res.structured_content["pagination"]["failed_tables"]:
                 result.partial += 1
             else:
                 result.complete += 1
+                result.complete_ms.append(took)
 
         async def one_direct() -> None:
             t0 = clock()
@@ -160,4 +192,9 @@ async def run_burst(
         result.upstream_requests = len(upstream.seen)
         result.in_flight_after = env.limiter.in_flight_total
         result.queued_after = env.limiter.queued_total
+        admission = getattr(env.limiter, "search_admission", None)
+        if admission is not None:
+            result.admission_in_use_after = admission.in_use
+            result.admission_waiting_after = admission.waiting
+            result.peak_admission_in_use = admission.peak_in_use
     return result
