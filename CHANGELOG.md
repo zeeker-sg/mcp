@@ -2,6 +2,111 @@
 
 ## [Unreleased]
 
+### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
+
+Until now only the search fan-out had a time budget (2.0 s). Search discovery, the
+direct tools and every wait for an upstream slot had none, and under a burst every
+search received a few slots each, so they all ran out of time together.
+
+- **One end-to-end deadline per tool call**, set once by a new innermost-but-one
+  middleware (`DeadlineMiddleware`, beneath error enrichment) and carried in a
+  contextvar (`core/deadline.py`). Admission waits, slot waits, metadata reads, every
+  upstream attempt and retry back-off, dispatch and merge all happen inside it; inner
+  budgets are `min(configured, time left)`. Defaults: `search` 13.1 s (discovery 10 s +
+  dispatch 3.0 s + 0.1 s merge reserve — about 3.1 s with warm metadata),
+  `list_tables` / `describe_table` / `query_table` / `fetch` 12 s, `list_databases`
+  13 s. All are environment knobs (`.env.example`, README "Request deadlines and
+  search admission").
+- **Whole-search admission.** A search takes one permit per target it will dispatch,
+  out of as many permits as the search share has slots (47 by default), before it
+  dispatches anything; searches are admitted in arrival order. An admitted search
+  finds a slot for every target at once. A search that cannot be admitted in time
+  fails with `upstream_unavailable: search capacity is busy; retry later` — as soon
+  as the queue ahead of it, at the pace searches are finishing right now, is longer
+  than the time it has. Direct lookups take no admission and keep their reserve; the
+  FTS warmer yields while a search is waiting for admission.
+- **One wave.** `SEARCH_FAN_OUT_CONCURRENCY` now defaults to the plan cap (32, was
+  10): admission already limits each search to its own targets, so a search of more
+  than 10 targets no longer needs two or three rounds on an idle server.
+- **Discovery in parallel, inside a budget.** The database summaries a search needs
+  are read concurrently (they were read one after another), for at most
+  `SEARCH_DISCOVERY_TIMEOUT_S`. A database still missing is skipped
+  (`metadata_unavailable`) and the rest of the search runs.
+- **A database-summary refresh outlives the caller that started it.** It runs in its
+  own task under its own 12 s ceiling, so a caller that gives up does not cancel the
+  read every other caller is waiting for (otherwise a summary slower than a caller's
+  deadline could never be cached). `searchable_tables_for` / `fragment_sources_for`
+  now read a missing summary through the cache as well.
+- **Retry back-off respects the deadline.** A 502/503 is retried only when the time
+  left covers the back-off plus an attempt; otherwise the failure is returned at once.
+- **Cancel and drain.** When a deadline runs out or the client disconnects, the call's
+  upstream requests are cancelled and every slot and permit is released. A client
+  disconnect cancels the tool call on both the 2026-07-28 and the handshake-era
+  request paths (tested on the real transport); it is never turned into an error.
+- **New log event** `request_budget` (`config.REQUEST_BUDGET_FIELDS`): at most one per
+  tool call, only when the call waited for admission (`queued`), was refused (`shed`)
+  or ran out of time (`expired`). Durations and counts only. The locked `tool_call`
+  fields are unchanged.
+
+Offline evidence (mock upstream, fixed latency per upstream request, warm caches, 50
+concurrent searches; complete / partial / errored / refused). Not production numbers.
+
+| 50 searches of all six databases | before | after |
+|---|---|---|
+| 100 ms, legacy (19 targets) | 48 / 2 / 0 / – | 50 / 0 / 0 / 0 |
+| 100 ms, ranked (22 targets) | 0 / 50 / 0 / – | 50 / 0 / 0 / 0 |
+| 200 ms, legacy | 0 / 47 / 3 / – | 28 / 0 / 0 / 22 |
+| 300 ms, legacy | 0 / 29 / 21 / – | 18 / 0 / 0 / 32 |
+
+| 50 default searches | before | after |
+|---|---|---|
+| 300 ms, legacy (7 targets) | 40 / 1 / 9 / – | 50 / 0 / 0 / 0 |
+| 300 ms, ranked (9 targets) | 31 / 1 / 18 / – | 45 / 0 / 0 / 5 |
+
+A refused search learned so after about one upstream round trip (p95 193–450 ms),
+not after its whole budget. The cost: searches now finish one group after another, and
+capacity is used in whole searches (two 19-target searches use 38 of 47 slots), so in
+a burst that completed anyway the slowest calls are slower — all-six p95 452 → 619 ms
+at 20 ms and 1055 → 1317 ms at 50 ms; the median improved (388 → 329 ms, 847 → 715 ms).
+`scripts/perf/search_load.py` prints the full tables; `tests/test_search_load.py`
+locks the behaviour in on a virtual clock.
+
+**Migration notes**
+
+- `query_timeout` is now emitted. `list_tables`, `describe_table`, `query_table` and
+  `fetch` fail with `query_timeout: Query timed out` when the call as a whole runs past
+  12 s. No previously bounded call changes: a single upstream request that times out
+  on its own still fails as before (`upstream_unavailable`); only calls that used to
+  wait without limit are cut.
+- `search` can fail with two new `upstream_unavailable` messages:
+  `… search capacity is busy; retry later` (refused, nothing searched) and
+  `… search did not finish in time; retry later` (rare). Both mean: retry later or
+  narrow the scope. No new error code.
+- Under overload, a search that used to return late with `failed_tables > 0` (targets
+  cut by the fan-out budget) may now be refused quickly instead, or complete in full.
+- A search whose databases' metadata is slow no longer waits for each database in
+  turn; a database missing after `SEARCH_DISCOVERY_TIMEOUT_S` (10 s) is reported as
+  skipped. Lower the knob once production summary latency is known.
+- A search target that receives a 502/503 with too little time left to retry is
+  reported with reason `upstream_error` at once (it used to be cut during the
+  back-off and reported as `deadline`).
+- `list_databases` is unchanged at its defaults (its probes' 12 s ceiling fires
+  first). Operators who lower `LIST_DATABASES_DEADLINE_S` below 12 s get
+  `upstream_unavailable: upstream call failed` at that deadline.
+- `SEARCH_FAN_OUT_CONCURRENCY` default 10 → 32. Deployments that set it explicitly
+  keep their value; setting it below a search's target count brings back multi-round
+  dispatch.
+- No tool schema, response shape or frozen legacy payload changed.
+
+**Open gates** (not proven offline): production latency percentiles and RSS under this
+admission scheme; real connection-pool behaviour; a 30-minute staging soak; whether a
+reverse proxy forwards client disconnects (the deadline bounds the call either way);
+production database-summary latency (the 10 s discovery budget is deliberately not
+tightened to a guess); and the limiter total itself — Datasette's default
+`num_sql_threads` is 3 while `UPSTREAM_MAX_CONCURRENCY` defaults to 64, so the queue
+may really be upstream. Size the total from the measured upstream before relying on
+these numbers.
+
 ### Added — Search coverage: what ran, what did not, and why (SRCH-2)
 
 `search` now accounts for every (collection, table, channel) target in scope.

@@ -443,6 +443,25 @@ otherwise the key is absent. Its fields, statuses, reasons and next actions are 
 - Search has no cursor. To see more, narrow the query or scope, or page one table with
   `query_table`.
 
+### Time limits and busy periods
+
+A search has a fixed time budget and never runs past it:
+
+- Each search waits at most 10 s for the metadata of the databases in scope (normally
+  already cached: 0 ms). A database whose metadata is not available in time is skipped —
+  `reason: "metadata_unavailable"` — and the rest of the search runs.
+- A search is started as a whole: the server waits until it can run **all** of the
+  search's targets at once, then runs them in one round. Waiting and running together take
+  at most 3 s; the targets themselves get at most 2 s.
+- Targets still running when the time is up are reported as `failed` with
+  `reason: "deadline"`; the targets that completed are returned (`query_status: "partial"`).
+- When the server is too busy to start the search in time, the call fails with
+  `upstream_unavailable: search capacity is busy; retry later`. Nothing was searched; retry
+  after a short pause or with a narrower scope. The server decides this as early as it can,
+  usually well before the time budget is used up.
+
+A narrower scope (fewer collections or databases) needs less capacity and is started sooner.
+
 ### Example call
 
 ```json

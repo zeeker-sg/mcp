@@ -150,18 +150,60 @@ makes it process-wide.
 | `UPSTREAM_MAX_CONCURRENCY` | `64` | Total concurrent upstream requests. The httpx pool is sized from it (plus a small headroom), so the pool is never the queue. |
 | `UPSTREAM_DIRECT_RESERVED` | total ÷ 4 (`16`) | Slots only direct lookups (`list_tables`, `describe_table`, `query_table`, `fetch`) may use, so broad searches cannot delay them. |
 | `UPSTREAM_BACKGROUND_MAX` | `1` | Slots the FTS warmer may hold. It never waits: a warm pass is skipped while user requests are queued. |
-| `SEARCH_FAN_OUT_CONCURRENCY` | `10` | Most upstream requests one search may hold at once. It is clamped to the search share (total − reserve − background = 47 by default). |
-| `SEARCH_FAN_OUT_TIMEOUT_S` | `2.0` | Search budget. Waiting for a slot counts against it, and a target that is still queued when it expires is reported as failed, never as zero hits. |
+| `SEARCH_FAN_OUT_CONCURRENCY` | `32` | Most upstream requests one search may hold at once. The default is the largest plan a search may have, so every search dispatches in one round. It is clamped to the search share (total − reserve − background = 47 by default). |
+| `SEARCH_FAN_OUT_TIMEOUT_S` | `2.0` | Longest the targets of one search may run. A target still running or queued when it expires is reported as failed, never as zero hits. |
 
-The limiter never rejects or times out user requests on its own. They wait, and the wait
-counts against their caller's budget. As a rough ceiling, the search share completes
-about `search share × budget ÷ (upstream latency × targets per search)` whole searches per
-budget window. The upstream Datasette's own concurrency is the real limit: setting these
-numbers above it only moves the queue upstream.
+The limiter itself never rejects or times out a user request: a request waits for a slot,
+inside the deadline of the tool call it belongs to (next section). The upstream Datasette's
+own concurrency is the real limit: setting these numbers above it only moves the queue
+upstream.
 
 When at least one of a tool call's upstream requests had to wait for a slot, that call
 logs one `upstream_admission` event. It carries aggregate counts only: work class,
 requests, queued requests, longest wait, and the in-flight and queued gauges.
+
+### Request deadlines and search admission
+
+Every tool call runs under one end-to-end deadline. Everything it does happens inside it:
+waiting for admission, waiting for a slot, metadata reads, each upstream attempt and retry
+back-off, dispatch and merge. Inner budgets are cut to what is left, so nothing waits past
+it. A 502/503 is retried only when the time left covers the back-off and another attempt.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SEARCH_DISCOVERY_TIMEOUT_S` | `10` | Longest a search waits for the database summaries it needs (cached and normally 0 ms). A database still missing is skipped; the rest of the search runs. |
+| `SEARCH_DISPATCH_TIMEOUT_S` | `3.0` | Longest a search may spend waiting for admission **and** running its targets. The targets are additionally capped by `SEARCH_FAN_OUT_TIMEOUT_S`. |
+| `SEARCH_DEADLINE_S` | discovery + dispatch + 0.1 (`13.1`) | The whole `search` call. With warm metadata a search answers or fails within about 3.1 s. |
+| `SEARCH_ADMISSION_MIN_DISPATCH_S` | `0.25` | A search is not started with less than this much of its dispatch budget left; it is refused instead. |
+| `TOOL_DEADLINE_S` | `12` | `list_tables`, `describe_table`, `query_table`, `fetch`. Above one upstream request's own ceiling (1 s connect + 10 s read), so a single slow request still ends in its own timeout. |
+| `LIST_DATABASES_DEADLINE_S` | `13` | `list_databases`. Just above its per-database probe ceiling of 12 s. |
+| `DATABASE_SUMMARY_REFRESH_TIMEOUT_S` | `12` | Ceiling of one database-summary refresh. A refresh is shared by all callers and is not cancelled when the caller that started it gives up. |
+
+**Search admission.** A search is admitted as a whole: it takes one permit per target it
+will dispatch, out of as many permits as the search share has slots, before it dispatches
+anything. Searches are admitted in arrival order. An admitted search finds a slot for every
+target at once and finishes in about one upstream round trip; the others wait their turn
+inside their dispatch budget. A search that cannot be admitted in time fails with
+`upstream_unavailable: search capacity is busy; retry later` — as soon as the queue ahead
+of it, at the pace searches are finishing right now, is longer than the time it has.
+Direct lookups take no admission and keep their reserved slots; the FTS warmer yields
+while any search is waiting.
+
+As a rough ceiling, the search share completes about
+`⌊search share ÷ targets per search⌋ ÷ upstream latency` whole searches per second.
+
+**When the deadline runs out.** `search` returns the targets that completed and reports
+the others as failed (`deadline`); with nothing completed it fails with
+`upstream_unavailable`. The four direct tools fail with `query_timeout`. See
+[docs/errors.md](docs/errors.md#deadlines-and-busy-search-capacity).
+
+**Cancellation.** When a deadline runs out or the client disconnects, the call's upstream
+requests are cancelled and its slots and permits are released. A disconnect produces no
+error result.
+
+One `request_budget` event is logged per tool call that waited for admission (`queued`),
+was refused (`shed`) or ran out of time (`expired`); a call that did none of these logs
+nothing extra. It carries durations and counts only.
 
 ## Testing
 
