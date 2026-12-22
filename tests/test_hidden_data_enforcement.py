@@ -27,7 +27,7 @@ import pytest
 import pytest_httpx
 
 from mcp_zeeker import config
-from mcp_zeeker.core.config_lookup import hidden_columns_for
+from mcp_zeeker.core.config_lookup import hidden_columns_for, hidden_tables_for
 from mcp_zeeker.core.datasette_client import DatasetteClient
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.tools.discovery import describe_table, list_tables
@@ -61,12 +61,22 @@ def _empty_metadata_stub() -> dict:
 
 
 def _iter_hidden_table_pairs() -> list[tuple[str, str]]:
-    """Yield (database, hidden_table) for every entry in config.HIDDEN_TABLES."""
+    """Yield (database, hidden_table) for every hidden table of every allowed
+    database — per-database entries plus the names withheld everywhere
+    (CAT-1), via the sole reader hidden_tables_for."""
     result = []
-    for database, hidden_set in config.HIDDEN_TABLES.items():
-        for hidden_table in sorted(hidden_set):
+    for database in config.ALLOWED_DATABASES:
+        for hidden_table in sorted(hidden_tables_for(database)):
             result.append((database, hidden_table))
     return result
+
+
+@pytest.mark.parametrize("database", config.ALLOWED_DATABASES)
+def test_operational_tables_hidden_in_every_database(database: str) -> None:
+    """CAT-1: _zeeker_provenance and _pdpc_detail_backfill are withheld from
+    every database pending review — including any database added later."""
+    assert {"_zeeker_provenance", "_pdpc_detail_backfill"} <= hidden_tables_for(database)
+    assert {"_zeeker_provenance", "_pdpc_detail_backfill"} <= hidden_tables_for("new-db")
 
 
 # Production-known visible tables per database (sourced from config.LIGHT_COLUMNS keys).

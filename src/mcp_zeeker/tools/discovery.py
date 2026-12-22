@@ -24,7 +24,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from mcp_zeeker import config
-from mcp_zeeker.core.config_lookup import hidden_columns_for, url_column_for
+from mcp_zeeker.core.config_lookup import hidden_columns_for, hidden_tables_for, url_column_for
 from mcp_zeeker.core.datasette_client import (
     DatabaseSummary,
     DatasetteClient,
@@ -228,7 +228,7 @@ async def list_databases() -> Envelope:
         cache = None
         _cache_available = False
     for name, summary in zip(config.ALLOWED_DATABASES, summaries, strict=True):
-        hidden_set = config.HIDDEN_TABLES.get(name, set())
+        hidden_set = hidden_tables_for(name)
         visible_count = sum(1 for t in summary.tables if not t.hidden and t.name not in hidden_set)
         # D6-03: per-row license + license_url. license_url empty-string
         # collapses to None for clean JSON wire payload (mirrors envelope
@@ -271,7 +271,7 @@ async def list_tables(
         raise_unknown_database(database)
 
     summary = await DatasetteClient.current().get_database(database)
-    hidden_set = config.HIDDEN_TABLES.get(database, set())
+    hidden_set = hidden_tables_for(database)
 
     rows = []
     for t in summary.tables:

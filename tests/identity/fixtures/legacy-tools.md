@@ -19,6 +19,13 @@ sorts definitions by name and sorts JSON keys to make changes easy to review.
   tool-level `title` auto-derived from the tool name. Descriptions, schemas and
   annotation values are unchanged.
 
+- Refreshed for CAT-1/SRCH-1: only the `search` tool description and its
+  `databases` parameter description changed (scope sentences generated from
+  config, `sg-parliament` listed, `failed_tables` guidance). Captured
+  in-process with the same `Client(mcp).list_tools()` call the boundary test
+  uses, because the loopback capture cannot bind a port in the agent
+  sandbox. Schemas and annotations are unchanged.
+
 ## Refreshing
 
 Use the installed development virtual environment of the checkout being
