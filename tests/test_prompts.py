@@ -269,3 +269,61 @@ async def test_prompt_paths_log_no_argument_and_no_prompt_text(mcp_client, caplo
     for needle in (query, SECRET_MARKER, "Strategy:"):
         assert needle not in structured, f"structlog leaked {needle!r}"
         assert needle not in stdlib, f"stdlib log leaked {needle!r}"
+
+
+async def test_fastmcp_debug_handler_line_never_logs_prompt_arguments(mcp_client):
+    """FastMCP's DEBUG `Handler called: get_prompt <name> with <arguments>` prints the
+    raw query. The `fastmcp` logger sits at INFO by default, so the record is only
+    produced when an operator turns DEBUG on; force that here and capture on the
+    `fastmcp` logger itself (it does not propagate to root in production)."""
+    query = "ZEEKER_CANARY_DEBUG_ARGS"
+    records: list[logging.LogRecord] = []
+
+    class _Keep(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    root = logging.getLogger("fastmcp")
+    handler = _Keep(level=logging.DEBUG)
+    old_level = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.DEBUG)
+    try:
+        await mcp_client.get_prompt("search_judgements", {"query": query})
+        with pytest.raises(MCPError):
+            await mcp_client.get_prompt("nope", {"query": query})
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(old_level)
+
+    assert records, "no fastmcp records captured: the capture itself is broken"
+    for record in records:
+        assert query not in record.getMessage(), f"leaked via {record.name}"
+        assert record.exc_info is None or query not in repr(record.exc_info[1])
+
+
+def test_redaction_filter_covers_fastmcp_prompt_loggers():
+    """The filter is attached by logger name. Pin those names to the loggers the
+    installed FastMCP actually uses on the prompt path, so a FastMCP module move
+    fails here instead of silently disabling the redaction."""
+    import fastmcp.server.mixins.mcp_operations as ops
+    import fastmcp.server.server as srv
+
+    from mcp_zeeker.core.logging import _PROMPT_LOGGERS, PromptLogRedactionFilter
+
+    for module_logger in (srv.logger, ops.logger):
+        assert module_logger.name in _PROMPT_LOGGERS
+        assert any(isinstance(f, PromptLogRedactionFilter) for f in module_logger.filters)
+
+
+def test_prompt_error_literals_use_only_catalog_codes():
+    """Prefixed prompt errors reuse a catalog code; the render fault has no prefix.
+    No 12th code is introduced."""
+    from mcp_zeeker.core.errors import CATALOG
+    from mcp_zeeker.core.middleware import error_enrichment as ee
+
+    for literal in (ee._PROMPT_UNKNOWN, ee._PROMPT_BAD_ARGUMENTS):
+        code, sep, _ = literal.partition(": ")
+        assert sep and code in CATALOG, literal
+    assert ": " not in ee._PROMPT_RENDER_FAILED
+    assert ee._PROMPT_RENDER_FAILED.split(" ")[0] not in CATALOG
