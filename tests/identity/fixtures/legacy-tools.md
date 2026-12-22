@@ -26,6 +26,16 @@ sorts definitions by name and sorts JSON keys to make changes easy to review.
   uses, because the loopback capture cannot bind a port in the agent
   sandbox. Schemas and annotations are unchanged.
 
+- Refreshed for SRCH-1 (collection scopes): only the `search` tool changed —
+  its description (a sentence on `collections`; the discovery sentence now
+  says reviewed tables are searched) and one added optional input property,
+  `collections` (`array of string | null`, default `null`). Every other tool,
+  every existing property, the output schemas and the annotations are
+  unchanged (the diff against the previous fixture is exactly
+  `/5/description` changed and `/5/input_schema/properties/collections`
+  added). Captured in-process with the same `Client(mcp).list_tools()` call
+  the boundary test uses, for the same reason as the previous refresh.
+
 ## Refreshing
 
 Use the installed development virtual environment of the checkout being

@@ -14,7 +14,7 @@ rate-limit middleware **before** any tool is called — it is never a ToolError.
 | `unknown_column` | `core/visibility.py:raise_unknown_column`, `core/filter_compiler.py:115` (defense-in-depth) | Column name in `filters`, `sort`, or `columns` not in the table's available columns | The requested column does not exist or is not accessible |
 | `invalid_filter_op` | `core/filter_compiler.py` (multiple sites) | Unrecognized `op` value in a filter clause | The filter operator is not one of the 13 supported operators |
 | `invalid_cursor` | `tools/retrieval.py` (multiple sites) | Opaque cursor malformed, expired, or provided with a different query shape | The pagination cursor is invalid for this query |
-| `invalid_query` | `core/visibility.py:raise_invalid_query`, `tools/search.py` | Empty search query, or all-upstream-400 result from FTS5 | The query is malformed or empty |
+| `invalid_query` | `core/visibility.py:raise_invalid_query`, `core/visibility.py:raise_invalid_search_scope`, `tools/search.py` | Empty search query, all-upstream-400 result from FTS5, or an invalid search scope (see [Search scope errors](#search-scope-errors)) | The query is malformed or empty, or the requested scope cannot be searched |
 | `unsupported_table_for_fetch` | `core/visibility.py:raise_unsupported_table_for_fetch` | `fetch` called on a table without a URL column | This table does not support single-record fetch by URL |
 | `not_found` | `core/visibility.py:raise_not_found` | `fetch` called with a URL that matches no row | No record was found at the given URL |
 | `query_timeout` | `core/errors.py:raise_query_timeout`, `core/datasette_client.py` | Upstream Datasette request timed out | The upstream query exceeded the server's timeout budget |
@@ -33,6 +33,24 @@ All ToolErrors (all codes except `rate_limited`) are returned as MCP error respo
   }
 }
 ```
+
+## Search scope errors
+
+`search` rejects an invalid scope **before any upstream request**, with code
+`invalid_query` and one of five fixed messages. None of them repeats the caller's
+collection ID, database or query; each says what to do instead.
+
+| Message | When | Correction |
+|---------|------|------------|
+| `invalid_query: collections must list 1 to 9 collection IDs; omit it to search by database` | `collections` is an empty list or lists more than 9 IDs (counted before duplicates are removed) | Pass 1–9 IDs, or omit `collections` |
+| `invalid_query: pass either databases or collections, not both` | `collections` is given together with a non-empty `databases` | Pass one selector. An empty or null `databases` is not a selector and may accompany `collections` |
+| `invalid_query: unknown collection ID; list valid IDs with list_databases(view="collections")` | An ID is not a collection. IDs match exactly: no case folding, trimming, aliases or database names | Read the IDs from the collection directory |
+| `invalid_query: a selected collection cannot be searched; citing-cases is structured-query only, use query_table` | A selected collection has no search channel (today only `citing-cases`) | Use `query_table` with an exact filter |
+| `invalid_query: search scope too broad; select fewer collections or databases` | The plan would exceed 32 table/channel pairs. The plan is never truncated | Select fewer collections or databases |
+
+An unknown entry in `databases` still fails with `unknown_database`. An argument of the
+wrong JSON type (for example a number in `collections`) is rejected by schema validation
+like any other argument, before the tool runs.
 
 ## Prompt errors
 
