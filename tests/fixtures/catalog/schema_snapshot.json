@@ -1,5 +1,5 @@
 {
-  "_comment": "Reviewed upstream schema snapshot (names only: tables, columns, FTS index columns). Captured read-only and anonymously from https://data.zeeker.sg/<db>.json on 2026-12-22. Regenerate only through scripts/catalog_drift.py --capture after a data-steward review; tests/test_catalog_snapshot.py requires every entry to be classified by the catalog.",
+  "_comment": "Reviewed upstream schema snapshot (names only: tables, columns, FTS index columns). Captured read-only and anonymously from https://data.zeeker.sg/<db>.json on 2026-12-22. Regenerate only through scripts/catalog_drift.py --capture after a data-steward review; tests/test_catalog.py requires every entry to be classified by the catalog.",
   "captured_on": "2026-12-22",
   "databases": {
     "zeeker-judgements": {

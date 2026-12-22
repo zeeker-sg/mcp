@@ -2,6 +2,88 @@
 
 ## [Unreleased]
 
+### Changed — Typed publication catalog: only reviewed tables, fields and search channels are public (PUB-1, CAT-1)
+
+What the connector publishes is now declared in one typed catalog
+(`config.CATALOG`, types in `core/catalog.py`, revision
+`config.CATALOG_REVISION`): each table's permitted fields, default
+projection, operations (structured query, record search, passage search,
+fetch, parent join), citation, content policy, attribution, source type and
+summary origin, grouped into nine collections (`judgments`, `citing-cases`,
+`case-notes`, `commentary`, `headlines`, `enforcement`, `guidance`,
+`newsrooms`, `hansard`). The legacy lookup maps (`LIGHT_COLUMNS`,
+`CITATION_TEMPLATES`, `SEARCH_BM25_WEIGHTS`, `SEARCH_RRF_DISTINCT_WITHIN_LIST`,
+…) are derived from it; a test pins every derived map to its previous value
+except the corrections listed below. `docs/collections.md` is generated from
+the catalog.
+
+One resolver (`core.config_lookup.public_surface`) decides what is public:
+**declared ∩ present and visible upstream**, minus the withheld lists. Every
+tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
+`query_table` (columns, filters, sorts, default projection, parent join),
+`fetch`, citations, search targets and the FTS warmer.
+
+- **Closed by default.** A table or column upstream adds is not public until
+  it is declared. An undeclared table fails exactly like a nonexistent one
+  (`unknown_table`, same bytes); an undeclared column fails like a
+  nonexistent one (`unknown_column`). Names are matched exactly: a
+  differently-cased upstream table is simply undeclared.
+- **Search channels are confined to their index.** A record or passage
+  channel opens only when its FTS index exists upstream and indexes nothing
+  but the declared search fields; an index holding any other column blocks
+  that channel only (structured query and fetch stay open).
+- **Operations follow upstream.** If upstream hides or drops a declared
+  field, the operations that need it close: `fetch` when the URL column
+  goes, the fragment parent join when a join key, the parent URL or the
+  order column goes, a search channel when its link or index goes.
+- **Withdrawn direct routes.** `pdpc.guidance_by_topic_fragments`,
+  `pdpc.regulatory_guidance_fragments` (pending review: a direct read
+  returned a timestamp-only `_citation`), `sglawwatch.commentaries_fragments`
+  (pending review) and `sg-law-cookies.unresolved_terms` (no record locator,
+  so no citation) are withheld from every tool.
+- **No stale visibility.** `DatabaseSummaryCache` no longer serves an
+  expired `/{db}.json` summary — not to callers waiting on a refresh, not
+  after a failed refresh. The summary decides visibility, so a stale copy
+  could keep open what upstream has closed. `MetadataCache` (descriptions,
+  licenses) is not a visibility input.
+- **Private drift reporting.** A successful summary refresh that finds drift
+  logs one `catalog_drift` event per change of drift fingerprint: database,
+  catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
+  never a name. `scripts/catalog_drift.py` (read-only, anonymous) prints the
+  names and exits non-zero on drift; `.github/workflows/catalog-drift.yml`
+  runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
+  `true`, or on manual dispatch. It is not part of normal CI.
+- **Reviews.** Every declaration carries a review status: `grandfathered`
+  (public at 3171d2f), `pending` (the guidance search opening, and the three
+  fragment tables above) or `withdrawn`. No reviewer is recorded yet.
+- **Licences.** Licence and attribution are per table. `sg-gov-newsrooms`
+  is flagged `conflicting` in the catalog pending review; its output is
+  unchanged.
+
+**Migration notes.**
+
+- `query_table`, `describe_table` and `fetch` on the four withdrawn tables
+  now return `unknown_table`. There is no public alternative yet for the
+  fragment tables (they await review); for `unresolved_terms` there is none
+  planned.
+- `list_databases` `table_count` drops by one per withdrawn table present
+  upstream (`pdpc` −2, `sglawwatch` −1, `sg-law-cookies` −1) and never counts
+  an undeclared table.
+- `query_table` without `columns` returns the table's declared default
+  projection. The old fallback ("every visible field that is not heavy",
+  used when a table had no declared projection) is removed; every public
+  table has a declared projection, so no current table's default output
+  changes.
+- `describe_table` / `list_tables` fall back to a declared description for
+  `zeeker-judgements.judgments`, `sglawwatch.about_singapore_law`,
+  `sglawwatch.headlines` and the eight newsroom feeds when upstream metadata
+  has none (before, the description was empty).
+- If upstream becomes unreachable for longer than the summary TTL
+  (`DATABASE_SUMMARY_TTL_SECONDS`), discovery and lookups now return
+  `upstream_unavailable` instead of answering from the expired summary.
+- Contract corrections (goldens unchanged) are recorded in
+  `tests/fixtures/contract/expected_corrections.json`.
+
 ### Fixed — Both prompts failed on `prompts/get`; prompt errors echoed the query and the rendered text
 
 `search_judgements` and `search_cookies` listed correctly but every `prompts/get`
@@ -71,9 +153,11 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   preview (`summary: null`) but is NOT withheld — an explicit
   `columns=["summary"]` still returns it, as before; guidance
   `match_context` is always null; the two guidance passage routes
-  (`*_fragments`) stay out of search and the FTS warmer (direct
-  `query_table` on those tables is unchanged); and `fetch` on the guidance
-  tables still returns `unsupported_table_for_fetch`.
+  (`*_fragments`) stay out of search and the FTS warmer, and — corrected by
+  the publication catalog entry above — are now withdrawn from direct
+  `query_table` too (a direct read returned a timestamp-only `_citation`);
+  and `fetch` on the guidance tables still returns
+  `unsupported_table_for_fetch`.
 
 **Migration notes.**
 
