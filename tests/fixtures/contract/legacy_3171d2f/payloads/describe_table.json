@@ -1,0 +1,151 @@
+[
+  {
+    "arguments": {
+      "database": "zeeker-judgements",
+      "table": "judgments"
+    },
+    "is_error": false,
+    "structured_content": {
+      "data": [
+        {
+          "available_columns": [
+            "citation",
+            "case_name",
+            "case_numbers",
+            "decision_date",
+            "court",
+            "subject_tags",
+            "source_url",
+            "pdf_url",
+            "content_text",
+            "court_summary",
+            "summary",
+            "created_at",
+            "has_content",
+            "has_court_summary",
+            "fragment_count",
+            "extracted_at",
+            "summary_generated_at"
+          ],
+          "columns": [
+            {
+              "description": "",
+              "name": "citation",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "case_name",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "case_numbers",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "decision_date",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "court",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "subject_tags",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "source_url",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "pdf_url",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "content_text",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "court_summary",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "summary",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "created_at",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "has_content",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "has_court_summary",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "fragment_count",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "extracted_at",
+              "type": "TEXT"
+            },
+            {
+              "description": "",
+              "name": "summary_generated_at",
+              "type": "TEXT"
+            }
+          ],
+          "description": "Singapore court judgments with summary, parties, and citation.",
+          "light_columns": [
+            "citation",
+            "case_name",
+            "case_numbers",
+            "decision_date",
+            "court",
+            "subject_tags",
+            "source_url",
+            "pdf_url",
+            "summary"
+          ],
+          "name": "judgments",
+          "row_count": null,
+          "supports_fragments": true,
+          "url_keyed": true
+        }
+      ],
+      "pagination": null,
+      "provenance": {
+        "attribution": "Zeeker (zeeker.sg) — curated Singapore legal datasets",
+        "database": "zeeker-judgements",
+        "license": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "retrieved_at": "2026-01-01T00:00:00Z",
+        "source": "data.zeeker.sg",
+        "table": "judgments"
+      }
+    },
+    "text_blocks": [
+      "{\"data\":[{\"name\":\"judgments\",\"columns\":[{\"name\":\"citation\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"case_name\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"case_numbers\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"decision_date\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"court\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"subject_tags\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"source_url\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"pdf_url\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"content_text\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"court_summary\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"summary\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"created_at\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"has_content\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"has_court_summary\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"fragment_count\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"extracted_at\",\"type\":\"TEXT\",\"description\":\"\"},{\"name\":\"summary_generated_at\",\"type\":\"TEXT\",\"description\":\"\"}],\"light_columns\":[\"citation\",\"case_name\",\"case_numbers\",\"decision_date\",\"court\",\"subject_tags\",\"source_url\",\"pdf_url\",\"summary\"],\"available_columns\":[\"citation\",\"case_name\",\"case_numbers\",\"decision_date\",\"court\",\"subject_tags\",\"source_url\",\"pdf_url\",\"content_text\",\"court_summary\",\"summary\",\"created_at\",\"has_content\",\"has_court_summary\",\"fragment_count\",\"extracted_at\",\"summary_generated_at\"],\"url_keyed\":true,\"supports_fragments\":true,\"row_count\":null,\"description\":\"Singapore court judgments with summary, parties, and citation.\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":null}"
+    ],
+    "tool": "describe_table"
+  }
+]

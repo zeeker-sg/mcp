@@ -1,0 +1,18 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "cursor": "not-a-cursor",
+        "database": "zeeker-judgements",
+        "table": "judgments"
+      },
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "invalid_cursor: cursor is malformed"
+      ],
+      "tool": "query_table"
+    }
+  ],
+  "catalog_code": "invalid_cursor"
+}
