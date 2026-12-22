@@ -55,7 +55,8 @@ like any other argument, before the tool runs.
 ## Uncitable passage queries
 
 `query_table` on a `*_fragments` table without an exact filter on the parent's URL column
-fails before any upstream request with `invalid_query: fragment rows can only be cited
+fails before the fragment or parent table is read (only the cached table metadata is
+consulted) with `invalid_query: fragment rows can only be cited
 through their parent; add an exact filter on the parent's URL column`. Passages carry no URL
 of their own, so without the parent join no returned row could be cited (EVID-1). The
 message is a fixed literal and repeats nothing the caller sent.

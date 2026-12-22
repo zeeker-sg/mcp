@@ -59,7 +59,7 @@ Catalog revision `2026-12-23.1`.
    `query_table` projection (request it with `columns=` if needed — open data-steward gate).
 4. **Fragment tables need their parent filter.** Before, `query_table` on a `*_fragments`
    table without the exact parent-URL filter returned arbitrary passages cited by
-   `"(retrieved …)"` only. After, it fails with `invalid_query: fragment rows can only be
+   `"(retrieved …)"` only. After, it fails, before the table is read, with `invalid_query: fragment rows can only be
    cited through their parent; add an exact filter on the parent's URL column`. With the
    filter, `_citation` changes from `"<blank> (retrieved 2026-…)"` to
    `"https://www.elitigation.sg/gd/s/2026_SGHC_1 at [12]"`. A parent URL that matches no
