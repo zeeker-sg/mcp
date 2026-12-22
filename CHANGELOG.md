@@ -51,7 +51,8 @@ Catalog revision `2026-12-23.1`.
    extracted issue at one URL collapsed into one row (whichever list ranked it best, scores
    summed). After, three rows, each with its own single-source score. Callers that
    de-duplicated by URL should de-duplicate by `(database, table, url)` or use the labels.
-   Legacy and `bm25` ranking are unaffected.
+   Legacy and `bm25` ranking are unaffected. The `search` tool description no longer says
+   that a document surfacing in multiple sources ranks higher.
 3. **Newsroom licence and summaries** (corrections in
    `tests/fixtures/contract/expected_corrections.json`, PR 8). Before:
    `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
