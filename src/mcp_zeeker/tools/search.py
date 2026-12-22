@@ -71,10 +71,11 @@ from pydantic import BeforeValidator, Field
 
 from mcp_zeeker import config
 from mcp_zeeker.core import deadline
-from mcp_zeeker.core.config_lookup import public_surface
+from mcp_zeeker.core.config_lookup import PublicTable, public_surface
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient, UpstreamCallFailed
 from mcp_zeeker.core.envelope import Envelope, SearchEnvelope
 from mcp_zeeker.core.errors import raise_search_shed, raise_search_unavailable
+from mcp_zeeker.core.evidence import TableLabels, labelled_row, table_labels
 from mcp_zeeker.core.fts_escape import escape_fts5, escape_user_query
 from mcp_zeeker.core.search import (
     Hit,
@@ -214,14 +215,35 @@ _SEARCH_DESCRIPTION = (
 )
 
 
-def _emit_rows(hits: list[Hit], plan: SearchPlan, *, coverage: bool) -> list[dict]:
-    """The rows to serve, in merged order — THE place to attach per-row
-    labels derived from each hit's plan target (`hit.target`: collection,
-    public table, channel). `coverage` is True when this response carries
-    `pagination.coverage` (a collection search or `include_coverage=true`);
-    a legacy response must not gain a row key. Today no label is attached,
-    so the rows are returned unchanged in both modes."""
-    return [hit.row for hit in hits]
+def _emit_rows(
+    hits: list[Hit],
+    plan: SearchPlan,
+    *,
+    coverage: bool,
+    surfaces: dict[str, dict[str, PublicTable]] | None = None,
+) -> list[dict]:
+    """The rows to serve, in merged order.
+
+    `coverage` is True when this response carries `pagination.coverage` (a
+    collection search or `include_coverage=true`): each row then gains the
+    EVID-1 evidence labels (`core.evidence`) — collection, source_type,
+    summary_origin, text_policy and lookup — derived from its plan target
+    (`hit.target`) and the catalog, with the lookup route checked against
+    `surfaces` (the resolver's view in this search's own discovery
+    snapshot). O(1) per row, no upstream request. A legacy response
+    (`coverage=False`) returns the rows unchanged: no new key, no null."""
+    if not coverage:
+        return [hit.row for hit in hits]
+    per_table: dict[tuple[str, str], TableLabels] = {}
+    out: list[dict] = []
+    for hit in hits:
+        key = (hit.target.database, hit.target.table)
+        labels = per_table.get(key)
+        if labels is None:
+            public = (surfaces or {}).get(key[0], {}).get(key[1])
+            labels = per_table[key] = table_labels(key[0], key[1], public)
+        out.append(labelled_row(hit.row, hit.target.collection, labels))
+    return out
 
 
 async def _summary_or_none(database: str) -> DatabaseSummary | None:
@@ -537,11 +559,10 @@ async def search(
     # (db, table) against the public tables of the SAME discovery snapshot
     # (#6b / #9: no additional get_database calls).
     post_filter_start = time.perf_counter()
-    discovery_visible = {
-        db: set(public_surface(db, summary))
-        for db, summary in summaries.items()
-        if summary is not None
+    surfaces = {
+        db: public_surface(db, summary) for db, summary in summaries.items() if summary is not None
     }
+    discovery_visible = {db: set(surface) for db, surface in surfaces.items()}
     hits = [
         hit
         for hit in run.hits
@@ -556,7 +577,7 @@ async def search(
     # skips included; `upstream_total_hits` holds completed, publicly named
     # targets with a known count.
     return Envelope.for_search_results(
-        rows=_emit_rows(hits[:limit], plan, coverage=want_coverage),
+        rows=_emit_rows(hits[:limit], plan, coverage=want_coverage, surfaces=surfaces),
         upstream_total_hits=run.upstream_total_hits,
         failed_tables=len(run.gaps),
         coverage=build_coverage(plan, run) if want_coverage else None,

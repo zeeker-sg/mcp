@@ -221,7 +221,10 @@ async def test_collection_search_always_reports_coverage(ranking, flag) -> None:
 )
 async def test_include_coverage_adds_the_block_and_nothing_else(ranking, scope) -> None:
     """Counter parity: with include_coverage=true an existing search returns
-    the legacy response plus `pagination.coverage` — same rows, same counters."""
+    the legacy response plus `pagination.coverage` and the EVID-1 row labels —
+    same rows otherwise, same counters, no extra upstream request."""
+    from mcp_zeeker.core.evidence import LABEL_KEYS
+
     async with catalog_env() as env:
         legacy = await _search(env, **scope)
         seen = sorted(env.upstream.dispatched())
@@ -231,6 +234,11 @@ async def test_include_coverage_adds_the_block_and_nothing_else(ranking, scope) 
     _check_block(covered, **scope)
     stripped = json.loads(json.dumps(covered.structured_content))
     del stripped["pagination"]["coverage"]
+    assert stripped["data"], "the scenario must serve rows"
+    for row in stripped["data"]:
+        assert set(LABEL_KEYS) <= set(row)
+        for key in LABEL_KEYS:
+            del row[key]
     assert stripped == legacy.structured_content
 
 

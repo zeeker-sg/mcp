@@ -206,16 +206,20 @@ async def test_limit_cap_on_fragment_join(
 # ---------------------------------------------------------------------------
 
 
-async def test_fragment_table_without_eq_filter_falls_through(
+async def test_fragment_table_without_eq_filter_is_rejected_as_uncitable(
     bound_parent_pk_cache,
     datasette_client,
     metadata_cache,
     httpx_mock: pytest_httpx.HTTPXMock,
 ) -> None:
-    """D5-03 fall-through: a fragment-table query WITHOUT an exact-URL filter
-    skips fragment_join entirely — only the fragment table itself is hit
-    (no /judgments.json parent lookup). The standard query_table path
-    handles the call; FRAG-02 (HIDDEN_COLUMNS) preserves the response edge."""
+    """EVID-1 (supersedes the D5-03 fall-through): a fragment-table query
+    WITHOUT an exact parent-URL filter could only return passages with no
+    citable source (fragments carry no URL; the parent key is withheld), so it
+    fails explicitly with a fixed invalid_query literal BEFORE any parent
+    lookup or fragment-table request. Before EVID-1 this returned arbitrary
+    fragments each cited by a bare retrieval timestamp."""
+    from mcp_zeeker.core.visibility import UNCITABLE_FRAGMENT_QUERY_MESSAGE
+
     httpx_mock.add_response(
         url=_db_url("zeeker-judgements"), json=_judgments_db_payload(), is_reusable=True
     )
@@ -224,49 +228,16 @@ async def test_fragment_table_without_eq_filter_falls_through(
         json=_empty_schema_payload(),
         is_reusable=True,
     )
-    # NO parent lookup stub — fragment_join.compile_filter falls through.
-    # Stub the fragment table directly with a synthetic 5-row payload.
-    httpx_mock.add_response(
-        url=_table_url_re("zeeker-judgements", "judgments_fragments"),
-        json={
-            "rows": [
-                {
-                    "id": f"x_{i:04d}",
-                    "judgment_id": "x",
-                    "ordinal": i + 6,
-                    "paragraph_number": i + 7,
-                    "class_name": "para",
-                    "section_heading": "",
-                }
-                for i in range(5)
-            ],
-            "columns": [
-                "id",
-                "judgment_id",
-                "ordinal",
-                "paragraph_number",
-                "class_name",
-                "section_heading",
-            ],
-            "next": None,
-            "truncated": False,
-            "filtered_table_rows_count": 5,
-        },
-    )
 
-    envelope = await query_table(
-        database="zeeker-judgements",
-        table="judgments_fragments",
-        filters=[Filter(column="ordinal", op="gt", value=5)],
-    )
+    with pytest.raises(ToolError) as exc_info:
+        await query_table(
+            database="zeeker-judgements",
+            table="judgments_fragments",
+            filters=[Filter(column="ordinal", op="gt", value=5)],
+        )
+    assert str(exc_info.value) == UNCITABLE_FRAGMENT_QUERY_MESSAGE
 
-    assert len(envelope.data) == 5
-
-    # No request hit the parent table — proves the fall-through path skipped
-    # the Call 1 parent lookup.
-    parent_path = "/zeeker-judgements/judgments.json"
-    parent_hits = [r for r in httpx_mock.get_requests() if r.url.path == parent_path]
-    assert parent_hits == [], (
-        f"fall-through path must skip parent lookup, but hit /judgments.json "
-        f"{len(parent_hits)} times"
-    )
+    # Neither the parent table nor the fragment table was read.
+    paths = {r.url.path for r in httpx_mock.get_requests()}
+    assert "/zeeker-judgements/judgments.json" not in paths
+    assert "/zeeker-judgements/judgments_fragments.json" not in paths

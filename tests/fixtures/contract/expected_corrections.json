@@ -34,6 +34,518 @@
       "pr": "PR 7 feat/next-07-coverage"
     },
     {
+      "file": "payloads/list_databases.json",
+      "pointer": "/0/structured_content/data/2/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/list_databases.json",
+      "pointer": "/0/structured_content/data/2/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/list_databases.json",
+      "pointer": "/0/text_blocks/0",
+      "op": "replace",
+      "value": "{\"data\":[{\"name\":\"zeeker-judgements\",\"description\":\"Singapore court judgments — High Court, Court of Appeal, and subordinate courts.\",\"table_count\":2,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"pdpc\",\"description\":\"PDPC enforcement decisions and advisory guidelines on Singapore personal data law.\",\"table_count\":2,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sg-gov-newsrooms\",\"description\":\"Official Singapore government ministry and agency newsroom press releases.\",\"table_count\":8,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null},{\"name\":\"sglawwatch\",\"description\":\"Curated Singapore legal commentaries, headlines, and about-Singapore-law articles.\",\"table_count\":4,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sg-law-cookies\",\"description\":\"Singapore law cookies — curated case summaries, judgment issues, and metadata extracted from Singapore court judgments.\",\"table_count\":1,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sg-parliament\",\"description\":\"Singapore's parliamentary record (Hansard), 1955 to the present: one row per report (a question and answer, a Bill at one stage, a motion, a statement), with speakers, Bill and a link to the report. Source: Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), an unofficial archive. zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's. Quote from the Official Report (official_record_url).\",\"table_count\":1,\"license\":\"Parliamentary record © Parliament of Singapore; reuse governed by Parliament's terms of use\",\"license_url\":\"https://www.parliament.gov.sg/terms-of-use\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":null}",
+      "reason": "text block mirrors the structured licence correction above (EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL)",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/0/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/0/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/0/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/1/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/1/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/1/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/2/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/2/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/2/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/3/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/3/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/3/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/4/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/4/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/4/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/5/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/5/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/5/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/6/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/6/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/6/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/7/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/7/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/7/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/8/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/8/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/8/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/9/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/9/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/9/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/10/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/10/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/10/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/11/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/11/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/11/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/12/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/12/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/12/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/13/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/13/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/13/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/14/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/14/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/14/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/15/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/15/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/15/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/16/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/16/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/16/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/17/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/17/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/17/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/18/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/18/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/18/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/19/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/19/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/19/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/text_blocks/0",
+      "op": "replace",
+      "value": "{\"data\":[{\"title\":\"ACRA Alert: Beware of Scam Emails\",\"date\":\"2026-03-20\",\"summary\":null,\"url\":\"https://www.acra.gov.sg/news-events/news-announcements/acra-alert--beware-of-scam-emails/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"acra_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"ACRA Alert: Beware of Scam Emails (announcement, 2026-03-20) — https://www.acra.gov.sg/news-events/news-announcements/acra-alert--beware-of-scam-emails/\"},{\"title\":\"AGC Press Release - Senior Management Appointment\",\"date\":\"2026-03-23\",\"summary\":null,\"url\":\"https://www.agc.gov.sg/newsroom/agc-press-release---senior-management-appointment-dag-thean/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"agc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"AGC Press Release - Senior Management Appointment (press-release, 2026-03-23) — https://www.agc.gov.sg/newsroom/agc-press-release---senior-management-appointment-dag-thean/\"},{\"title\":\"CCS Clears Proposed Acquisition of assets by Zuellig Pharma Holdings Pte. Limited\",\"date\":\"2026-05-05\",\"summary\":null,\"url\":\"https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-proposed-acquisition-of-assets-by-zuellig-pharma-holdings-pte--limited\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ccs_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"CCS Clears Proposed Acquisition of assets by Zuellig Pharma Holdings Pte. Limited (announcement, 2026-05-05) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-proposed-acquisition-of-assets-by-zuellig-pharma-holdings-pte--limited\"},{\"title\":\"Joint Statement between IPOS and JPO\",\"date\":\"2026-05-12\",\"summary\":null,\"url\":\"https://www.ipos.gov.sg/news/news-collection/joint-statement-between-the-intellectual-property-office-of-singapore--ipos--and-the-japan-patent-office--jpo-\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ipos_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Joint Statement between IPOS and JPO (update, 2026-05-12) — https://www.ipos.gov.sg/news/news-collection/joint-statement-between-the-intellectual-property-office-of-singapore--ipos--and-the-japan-patent-office--jpo-\"},{\"title\":\"Justice See Kee Oon: Effective Appellate Advocacy\",\"date\":\"2026-05-08\",\"summary\":null,\"url\":\"https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-see-kee-oon--effective-appellate-advocacy\",\"database\":\"sg-gov-newsrooms\",\"table\":\"judiciary_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Justice See Kee Oon: Effective Appellate Advocacy (Speech, 2026-05-08) — https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-see-kee-oon--effective-appellate-advocacy\"},{\"title\":\"SGLaw200 Youth Forum Underscores Role of Youth in Shaping the Future of the Rule of Law\",\"date\":\"2026-05-13\",\"summary\":null,\"url\":\"https://www.mlaw.gov.sg/sglaw200-youth-forum-underscores-role-of-youth-in-shaping-the-future-of-rule-of-law/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mlaw_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"SGLaw200 Youth Forum Underscores Role of Youth in Shaping the Future of the Rule of Law (press-releases, 2026-05-13) — https://www.mlaw.gov.sg/sglaw200-youth-forum-underscores-role-of-youth-in-shaping-the-future-of-rule-of-law/\"},{\"title\":\"Labour Market Advance Release – First Quarter 2026\",\"date\":\"2026-04-30\",\"summary\":null,\"url\":\"https://www.mom.gov.sg/newsroom/press-releases/2026/0430-labour-market-advance-release-1q-2026\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mom_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Labour Market Advance Release – First Quarter 2026 (statistics, 2026-04-30) — https://www.mom.gov.sg/newsroom/press-releases/2026/0430-labour-market-advance-release-1q-2026\"},{\"title\":\"Singapore Data Festival 2026\",\"date\":\"2026-07-24\",\"summary\":null,\"url\":\"https://www.pdpc.gov.sg/media-events/singapore-data-festival-2026\",\"database\":\"sg-gov-newsrooms\",\"table\":\"pdpc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Singapore Data Festival 2026 (events, 2026-07-24) — https://www.pdpc.gov.sg/media-events/singapore-data-festival-2026\"},{\"title\":\"Public Consultation on the Corporate and Accounting Laws (Amendment) Bill\",\"date\":\"2025-07-14\",\"summary\":null,\"url\":\"https://www.acra.gov.sg/news-events/news-announcements/877/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"acra_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Public Consultation on the Corporate and Accounting Laws (Amendment) Bill (announcement, 2025-07-14) — https://www.acra.gov.sg/news-events/news-announcements/877/\"},{\"title\":\"Opening of the Legal Year 2026 - Speech by the Attorney-General Lucien Wong S.C.\",\"date\":\"2026-01-12\",\"summary\":null,\"url\":\"https://www.agc.gov.sg/newsroom/opening-of-the-legal-year-2026-speech-by-the-attorney-general-lucien-wong-s-c-/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"agc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Opening of the Legal Year 2026 - Speech by the Attorney-General Lucien Wong S.C. (speech, 2026-01-12) — https://www.agc.gov.sg/newsroom/opening-of-the-legal-year-2026-speech-by-the-attorney-general-lucien-wong-s-c-/\"},{\"title\":\"CCS Raises Competition Concerns on the Proposed Transaction between SUTL Enterprise Ltd, One15 Marina KB Pte. Ltd. and Keppel Bay Pte Ltd.\",\"date\":\"2026-04-27\",\"summary\":null,\"url\":\"https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-raises-competition-concerns-on-the-proposed-transaction-between-sutl-enterprise-ltd--one15-marina-kb-pte--ltd--and-keppel-bay-pte-ltd-\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ccs_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"CCS Raises Competition Concerns on the Proposed Transaction between SUTL Enterprise Ltd, One15 Marina KB Pte. Ltd. and Keppel Bay Pte Ltd. (announcement, 2026-04-27) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-raises-competition-concerns-on-the-proposed-transaction-between-sutl-enterprise-ltd--one15-marina-kb-pte--ltd--and-keppel-bay-pte-ltd-\"},{\"title\":\"Why identifying and valuing intangible assets is good for business\",\"date\":\"2025-08-26\",\"summary\":null,\"url\":\"https://www.ipos.gov.sg/news/news-collection/why-identifying-and-valuing-intangible-assets-is-good-for-business/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ipos_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Why identifying and valuing intangible assets is good for business (media-release, 2025-08-26) — https://www.ipos.gov.sg/news/news-collection/why-identifying-and-valuing-intangible-assets-is-good-for-business/\"},{\"title\":\"Justice Aidan Xu: Speech at the National Conference on Judicial Process Re-engineering and Digital Transformation\",\"date\":\"2026-04-11\",\"summary\":null,\"url\":\"https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-aidan-xu--speech-at-the-national-conference-on-judicial-process-re-engineering-and-digital-transformation\",\"database\":\"sg-gov-newsrooms\",\"table\":\"judiciary_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Justice Aidan Xu: Speech at the National Conference on Judicial Process Re-engineering and Digital Transformation (Speech, 2026-04-11) — https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-aidan-xu--speech-at-the-national-conference-on-judicial-process-re-engineering-and-digital-transformation\"},{\"title\":\"Written Reply by Minister of Law Mr Edwin Tong SC on Improving Work Conditions for Legal Professionals\",\"date\":\"2026-05-06\",\"summary\":null,\"url\":\"https://www.mlaw.gov.sg/written-reply-by-minister-of-law-mr-edwin-tong-sc-on-improving-work-conditions-for-Legal-Professionals/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mlaw_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Written Reply by Minister of Law Mr Edwin Tong SC on Improving Work Conditions for Legal Professionals (other, 2026-05-06) — https://www.mlaw.gov.sg/written-reply-by-minister-of-law-mr-edwin-tong-sc-on-improving-work-conditions-for-Legal-Professionals/\"},{\"title\":\"MOM, NTUC, SNEF to Form Tripartite Jobs Council To Address AI’s Impact on Workers, Jobs and Businesses\",\"date\":\"2026-04-30\",\"summary\":null,\"url\":\"https://www.mom.gov.sg/newsroom/press-releases/2026/0430-formation-of-tripartite-jobs-council\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mom_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"MOM, NTUC, SNEF to Form Tripartite Jobs Council To Address AI’s Impact on Workers, Jobs and Businesses (general, 2026-04-30) — https://www.mom.gov.sg/newsroom/press-releases/2026/0430-formation-of-tripartite-jobs-council\"},{\"title\":\"New Undertakings on 9 April 2026\",\"date\":\"2026-04-14\",\"summary\":null,\"url\":\"https://www.pdpc.gov.sg/media-events/new-undertakings-on-9-april-2026\",\"database\":\"sg-gov-newsrooms\",\"table\":\"pdpc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"New Undertakings on 9 April 2026 (announcements, 2026-04-14) — https://www.pdpc.gov.sg/media-events/new-undertakings-on-9-april-2026\"},{\"title\":\"Information products available in Bizfile iShop\",\"date\":\"2025-04-09\",\"summary\":null,\"url\":\"https://www.acra.gov.sg/news-events/news-announcements/863/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"acra_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Information products available in Bizfile iShop (announcement, 2025-04-09) — https://www.acra.gov.sg/news-events/news-announcements/863/\"},{\"title\":\"New Forum For ASEAN Prosecutors / Attorneys General Established\",\"date\":\"2025-09-15\",\"summary\":null,\"url\":\"https://www.agc.gov.sg/newsroom/new-forum-for-asean-prosecutors-attorneys-general-established/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"agc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"New Forum For ASEAN Prosecutors / Attorneys General Established (other, 2025-09-15) — https://www.agc.gov.sg/newsroom/new-forum-for-asean-prosecutors-attorneys-general-established/\"},{\"title\":\"CCS Clears the Completed Acquisition of Advanced Micro Foundry Pte. Ltd. by GLOBALFOUNDRIES Singapore Pte. Ltd.\",\"date\":\"2026-04-13\",\"summary\":null,\"url\":\"https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-the-completed-acquisition-of-advanced-micro-foundry-pte--ltd--by-globalfoundries-singapore-pte--ltd-/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ccs_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"CCS Clears the Completed Acquisition of Advanced Micro Foundry Pte. Ltd. by GLOBALFOUNDRIES Singapore Pte. Ltd. (media-release, 2026-04-13) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-the-completed-acquisition-of-advanced-micro-foundry-pte--ltd--by-globalfoundries-singapore-pte--ltd-/\"},{\"title\":\"Circular: Fee Updates\",\"date\":\"2025-07-21\",\"summary\":null,\"url\":\"https://www.ipos.gov.sg/news/news-collection/circular--fee-updates/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ipos_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Circular: Fee Updates (media-release, 2025-07-21) — https://www.ipos.gov.sg/news/news-collection/circular--fee-updates/\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":{\"total\":null,\"next_offset\":null,\"next_cursor\":null,\"truncated\":false,\"upstream_total_hits\":{\"sg-gov-newsrooms.acra_news\":32,\"sg-gov-newsrooms.agc_news\":90,\"sg-gov-newsrooms.ccs_news\":11,\"sg-gov-newsrooms.ipos_news\":3,\"sg-gov-newsrooms.judiciary_news\":20,\"sg-gov-newsrooms.mlaw_news\":15,\"sg-gov-newsrooms.mom_news\":11,\"sg-gov-newsrooms.pdpc_news\":10},\"failed_tables\":0}}",
+      "reason": "text block mirrors the structured licence and summary corrections above (EVID-1 licence fallback and withheld newsroom summaries)",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
       "file": "dispatch_counts.json",
       "pointer": "/describe_table/cold/requests",
       "op": "replace",

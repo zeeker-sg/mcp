@@ -324,12 +324,20 @@ def test_summary_origins_are_never_guessed() -> None:
     }
 
 
-def test_newsroom_license_is_flagged_conflicting_and_output_unchanged() -> None:
+def test_newsroom_license_is_flagged_conflicting_and_served_as_unconfirmed() -> None:
+    """The declaration still records the configured index licence; EVID-1
+    (revision 2026-12-23.1) serves the non-granting fallback instead, and
+    only for databases whose licence metadata conflicts."""
     from mcp_zeeker.core.catalog import LicenseStatus
 
     d = CATALOG.database("sg-gov-newsrooms")
     assert d.license_status is LicenseStatus.CONFLICTING
     assert d.license == ("CC-BY-4.0", config.LICENSE_DEFAULT_URL)
+    assert config.LICENSES["sg-gov-newsrooms"] == config.LICENSE_UNCONFIRMED
+    assert config.LICENSE_UNCONFIRMED_DATABASES == {"sg-gov-newsrooms"}
+    for other in CATALOG.databases:
+        if other.name != "sg-gov-newsrooms":
+            assert config.LICENSES[other.name] == other.license
 
 
 # ---------------------------------------------------------------------------

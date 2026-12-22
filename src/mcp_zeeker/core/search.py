@@ -1221,6 +1221,34 @@ def _as_count(value: object) -> int | None:
     return value
 
 
+def _answer_rows(result: object) -> list[dict] | None:
+    """The rows of an upstream search answer, or None when the answer is not
+    an object whose `rows` is a list of objects (a missing or null `rows` is
+    no rows). A wrong-shaped answer fails its own target instead of escaping
+    the worker (SRCH-2 totality)."""
+    if not isinstance(result, dict):
+        return None
+    rows = result.get("rows") or []
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return None
+    return rows
+
+
+def _normalized_rows(
+    db: str, table: str, preview: dict, raw_rows: list[dict], *, scored: bool
+) -> list[dict] | None:
+    """`_normalize_search_rows`, or None when a row value has the wrong type
+    (a non-numeric score, a url that is not a string). Such an answer fails
+    its own target instead of breaking the merge (SRCH-2 totality)."""
+    try:
+        rows = _normalize_search_rows(db, table, preview, raw_rows, scored=scored)
+    except (TypeError, ValueError):
+        return None
+    if not all(r["url"] is None or isinstance(r["url"], str) for r in rows):
+        return None
+    return rows
+
+
 async def _one_table(
     item: ResolvedTarget,
     escaped: str,
@@ -1292,10 +1320,10 @@ async def _one_table(
             error_class=type(exc).__name__,
         )
         return
-    if not isinstance(result, dict):
+    raw_rows = _answer_rows(result)
+    if raw_rows is None:
         answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
         return
-    raw_rows = result.get("rows") or []
     # EVID-1: a row that cannot be cited fails this target explicitly.
     if _uncitable(db, table, raw_rows, table):
         answers[item.target] = _Answer(error=UncitableRecord())
@@ -1311,8 +1339,12 @@ async def _one_table(
         # (04-RESEARCH Probe 6), but null when upstream's own count timed
         # out: that is unknown, not zero.
         total = _as_count(result.get("filtered_table_rows_count"))
+    rows = _normalized_rows(db, table, preview, raw_rows, scored=use_sql)
+    if rows is None:
+        answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
+        return
     answers[item.target] = _Answer(
-        rows=_normalize_search_rows(db, table, preview, raw_rows, scored=use_sql),
+        rows=rows,
         total=total,
         fetched=len(raw_rows),
         capped=bool(result.get("truncated")),
@@ -1358,18 +1390,22 @@ async def _one_fragment(
             error_class=type(exc).__name__,
         )
         return
-    if not isinstance(result, dict):
+    raw_rows = _answer_rows(result)
+    if raw_rows is None:
         answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
         return
-    raw_rows = result.get("rows") or []
     if _uncitable(db, source.parent_table, raw_rows, source.fragment_table):
         answers[item.target] = _Answer(error=UncitableRecord())
         return
     # `count(*) OVER ()` in build_maxp_sql runs after GROUP BY and before
     # LIMIT → the number of DISTINCT matched parent documents; identical on
     # every returned row (no row = the query matched nothing).
+    rows = _normalized_rows(db, source.parent_table, source.preview, raw_rows, scored=True)
+    if rows is None:
+        answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
+        return
     answers[item.target] = _Answer(
-        rows=_normalize_search_rows(db, source.parent_table, source.preview, raw_rows, scored=True),
+        rows=rows,
         total=_as_count(raw_rows[0].get("_total")) if raw_rows else 0,
         fetched=len(raw_rows),
         capped=bool(result.get("truncated")),
@@ -1433,8 +1469,13 @@ def _rrf_merge(
 
     Document identity ACROSS lists is the row's `url` value when non-null —
     the same document can surface from multiple lists (critical once Phase 3
-    adds fragment lists), and a doc appearing in several sources accumulates
-    contributions from each, ranking it higher. Rows with a null `url` are
+    adds fragment lists), and a doc appearing in several lists accumulates
+    contributions from each, ranking it higher. EVID-1: with
+    config.SEARCH_RRF_SEPARATE_SOURCES on (default) the identity is
+    (fusion group, url) — the group is the row's own table unless the catalog
+    declares otherwise — so a passage fuses into its parent record while
+    different tables (a summary and the judgment it links to) never fuse;
+    off restores the URL-only identity exactly. Rows with a null `url` are
     their own identity (keyed by object id — an int, so it can never collide
     with a str url key) and NEVER merge with anything. Within ONE list, only
     the first row with a given url takes part in fusion for tables listed in
@@ -1458,6 +1499,13 @@ def _rrf_merge(
     # identity → {"row": best-ranked row, "score": running RRF sum,
     #             "best_rank": best (lowest) rank seen for this doc}
     fused: dict[object, dict] = {}
+    # EVID-1 / SRCH-1: with the switch on (default) a URL identifies a record
+    # only within its fusion group (config.SEARCH_RRF_FUSION_KEYS — by
+    # default the row's own table, so a passage still fuses into its parent
+    # record but a summary never fuses into the judgment it links to). Off =
+    # the 3171d2f URL-only identity, exactly.
+    separate = config.SEARCH_RRF_SEPARATE_SOURCES
+    groups = config.SEARCH_RRF_FUSION_KEYS
     for (list_db, list_table), rows in rows_by_table.items():
         distinct = f"{list_db}.{list_table}" in config.SEARCH_RRF_DISTINCT_WITHIN_LIST
         seen_in_list: set[str] = set()
@@ -1471,7 +1519,11 @@ def _rrf_merge(
             if url is None or (distinct and url in seen_in_list):
                 identity: object = id(row)
             else:
-                identity = url
+                if separate:
+                    key = f"{row.get('database')}.{row.get('table')}"
+                    identity = (groups.get(key, key), url)
+                else:
+                    identity = url
                 seen_in_list.add(url)
             contribution = 1.0 / (k + rank)
             entry = fused.get(identity)
@@ -1482,15 +1534,31 @@ def _rrf_merge(
                 if rank < entry["best_rank"]:
                     entry["row"] = row
                     entry["best_rank"] = rank
-    ordered = sorted(
-        fused.values(),
-        key=lambda e: (
-            -e["score"],
-            e["row"].get("url") or "",
-            e["row"].get("database") or "",
-            e["row"].get("table") or "",
-        ),
-    )
+    if separate:
+        # Same order as below, except that an exact score tie at one URL
+        # lists the primary record (a court's, regulator's, agency's or
+        # Parliament's own) before rows written about it (SRCH-1).
+        primary = config.SEARCH_PRIMARY_SOURCE_TABLES
+        ordered = sorted(
+            fused.values(),
+            key=lambda e: (
+                -e["score"],
+                e["row"].get("url") or "",
+                f"{e['row'].get('database')}.{e['row'].get('table')}" not in primary,
+                e["row"].get("database") or "",
+                e["row"].get("table") or "",
+            ),
+        )
+    else:
+        ordered = sorted(
+            fused.values(),
+            key=lambda e: (
+                -e["score"],
+                e["row"].get("url") or "",
+                e["row"].get("database") or "",
+                e["row"].get("table") or "",
+            ),
+        )
     out: list[dict] = []
     for entry in ordered[:limit]:
         row = entry["row"]

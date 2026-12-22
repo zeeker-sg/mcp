@@ -21,9 +21,10 @@ from typing import Annotated
 import structlog
 from fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import Field, WrapValidator
 
 from mcp_zeeker import config
+from mcp_zeeker.core import directory
 from mcp_zeeker.core.catalog import Operation
 from mcp_zeeker.core.config_lookup import PublicTable, public_surface
 from mcp_zeeker.core.datasette_client import (
@@ -32,8 +33,9 @@ from mcp_zeeker.core.datasette_client import (
     QueryTimeoutError,
     UpstreamCallFailed,
 )
-from mcp_zeeker.core.envelope import Envelope
+from mcp_zeeker.core.envelope import Envelope, Pagination
 from mcp_zeeker.core.metadata_cache import MetadataCache
+from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
 from mcp_zeeker.core.visibility import (
     _get_column_types,
     _get_database_summary,
@@ -67,6 +69,14 @@ _DESCRIPTION = (
     "List Singapore legal databases on data.zeeker.sg, "
     "with one-line descriptions and visible table counts. "
     "If the complete catalog is unavailable, names the failed databases. "
+    'Set view="collections" for the reviewed collection directory instead: one row per '
+    "collection with purpose, tables, supported operations, search channels, limitations, "
+    "license and attribution. It is read from local declarations (declared, availability "
+    "unchecked; no promise of real-time availability or freshness) and needs no upstream "
+    "call, so use it to choose a source before searching. Optional q matches collection "
+    "id, label and alias text literally (1-100 characters); limit 1-20 (default 10); pass "
+    "pagination.next_cursor as cursor. q, limit and cursor are rejected with the default "
+    'view ("databases", the live inventory). '
     "Rate limits: 20/burst, 60/minute, 5000/day per IP. " + config.TOOL_TRAILER
 )
 
@@ -206,8 +216,58 @@ async def _database_summaries(client: DatasetteClient) -> list[DatabaseSummary]:
         open_world_hint=True,
     ),
 )
-async def list_databases() -> Envelope:
-    """Phase 1 first tool — proves the end-to-end transport + envelope path.
+async def list_databases(
+    view: Annotated[
+        str,
+        WrapValidator(directory.tolerant),
+        Field(
+            description=(
+                "'databases' (default): live inventory, one row per database. "
+                "'collections': reviewed collection directory read from local "
+                "declarations (no upstream request; availability unchecked)."
+            )
+        ),
+    ] = directory.VIEW_DATABASES,
+    q: Annotated[
+        str | None,
+        WrapValidator(directory.tolerant),
+        Field(
+            default=None,
+            description=(
+                "collections view only. Case-insensitive literal text matched against "
+                "collection id, label and aliases; 1-100 characters after trimming."
+            ),
+        ),
+    ] = None,
+    limit: Annotated[
+        int | None,
+        WrapValidator(directory.tolerant),
+        Field(
+            default=None,
+            json_schema_extra={"minimum": 1, "maximum": 20},
+            description="collections view only. Max collections to return, 1-20; default 10.",
+        ),
+    ] = None,
+    cursor: Annotated[
+        str | None,
+        WrapValidator(directory.tolerant),
+        Field(
+            default=None,
+            description=(
+                "collections view only. Opaque cursor from the previous response's "
+                "pagination.next_cursor; valid only with the same q and limit and "
+                "the same catalog revision, else invalid_cursor."
+            ),
+        ),
+    ] = None,
+) -> Envelope:
+    """List databases (live) or the reviewed collection directory (CAT-2).
+
+    `view="collections"` is catalog-only: no DatasetteClient, summary cache or
+    metadata cache is touched, so it works with the upstream blocked. Everything
+    below the early return is the unchanged Phase 1 / 6 live inventory.
+
+    Phase 1 first tool — proves the end-to-end transport + envelope path.
 
     Phase 6 D6-03: each row carries per-row `license` + `license_url` sourced
     from `MetadataCache.current().license_for_sync(name)` (upstream
@@ -216,6 +276,18 @@ async def list_databases() -> Envelope:
     because the response spans all four DBs — the LLM reads the per-row
     attribution for the actual posture.
     """
+    request = directory.check_options(view, q, limit, cursor)
+    if request is not None:
+        page = directory.build_page(
+            config.CATALOG,
+            request,
+            evidence_date=config.CATALOG_EVIDENCE_DATE,
+            retrieved_at=get_tool_started_at(),
+        )
+        return Envelope.for_collection_directory(
+            rows=page.rows,
+            pagination=Pagination(total=page.total, next_cursor=page.next_cursor),
+        )
     client = DatasetteClient.current()
     summaries = await _database_summaries(client)
     rows = []
