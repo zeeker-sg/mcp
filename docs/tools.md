@@ -455,7 +455,10 @@ instructions).
 | `search_judgements` | `query` (required) | `zeeker-judgements.judgments`: an exact neutral citation goes first to `query_table` (`exact` filter on `citation`); a `contains` match is only a candidate to inspect; metadata and `source_url` first, `content_text` only as an explicit, process-only opt-in |
 | `search_cookies` | `query` (required) | `sg-law-cookies` (derived summaries, not the court's words; follow `source_url` to the judgment) |
 
-Prompt failures return a fixed message with the request ID and never echo the prompt
-name, the query or the rendered text: `invalid_query: Missing or invalid prompt arguments`,
-`invalid_query: Unknown prompt`, or `Prompt could not be rendered`. Prompt requests count
+Prompt failures never echo the prompt name, the query or the rendered text. They
+return a fixed message with the request ID: `invalid_query: Missing or invalid prompt
+arguments`, `invalid_query: Unknown prompt`, or `Prompt could not be rendered`. A
+non-string argument value is rejected earlier by the MCP SDK as `Invalid request
+parameters`, without the request ID in the message (the `X-Request-ID` response header
+still carries it). See [Prompt errors](errors.md#prompt-errors). Prompt requests count
 against the same per-IP rate limit as tool calls.
