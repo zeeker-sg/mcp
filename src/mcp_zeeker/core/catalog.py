@@ -183,6 +183,9 @@ class RecordSearch:
     weights: dict[str, float] = field(default_factory=dict)
     preview: dict[str, str | None] = field(default_factory=dict)
     snippet: bool = True
+    # EVID-1: rows are distinct records even when they share a URL, so RRF
+    # fusion never collapses two rows of this table's own list.
+    distinct_within_list: bool = False
     review: Review = GRANDFATHERED
 
 

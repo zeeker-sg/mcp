@@ -114,3 +114,11 @@ def test_every_correction_has_a_reason_and_targets_a_frozen_map():
         assert map_name in FROZEN, map_name
         assert path, map_name
         assert len(reason) > 20, (map_name, path)
+
+
+def test_rrf_distinct_within_list_is_derived_and_unchanged() -> None:
+    """Added on next/train after the freeze (EVID-1 verifier fix): derived from
+    RecordSearch.distinct_within_list, pinned to its hand-written value."""
+    assert config.SEARCH_RRF_DISTINCT_WITHIN_LIST == frozenset(
+        {"pdpc.guidance_by_topic", "pdpc.regulatory_guidance"}
+    )

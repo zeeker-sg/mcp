@@ -541,6 +541,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             weights={"title": 10.0, "topic": 3.0, "summary": 5.0},
             preview={"date": "published_date", "summary": None, "url": "page_url"},
             snippet=False,
+            distinct_within_list=True,
             review=_PENDING_GUIDANCE_SEARCH,
         ),
     ),
@@ -577,6 +578,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             weights={"title": 10.0, "topic": 3.0, "summary": 5.0},
             preview={"date": "published_date", "summary": None, "url": "page_url"},
             snippet=False,
+            distinct_within_list=True,
             review=_PENDING_GUIDANCE_SEARCH,
         ),
     ),
@@ -1596,11 +1598,11 @@ SEARCH_SNIPPET_SUPPRESSED: frozenset[str] = frozenset(
 # every other table keeps the 3171d2f behaviour until a relevance comparison
 # decides otherwise (e.g. judgment_issues rows of one judgment). Keyed
 # "<db>.<table>" (the list's own table).
+# DERIVED from `RecordSearch.distinct_within_list`.
 SEARCH_RRF_DISTINCT_WITHIN_LIST: frozenset[str] = frozenset(
-    {
-        "pdpc.guidance_by_topic",
-        "pdpc.regulatory_guidance",
-    }
+    t.key
+    for t in _PUBLIC_TABLES
+    if t.record_search is not None and t.record_search.distinct_within_list
 )
 
 # D4-06: wall-clock budget (seconds) for the whole per-search upstream
