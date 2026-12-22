@@ -357,6 +357,30 @@ only the `pdpc` database.
 - A duplicate entry in `databases` (for example `["pdpc", "pdpc"]`) used to
   dispatch that database's tables twice and could count a failure twice in
   `failed_tables`. It is now searched once.
+### Added — Collection directory: `list_databases(view="collections")` (CAT-2, SRCH-2, PERF-1)
+
+`list_databases` takes four optional arguments: `view` (`databases`, the default, or
+`collections`), `q`, `limit` and `cursor`. With none of them the response is byte-for-byte what it
+was (the frozen contract goldens are untouched); the served input schema only gained optional
+properties, and the tool description gained two sentences about the directory.
+
+`view="collections"` returns one row per reviewed collection straight from `config.CATALOG` with
+**zero Datasette requests** (it works with upstream blocked; the live view still reports
+`upstream_unavailable`). Each row carries the catalog revision, id, label, purpose, source type,
+database, tables, operations (`search` / `query_table` / `fetch`, `"all"` or the tables that offer
+them), configured search channels (a record-only configuration says so in `limitations`), default
+search membership, limitations, attribution, the reviewed **index** license (never a grant over
+source text; the newsrooms conflict is surfaced), lookup hints, aliases, `availability:
+"unchecked"`, `basis: "declared"`, `evidence_date` (the reviewed schema snapshot date,
+`config.CATALOG_EVIDENCE_DATE`), `source_freshness: "unknown"` and a `_citation` for the directory
+entry. `q` matches id, label and aliases literally and case-insensitively; paging is by `limit`
+(1–20, default 10) with an opaque cursor bound to revision, view, normalised `q` and `limit`.
+Unsupported views, malformed `q`/`limit`, and collection-only options on the live view are
+`invalid_query`; a stale or foreign cursor is `invalid_cursor`. All messages are fixed text.
+See `docs/tools.md` and `docs/collections.md`. No new error code, no new dependency.
+
+Migration: none for existing callers. `tests/identity/fixtures/legacy-tools.json` was refreshed for
+the changed `list_databases` definition (see its provenance note).
 
 ### Changed — Typed publication catalog: only reviewed tables, fields and search channels are public (PUB-1, CAT-1)
 

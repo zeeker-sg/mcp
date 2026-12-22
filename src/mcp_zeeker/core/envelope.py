@@ -353,6 +353,29 @@ class Envelope(BaseModel):
             ),
         )
 
+    @classmethod
+    def for_collection_directory(cls, *, rows: list[dict], pagination: Pagination) -> Envelope:
+        """Factory for list_databases(view="collections") (CAT-2).
+
+        Catalog-only: no MetadataCache or upstream access. Covered source is
+        data.zeeker.sg, license "mixed" (each row carries its own reviewed
+        license), attribution Zeeker, database/table None. `pagination` carries
+        `next_cursor` (string or None) and the matched total.
+        """
+        return cls(
+            data=rows,
+            provenance=Provenance(
+                source="data.zeeker.sg",
+                database=None,
+                table=None,
+                retrieved_at=get_tool_started_at(),
+                license=config.LICENSE_MIXED,
+                license_url=None,
+                attribution=config.DEFAULT_ATTRIBUTION,
+            ),
+            pagination=pagination,
+        )
+
 
 class SearchEnvelope(Envelope):
     # The `search` tool's envelope: identical to Envelope except that its

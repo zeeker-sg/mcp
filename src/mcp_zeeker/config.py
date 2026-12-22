@@ -150,6 +150,11 @@ _SODL_NAME: str = "Singapore Open Data Licence v1.0"
 
 CATALOG_REVISION: str = "2026-12-23.1"
 
+# Date the declarations were last checked against the upstream schema: the capture
+# date of tests/fixtures/catalog/schema_snapshot.json (a test pins the two equal).
+# It dates the REVIEW, not the data: it says nothing about source freshness.
+CATALOG_EVIDENCE_DATE: str = "2026-12-22"
+
 _PENDING_GUIDANCE_SEARCH = Review(
     ReviewStatus.PENDING,
     "Opened after 3171d2f by the EVID-1 guidance repair. Safe position until "
