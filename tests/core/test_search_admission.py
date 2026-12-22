@@ -1,0 +1,406 @@
+"""PERF-1 — whole-search admission (core/upstream_limiter.py SearchAdmission).
+
+Weighted permits, strict arrival order, bounded waits, early refusal, and no
+permit left behind on any exit.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import random
+
+import anyio
+import pytest
+
+from mcp_zeeker.core.upstream_limiter import (
+    BACKGROUND,
+    DIRECT,
+    SEARCH,
+    SearchAdmission,
+    SearchShed,
+    UpstreamBusy,
+    UpstreamLimiter,
+)
+from tests.perf.virtual_clock import run_virtual, virtual_now
+
+
+def _idle(admission: SearchAdmission) -> bool:
+    return admission.in_use == 0 and admission.waiting == 0 and not admission._holders
+
+
+async def _hold(admission, weight, seconds, log, name, *, max_wait_s=None, run_within_s=None):
+    try:
+        async with admission.admit(
+            weight, max_wait_s=max_wait_s, run_within_s=run_within_s
+        ) as grant:
+            log.append((name, "start", virtual_now()))
+            await asyncio.sleep(seconds)
+            return grant
+    except SearchShed:
+        log.append((name, "shed", virtual_now()))
+        return None
+
+
+def test_width_is_the_limiters_search_share() -> None:
+    limiter = UpstreamLimiter(total=64, direct_reserved=16, background_max=1)
+    assert limiter.search_admission.width == limiter.search_max == 47
+    with pytest.raises(ValueError):
+        SearchAdmission(0)
+
+
+def test_admits_at_once_while_permits_are_free() -> None:
+    async def main():
+        admission = SearchAdmission(10)
+        async with admission.admit(4) as first, admission.admit(6) as second:
+            assert (first.waited, second.waited) == (False, False)
+            assert admission.in_use == 10 and admission.waiting == 0
+        assert _idle(admission)
+        assert admission.peak_in_use == 10 and admission.admitted == 2
+
+    run_virtual(main)
+
+
+def test_weight_is_clamped_so_any_search_can_be_admitted() -> None:
+    """A plan larger than the width (or an empty one) still gets in: it
+    takes the whole width, or one permit."""
+
+    async def main():
+        admission = SearchAdmission(5)
+        async with admission.admit(99) as grant:
+            assert grant.weight == 5 and admission.in_use == 5
+        async with admission.admit(0) as grant:
+            assert grant.weight == 1
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_a_search_that_does_not_fit_waits_for_exactly_its_permits() -> None:
+    async def main():
+        admission = SearchAdmission(10)
+        log: list = []
+        results = await asyncio.gather(
+            _hold(admission, 7, 1.0, log, "a"),
+            _hold(admission, 7, 1.0, log, "b"),
+        )
+        assert log == [("a", "start", 0.0), ("b", "start", 1.0)]
+        assert results[1].waited and results[1].wait_ms == 1000.0
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_strict_arrival_order_small_searches_cannot_overtake_a_waiting_large_one() -> None:
+    """No starvation: 3 permits are free while the large search waits, and
+    the small searches behind it would fit — they still wait their turn."""
+
+    async def main():
+        admission = SearchAdmission(10)
+        log: list = []
+
+        async def late_small(i):
+            await asyncio.sleep(0.01 * (i + 1))  # arrive after the large one
+            await _hold(admission, 2, 1.0, log, f"small{i}")
+
+        await asyncio.gather(
+            _hold(admission, 7, 1.0, log, "first"),
+            _hold(admission, 9, 1.0, log, "large"),
+            *(late_small(i) for i in range(4)),
+        )
+        order = [name for name, what, _ in log if what == "start"]
+        assert order[:2] == ["first", "large"]
+        assert dict((n, t) for n, _, t in log)["large"] == 1.0
+        assert all(t >= 2.0 for n, _, t in log if n.startswith("small"))
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_wait_is_bounded_and_refusal_is_explicit() -> None:
+    async def main():
+        admission = SearchAdmission(4)
+        log: list = []
+        await asyncio.gather(
+            _hold(admission, 4, 10.0, log, "holder"),
+            _hold(admission, 4, 1.0, log, "waiter", max_wait_s=2.0),
+        )
+        assert ("waiter", "shed", 2.0) in log, "refused when its wait ran out, not later"
+        assert admission.shed == 1 and _idle(admission)
+
+    run_virtual(main)
+
+
+def test_no_wait_budget_at_all_is_refused_at_once() -> None:
+    async def main():
+        admission = SearchAdmission(4)
+        async with admission.admit(4):
+            with pytest.raises(SearchShed):
+                async with admission.admit(1, max_wait_s=0.0):
+                    pass
+            assert admission.waiting == 0
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_hopeless_waiters_are_refused_early_not_after_their_whole_wait() -> None:
+    """20 searches of the full width, 1 s each, 3.5 s of patience: only the
+    first four can ever start. The other sixteen learn that as soon as the
+    first search finishes (the first evidence of the pace), not at 3.5 s."""
+
+    async def main():
+        admission = SearchAdmission(4)
+        log: list = []
+        await asyncio.gather(
+            *(_hold(admission, 4, 1.0, log, f"s{i}", max_wait_s=3.5) for i in range(20))
+        )
+        started = [t for _, what, t in log if what == "start"]
+        shed = [t for _, what, t in log if what == "shed"]
+        assert started == [0.0, 1.0, 2.0, 3.0]
+        assert len(shed) == 16 and set(shed) == {1.0}
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_a_waiter_that_could_start_but_not_finish_in_its_budget_is_refused_early() -> None:
+    """Admitting a search with less time left than searches are taking
+    would spend upstream capacity on an answer that cannot arrive. With 1 s
+    searches and a 3.5 s budget, the fourth would start at 3.0 s and end at
+    4.0 s: it is refused at 1.0 s instead, and only three run."""
+
+    async def main():
+        admission = SearchAdmission(4)
+        log: list = []
+        await asyncio.gather(
+            *(
+                _hold(admission, 4, 1.0, log, f"s{i}", max_wait_s=3.4, run_within_s=3.5)
+                for i in range(6)
+            )
+        )
+        assert [t for _, what, t in log if what == "start"] == [0.0, 1.0, 2.0]
+        assert [t for _, what, t in log if what == "shed"] == [1.0, 1.0, 1.0]
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_an_arrival_into_a_hopeless_queue_is_refused_on_arrival() -> None:
+    async def main():
+        admission = SearchAdmission(4)
+        log: list = []
+
+        async def late():
+            await asyncio.sleep(1.5)  # the pace (1 s per search) is known by now
+            await _hold(admission, 4, 1.0, log, "late", max_wait_s=0.2)
+
+        await asyncio.gather(
+            *(_hold(admission, 4, 1.0, log, f"s{i}") for i in range(4)),
+            late(),
+        )
+        assert ("late", "shed", 1.5) in log
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_nothing_is_refused_on_a_guess() -> None:
+    """Before any search of this busy period has finished there is no pace
+    to project from: a waiter waits rather than being refused."""
+
+    async def main():
+        admission = SearchAdmission(4)
+        log: list = []
+        await asyncio.gather(
+            _hold(admission, 4, 1.0, log, "a"),
+            _hold(admission, 4, 1.0, log, "b", max_wait_s=1.0),
+        )
+        assert ("b", "start", 1.0) in log
+
+    run_virtual(main)
+
+
+def test_the_pace_of_a_past_busy_period_is_forgotten_once_idle() -> None:
+    async def main():
+        admission = SearchAdmission(4)
+        log: list = []
+        await asyncio.gather(*(_hold(admission, 4, 5.0, log, f"slow{i}") for i in range(2)))
+        assert _idle(admission) and admission._hold_s is None
+        # A new burst of fast searches must not be judged by the 5 s holds.
+        log.clear()
+        await asyncio.gather(
+            *(_hold(admission, 4, 0.1, log, f"fast{i}", max_wait_s=1.0) for i in range(5))
+        )
+        assert [what for _, what, _ in log].count("shed") == 0
+
+    run_virtual(main)
+
+
+def test_cancelled_while_waiting_holds_nothing_and_unblocks_the_queue() -> None:
+    async def main():
+        admission = SearchAdmission(10)
+        log: list = []
+        holder = asyncio.ensure_future(_hold(admission, 7, 5.0, log, "holder"))
+        await asyncio.sleep(0)
+        large = asyncio.ensure_future(_hold(admission, 9, 1.0, log, "large"))
+        await asyncio.sleep(0)
+        small = asyncio.ensure_future(_hold(admission, 3, 1.0, log, "small"))
+        await asyncio.sleep(0.1)
+        assert admission.waiting == 2, "small is behind large, though it would fit"
+        large.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await large
+        await asyncio.sleep(0)
+        assert admission.waiting == 0 and admission.in_use == 10, "small moved up and started"
+        await asyncio.gather(holder, small)
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_cancelled_in_the_same_instant_it_is_granted_gives_the_permits_back() -> None:
+    async def main():
+        admission = SearchAdmission(4)
+        log: list = []
+        holding = admission.admit(4)
+        await holding.__aenter__()
+        waiter = asyncio.ensure_future(_hold(admission, 4, 1.0, log, "waiter"))
+        behind = asyncio.ensure_future(_hold(admission, 4, 1.0, log, "behind"))
+        await asyncio.sleep(0.5)
+        assert admission.waiting == 2
+        await holding.__aexit__(None, None, None)  # grants `waiter` ...
+        assert admission.waiting == 1 and admission.in_use == 4
+        waiter.cancel()  # ... which is cancelled before it has run again
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+        await behind
+        assert ("behind", "start", 0.5) in log
+        assert not any(name == "waiter" for name, _, _ in log)
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_random_cancellations_and_timeouts_never_leak_a_permit(seed) -> None:
+    async def main():
+        rng = random.Random(seed)
+        admission = SearchAdmission(12)
+        tasks = []
+        for _ in range(120):
+            await asyncio.sleep(rng.random() * 0.02)
+            task = asyncio.ensure_future(
+                _hold(
+                    admission,
+                    rng.randint(1, 14),
+                    rng.random() * 0.2,
+                    [],
+                    "x",
+                    max_wait_s=rng.choice([None, 0.0, 0.05, 0.5]),
+                    run_within_s=rng.choice([None, 0.3, 1.0]),
+                )
+            )
+            tasks.append(task)
+            if rng.random() < 0.4:
+                asyncio.get_running_loop().call_later(rng.random() * 0.2, task.cancel)
+            assert admission.in_use <= admission.width
+            assert admission.in_use == sum(w for _, w in admission._holders.values())
+        await asyncio.gather(*tasks, return_exceptions=True)
+        assert _idle(admission)
+        assert admission.peak_in_use <= admission.width
+
+    run_virtual(main)
+
+
+# ---------------------------------------------------------------------------
+# Lock order and the other work classes
+# ---------------------------------------------------------------------------
+
+
+def test_admission_then_slots_a_search_holds_no_slot_while_it_waits() -> None:
+    """Admission is taken BEFORE any slot, never the reverse: while a search
+    waits for admission the limiter shows nothing held or queued for it, and
+    once admitted its slots are all free at once."""
+
+    async def main():
+        limiter = UpstreamLimiter(total=10, direct_reserved=2, background_max=1)
+        admission = limiter.search_admission  # width 7
+        waited_for_slot = []
+
+        async def search(weight):
+            async with admission.admit(weight):
+
+                async def target():
+                    async with limiter.slot(SEARCH) as slot:
+                        waited_for_slot.append(slot.waited)
+                        await asyncio.sleep(1.0)
+
+                async with anyio.create_task_group() as tg:
+                    for _ in range(weight):
+                        tg.start_soon(target)
+
+        first = asyncio.ensure_future(search(5))
+        await asyncio.sleep(0.1)
+        second = asyncio.ensure_future(search(5))
+        await asyncio.sleep(0.1)
+        assert admission.waiting == 1
+        assert limiter.in_flight(SEARCH) == 5 and limiter.queued(SEARCH) == 0
+        await asyncio.gather(first, second)
+        assert waited_for_slot == [False] * 10, "an admitted search never queues for a slot"
+        assert limiter.in_flight_total == 0 and limiter.queued_total == 0
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_direct_lookups_do_not_take_admission_and_keep_their_reserve() -> None:
+    async def main():
+        limiter = UpstreamLimiter(total=10, direct_reserved=2, background_max=1)
+        admission = limiter.search_admission
+        async with admission.admit(admission.width):
+            async with anyio.create_task_group() as tg:
+
+                async def target():
+                    async with limiter.slot(SEARCH):
+                        await asyncio.sleep(1.0)
+
+                for _ in range(admission.width):
+                    tg.start_soon(target)
+                await asyncio.sleep(0.1)
+                # The search share is full and a second search is queued ...
+                queued = asyncio.ensure_future(_hold(admission, 1, 0.1, [], "q"))
+                await asyncio.sleep(0.1)
+                assert admission.waiting == 1
+                # ... and a direct lookup still gets a slot without waiting.
+                async with limiter.slot(DIRECT) as slot:
+                    assert slot.waited is False
+        await queued
+        assert limiter.in_flight_total == 0
+
+    run_virtual(main)
+
+
+def test_background_work_yields_while_a_search_waits_for_admission() -> None:
+    """The warmer must yield to a search queued for admission even though
+    the search share is not full and nothing is queued for a slot."""
+
+    async def main():
+        limiter = UpstreamLimiter(total=10, direct_reserved=2, background_max=1)
+        admission = limiter.search_admission  # width 7
+        async with admission.admit(5):
+            assert not limiter.under_user_load()
+            async with limiter.slot(BACKGROUND):
+                pass  # allowed: nobody is waiting
+            waiter = asyncio.ensure_future(_hold(admission, 5, 0.1, [], "w"))
+            await asyncio.sleep(0.1)
+            assert admission.waiting == 1
+            assert limiter.in_flight(SEARCH) < limiter.search_max
+            assert limiter.queued_total == 0
+            assert limiter.under_user_load()
+            with pytest.raises(UpstreamBusy):
+                async with limiter.slot(BACKGROUND):
+                    pass
+        await waiter
+        assert not limiter.under_user_load()
+
+    run_virtual(main)

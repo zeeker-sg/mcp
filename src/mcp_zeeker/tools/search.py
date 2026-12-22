@@ -23,9 +23,10 @@ Validation order (every rejection happens BEFORE any upstream call):
        unknown database                                 → unknown_database
        more than config.SEARCH_MAX_PLAN_TARGETS pairs   → invalid_query
 Then:
-  4. discovery: ONE database summary per database the plan touches. A
-     summary that cannot be read closes that database's targets
-     (`metadata_unavailable`); it does not fail the search.
+  4. discovery: ONE database summary per database the plan touches, read
+     in parallel inside config.SEARCH_DISCOVERY_TIMEOUT_S. A summary that
+     cannot be read, or is not there in time, closes that database's
+     targets (`metadata_unavailable`); it does not fail the search.
   5. resolution: each planned target is executable or closed (per target)
   6. FTS5 escape (D4-08) — escape_user_query on the ranked modes (phrase-
      intent dispatch between escape_fts5 for quoted queries and
@@ -33,8 +34,12 @@ Then:
      escape_fts5 phrase wrap when SEARCH_RANKING="legacy" so the legacy
      flag reproduces the pre-#12 behavior byte-identically (the eval's A0
      baseline). Every FTS5 operator is neutralized on both paths.
-  7. execute_plan dispatch (D4-05 / D4-06): exactly one outcome per planned
-     target — completed, skipped (never dispatched) or failed.
+  7. whole-search admission, then execute_plan dispatch (D4-05 / D4-06,
+     PERF-1): the search takes one admission permit per dispatchable target
+     before dispatching any; refused in time → upstream_unavailable
+     ("search capacity is busy"), nothing dispatched. Otherwise exactly one
+     outcome per planned target — completed, skipped (never dispatched) or
+     failed (a target out of time: `deadline`).
   8. no target completed → error, never an empty success (SRCH-2):
        every dispatched target answered 400 → invalid_query (D4-09 (c))
        anything else, including nothing dispatched → upstream_unavailable
@@ -46,8 +51,8 @@ INJ-05 / D3-09 / D4-07: NO user query string, collection ID or filter value
 interpolates into any ToolError message, log line, or structlog binding
 emitted from this module. Every error routes through a sole-emission helper
 (`raise_invalid_query`, `raise_invalid_search_scope`,
-`raise_unknown_database`, `raise_search_unavailable`) with a FIXED literal
-message.
+`raise_unknown_database`, `raise_search_unavailable`, `raise_search_shed`)
+with a FIXED literal message.
 
 SRCH-1: the scope is DECLARED. A table is searched only through a collection
 in config.CATALOG; a table upstream indexes but no collection lists is never
@@ -59,18 +64,21 @@ from __future__ import annotations
 import time
 from typing import Annotated
 
+import anyio
 import structlog
 from mcp.types import ToolAnnotations
 from pydantic import BeforeValidator, Field
 
 from mcp_zeeker import config
+from mcp_zeeker.core import deadline
 from mcp_zeeker.core.config_lookup import public_surface
-from mcp_zeeker.core.datasette_client import DatabaseSummary, UpstreamCallFailed
+from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient, UpstreamCallFailed
 from mcp_zeeker.core.envelope import Envelope, SearchEnvelope
-from mcp_zeeker.core.errors import raise_search_unavailable
+from mcp_zeeker.core.errors import raise_search_shed, raise_search_unavailable
 from mcp_zeeker.core.fts_escape import escape_fts5, escape_user_query
 from mcp_zeeker.core.search import (
     Hit,
+    ResolvedTarget,
     SearchRun,
     TargetStatus,
     dispatch_order,
@@ -89,6 +97,7 @@ from mcp_zeeker.core.search_plan import (
     query_only_collection_ids,
     searchable_collection_ids,
 )
+from mcp_zeeker.core.upstream_limiter import SearchAdmission, SearchShed
 from mcp_zeeker.core.visibility import (
     _get_database_summary,
     raise_invalid_query,
@@ -234,6 +243,103 @@ async def _summary_or_none(database: str) -> DatabaseSummary | None:
         return None
 
 
+async def _discover(databases: tuple[str, ...]) -> dict[str, DatabaseSummary | None]:
+    """One summary per database the plan touches, read in parallel inside
+    the discovery budget (PERF-1). A database whose summary failed, or is
+    still not there when the budget ends, maps to None — its targets are
+    skipped and the rest of the plan runs. A summary that arrives late is
+    not lost: the shared refresh keeps running and fills the cache."""
+    found: dict[str, DatabaseSummary | None] = dict.fromkeys(databases)
+    answered: set[str] = set()
+
+    async def one(database: str) -> None:
+        found[database] = await _summary_or_none(database)
+        answered.add(database)
+
+    with deadline.budget(
+        config.SEARCH_DISCOVERY_TIMEOUT_S,
+        reserve=config.SEARCH_MERGE_RESERVE_S + config.SEARCH_ADMISSION_MIN_DISPATCH_S,
+    ):
+        async with anyio.create_task_group() as tg:
+            for database in databases:
+                tg.start_soon(one, database)
+    for database in databases:
+        if database not in answered:
+            log.warning(
+                "search_metadata_unavailable",
+                database=database,
+                error_class="DiscoveryTimeout",
+            )
+    return found
+
+
+def _search_admission() -> SearchAdmission | None:
+    """The process's whole-search admission, or None when the upstream
+    client has no limiter (a bare client in a unit test)."""
+    try:
+        limiter = DatasetteClient.current().upstream_limiter
+    except RuntimeError:
+        return None
+    return None if limiter is None else limiter.search_admission
+
+
+def _log_admission(outcome: str, admission: SearchAdmission, weight: int, wait_ms: float) -> None:
+    deadline.emit_request_budget(
+        "search",
+        outcome,
+        admission_wait_ms=int(wait_ms),
+        admission_weight=weight,
+        admission_in_use=admission.in_use,
+        admission_waiting=admission.waiting,
+    )
+
+
+async def _dispatch(
+    escaped: str, resolved: list[ResolvedTarget], order: list[ResolvedTarget], limit: int
+) -> SearchRun | None:
+    """Admit the search as a whole, then dispatch it (PERF-1).
+
+    The search takes one admission permit per target it will dispatch BEFORE
+    it dispatches any, so once admitted every target finds a slot at once.
+    Admission wait and fan-out share the dispatch budget
+    (config.SEARCH_DISPATCH_TIMEOUT_S, cut to what the request deadline
+    leaves); the fan-out is additionally capped by its own budget. Nothing is
+    held while waiting: discovery is over and no slot has been taken.
+
+    Returns None when the search was refused admission (nothing dispatched).
+    """
+    admission = _search_admission()
+    if admission is None or not order:
+        return await execute_plan(escaped, resolved, order, limit)
+    dispatch_s = deadline.clamp(
+        config.SEARCH_DISPATCH_TIMEOUT_S, reserve=config.SEARCH_MERGE_RESERVE_S
+    )
+    started = anyio.current_time()
+    try:
+        async with admission.admit(
+            len(order),
+            max_wait_s=dispatch_s - config.SEARCH_ADMISSION_MIN_DISPATCH_S,
+            run_within_s=dispatch_s,
+        ) as grant:
+            if grant.waited:
+                _log_admission("queued", admission, grant.weight, grant.wait_ms)
+            left = dispatch_s - (anyio.current_time() - started)
+            return await execute_plan(
+                escaped,
+                resolved,
+                order,
+                limit,
+                budget_s=min(config.SEARCH_FAN_OUT_TIMEOUT_S, left),
+            )
+    except SearchShed:
+        # Raised only while waiting for admission: nothing was dispatched.
+        pass
+    _log_admission(
+        "shed", admission, min(len(order), admission.width), (anyio.current_time() - started) * 1000
+    )
+    return None
+
+
 def _log_outcomes(run: SearchRun) -> None:
     """One aggregate `search_outcomes` event per search (SAFE-1): counts of
     planned / completed / skipped / failed targets and of gaps per public
@@ -362,7 +468,7 @@ async def search(
     # post-filter. A summary that cannot be read is None: that database's
     # targets are skipped, the others still run.
     discovery_start = time.perf_counter()
-    summaries = {db: await _summary_or_none(db) for db in plan.databases}
+    summaries = await _discover(plan.databases)
 
     # Step 5: resolution (PUB-1) — each planned target is executable or closed.
     # Nothing is dropped: `resolved` has one entry per planned target.
@@ -396,9 +502,15 @@ async def search(
     # semaphore and one fan-out budget. `run.outcomes` has exactly one entry
     # per planned target — completed, skipped or failed — and every merged
     # row keeps its plan target.
+    # PERF-1: the search is admitted as a whole first (one permit per
+    # dispatchable target); a search that cannot be admitted in time fails
+    # here, explicitly, having dispatched nothing.
     fan_out_start = time.perf_counter()
-    run = await execute_plan(escaped, resolved, order, limit)
+    run = await _dispatch(escaped, resolved, order, limit)
     fan_out_ms = int((time.perf_counter() - fan_out_start) * 1000) if order else 0
+    if run is None:
+        _log_timing(discovery_ms, fan_out_ms, 0)
+        raise_search_shed()
     _log_outcomes(run)
 
     # Step 8: no target completed (SRCH-2) — an error, never a successful
