@@ -461,10 +461,11 @@ ERROR_SCENARIOS: tuple[tuple[str, str, Scenario], ...] = (
             failures={"/sg-parliament.json": "timeout"},
         ),
     ),
-    # Pins CURRENT behaviour: list_tables does not map timeouts; a raw upstream
-    # exception message reaches the client. See PR 0 report (out-of-scope finding).
+    # At 3171d2f list_tables did not map timeouts and the raw upstream exception
+    # message reached the client (golden kept as captured). PR 12 (SAFE-1) maps it
+    # to upstream_unavailable; see expected_corrections.json.
     (
-        "(uncatalogued)",
+        "upstream_unavailable",
         "list_tables_upstream_timeout",
         Scenario(
             "list_tables_timeout",

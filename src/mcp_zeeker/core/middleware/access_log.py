@@ -7,6 +7,8 @@ import time
 import structlog
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 
+from mcp_zeeker.core.errors import safe_tool_name
+
 logger = structlog.get_logger()
 
 
@@ -19,7 +21,9 @@ class StructuredLogMiddleware(Middleware):
     """
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):
-        tool_name = context.message.name  # MCP tool name
+        # SAFE-1: the requested name is caller input until it matches one of
+        # the six registered tools; anything else is logged as a placeholder.
+        tool_name = safe_tool_name(context.message.name)
         # database/table only known per-tool; tools that touch one
         # database will bind it via structlog.contextvars.bind_contextvars
         # inside the handler before the log line is emitted.

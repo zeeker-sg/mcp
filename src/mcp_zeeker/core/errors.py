@@ -86,6 +86,20 @@ CATALOG: tuple[str, ...] = (
 )
 
 
+# The six public tools (COMPAT-1). Used to keep an unregistered, caller-supplied
+# tool name out of log lines: anything else is logged as UNKNOWN_TOOL.
+# `tests/test_safe_tool_errors.py` pins this set to the registered tools.
+TOOL_NAMES: frozenset[str] = frozenset(
+    {"list_databases", "list_tables", "describe_table", "search", "query_table", "fetch"}
+)
+UNKNOWN_TOOL = "(unknown)"
+
+
+def safe_tool_name(name: object) -> str:
+    """The tool name if it is one of the six public tools, else a placeholder."""
+    return name if isinstance(name, str) and name in TOOL_NAMES else UNKNOWN_TOOL
+
+
 def raise_query_timeout() -> NoReturn:
     """Single emission point for query_timeout errors (ERR-02, ERR-05).
 

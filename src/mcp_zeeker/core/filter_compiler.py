@@ -112,7 +112,7 @@ def compile_filters(
     for f in filters:
         # Defense-in-depth visibility re-check (D3-08 — handler did primary check)
         if f.column not in visible_columns:
-            raise ToolError(f"unknown_column: Column not found: {f.column}")
+            raise ToolError("unknown_column: Column not found")
 
         op = f.op
 

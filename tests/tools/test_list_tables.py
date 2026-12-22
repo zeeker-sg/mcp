@@ -148,7 +148,7 @@ async def test_unknown_database_raises() -> None:
     No HTTP fixtures needed — the database check is the first line of list_tables
     and raises before any DatasetteClient or MetadataCache access.
     """
-    with pytest.raises(ToolError, match=r"^unknown_database: Database not found: not-a-db$"):
+    with pytest.raises(ToolError, match=r"^unknown_database: Database not found$"):
         await list_tables("not-a-db")
 
 

@@ -110,6 +110,8 @@ async def test_direct_list_passthrough(datasette_client, tool: str, args: dict) 
     assert "list_type" not in err_str, (
         f"direct-list path must not surface a pydantic list_type error; got: {err_str!r}"
     )
+    # Since PR 12 a validation failure is rendered as this fixed literal.
+    assert _ARG_INVALID not in err_str, err_str
 
 
 # ---------------------------------------------------------------------------
@@ -157,11 +159,14 @@ async def test_json_string_coerced(datasette_client, tool: str, args: dict) -> N
     assert "list_type" not in err_str, (
         f"JSON-encoded string must be coerced past pydantic list_type validation; got: {err_str!r}"
     )
+    # Since PR 12 a validation failure is rendered as this fixed literal.
+    assert _ARG_INVALID not in err_str, err_str
 
 
 # ---------------------------------------------------------------------------
-# Shape C — malformed JSON still raises list_type (3 cases). The helper falls
-# through unchanged and pydantic emits its canonical list_type error.
+# Shape C — malformed JSON is still rejected (3 cases). The helper falls
+# through unchanged and pydantic rejects it with list_type; since PR 12 (SAFE-1)
+# the error middleware renders that as a fixed literal with no input echo.
 # ---------------------------------------------------------------------------
 
 
@@ -196,23 +201,28 @@ async def test_json_string_coerced(datasette_client, tool: str, args: dict) -> N
 async def test_malformed_json_still_raises_list_type(
     datasette_client, tool: str, args: dict
 ) -> None:
-    """Shape C: malformed JSON still surfaces pydantic's standard list_type error.
+    """Shape C: malformed JSON is still rejected as an invalid argument value.
 
     The coercion helper is a soft pre-step — never a new failure mode. Malformed
-    input falls through to pydantic, which echoes the original string in the
-    canonical list_type error message.
+    input falls through to pydantic (list_type); the error middleware renders
+    that as a fixed literal that never echoes the original string (SAFE-1).
     """
     with pytest.raises(ToolError) as excinfo:
         async with Client(mcp) as client:
             await client.call_tool(tool, args)
-    assert "list_type" in str(excinfo.value), (
-        f"malformed JSON must still raise pydantic list_type error; got: {str(excinfo.value)!r}"
-    )
+    assert str(excinfo.value) == "invalid_query: invalid argument value"
+    bad = next(v for v in args.values() if isinstance(v, str) and v.startswith("["))
+    assert bad not in str(excinfo.value)
 
 
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+# The fixed literal the error middleware renders for any argument-validation
+# failure (SAFE-1, PR 12) — pydantic's own text (and "list_type") no longer
+# reaches the client, so Shapes A/B must also rule this out.
+_ARG_INVALID = "invalid argument value"
 
 
 async def _capture_error_str(tool: str, args: dict) -> str:
