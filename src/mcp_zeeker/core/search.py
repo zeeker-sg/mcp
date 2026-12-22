@@ -1215,6 +1215,19 @@ def _as_count(value: object) -> int | None:
     return value
 
 
+def _answer_rows(result: object) -> list[dict] | None:
+    """The rows of an upstream search answer, or None when the answer is not
+    an object whose `rows` is a list of objects (a missing or null `rows` is
+    no rows). A wrong-shaped answer fails its own target instead of escaping
+    the worker (SRCH-2 totality)."""
+    if not isinstance(result, dict):
+        return None
+    rows = result.get("rows") or []
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return None
+    return rows
+
+
 async def _one_table(
     item: ResolvedTarget,
     escaped: str,
@@ -1286,10 +1299,10 @@ async def _one_table(
             error_class=type(exc).__name__,
         )
         return
-    if not isinstance(result, dict):
+    raw_rows = _answer_rows(result)
+    if raw_rows is None:
         answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
         return
-    raw_rows = result.get("rows") or []
     # EVID-1: a row that cannot be cited fails this target explicitly.
     if _uncitable(db, table, raw_rows, table):
         answers[item.target] = _Answer(error=UncitableRecord())
@@ -1352,10 +1365,10 @@ async def _one_fragment(
             error_class=type(exc).__name__,
         )
         return
-    if not isinstance(result, dict):
+    raw_rows = _answer_rows(result)
+    if raw_rows is None:
         answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
         return
-    raw_rows = result.get("rows") or []
     if _uncitable(db, source.parent_table, raw_rows, source.fragment_table):
         answers[item.target] = _Answer(error=UncitableRecord())
         return
