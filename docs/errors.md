@@ -34,6 +34,22 @@ All ToolErrors (all codes except `rate_limited`) are returned as MCP error respo
 }
 ```
 
+## Prompt errors
+
+`prompts/get` failures are JSON-RPC errors, not `ToolError`s, so they do not use code
+`-32000`. They add no code to the catalog, and their messages are fixed literals that
+never contain the prompt name, an argument, the rendered prompt or a traceback.
+
+| JSON-RPC code | Message | When |
+|---------------|---------|------|
+| `-32602` | `invalid_query: Missing or invalid prompt arguments [request_id: <hex>]` | A required argument is missing or fails validation |
+| `-32602` | `invalid_query: Unknown prompt [request_id: <hex>]` | No prompt has that name |
+| `-32603` | `Prompt could not be rendered [request_id: <hex>]` | The server failed while rendering the prompt |
+| `-32602` | `Invalid request parameters` | An argument value is not a string; the MCP SDK rejects it before Zeeker sees it, so the message has no request ID (the `X-Request-ID` response header has it) |
+
+`Prompt could not be rendered` has no catalog prefix. Only treat the text before the
+first `: ` as a code when it is one of the 11 codes above.
+
 ## rate_limited Response Shape
 
 HTTP 429 with body:

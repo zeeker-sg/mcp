@@ -27,7 +27,10 @@ Python return value, so they never saw it.
   (`ErrorEnrichmentMiddleware.on_get_prompt`): `invalid_query: Missing or invalid
   prompt arguments`, `invalid_query: Unknown prompt`, and `Prompt could not be
   rendered` for a handler fault (no catalog code; the catalog stays at 11). No
-  query, prompt name, rendered text or traceback is returned. FastMCP's own
+  query, prompt name, rendered text or traceback is returned. A non-string
+  argument value is still rejected first by the MCP SDK as `Invalid request
+  parameters` (fixed, but no request ID in the message). All shapes are in
+  `docs/errors.md` under "Prompt errors". FastMCP's own
   stdlib log records for prompt rendering are redacted (no traceback, no raw
   `arguments` debug line).
 - Tests now go through the protocol: in-memory client tests and real-transport
