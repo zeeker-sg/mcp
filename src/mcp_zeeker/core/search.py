@@ -97,7 +97,7 @@ from mcp_zeeker.core.citation import (
     citation_locator_missing,
     synthesize_citation,
 )
-from mcp_zeeker.core.config_lookup import public_surface
+from mcp_zeeker.core.config_lookup import public_fields, public_surface
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient, UpstreamCallFailed
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
@@ -950,6 +950,8 @@ def _normalize_search_rows(
     # Fail closed on unreviewed text policy (config.SEARCH_SNIPPET_SUPPRESSED):
     # the key stays present, always null — even if upstream sent a snippet.
     snippet_allowed = f"{db}.{table}" not in config.SEARCH_SNIPPET_SUPPRESSED
+    # PUB-1: the citation reads public fields only, as in query_table / fetch.
+    cite_fields = public_fields(db, table)
     for r in raw_rows:
         title_col = preview.get("title")
         date_col = preview.get("date")
@@ -985,7 +987,12 @@ def _normalize_search_rows(
                 # Underscore-prefixed `_citation` key matches the canonical
                 # convention in core/citation.py (avoids collision with
                 # upstream columns literally named `citation`).
-                "_citation": synthesize_citation(db, table, r, retrieved_at_for_call),
+                "_citation": synthesize_citation(
+                    db,
+                    table,
+                    {k: v for k, v in r.items() if k in cite_fields},
+                    retrieved_at_for_call,
+                ),
             }
         )
     return normalized
