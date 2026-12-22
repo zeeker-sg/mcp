@@ -24,11 +24,11 @@ mocked, and any of those would be recorded by `httpx_mock`.
 from __future__ import annotations
 
 import json
-import time
 
 import httpx
 import pytest
 
+from mcp_zeeker import config
 from mcp_zeeker.prompts import COOKIES_INSTRUCTIONS, JUDGEMENTS_INSTRUCTIONS, QUERY_MARKER
 
 ACCEPT = "application/json, text/event-stream"
@@ -106,21 +106,23 @@ def _rpc(server: str, version: str, method: str, params: dict, name: str | None 
     return resp, _parse(resp)
 
 
+@pytest.fixture(autouse=True)
+def _no_fts_warmer(monkeypatch):
+    """Keep the lifespan FTS warmer out of these tests.
+
+    Autouse, so it runs before `live_server` starts the app. With the warmer on,
+    its startup discovery GETs race the test: some land in `httpx_mock` (and fail
+    its teardown "requests were not expected" check), some do not, so the test
+    errored nondeterministically and the upstream count had no stable baseline.
+    """
+    monkeypatch.setattr(config, "FTS_WARMER_ENABLED", False)
+
+
 @pytest.fixture
 def upstream_baseline(live_server, httpx_mock):
-    """Count of upstream requests once the app's startup FTS warmer has finished.
-
-    The lifespan warmer legitimately probes upstream right after start; wait for
-    it to go quiet so the tests can assert that a PROMPT request adds none.
-    """
-    last = -1
-    for _ in range(50):
-        now = len(httpx_mock.get_requests())
-        if now == last:
-            break
-        last = now
-        time.sleep(0.2)
-    return len(httpx_mock.get_requests())
+    """Upstream requests seen before the prompt request: none (warmer is off)."""
+    assert httpx_mock.get_requests() == []
+    return 0
 
 
 def _assert_request_id(resp: httpx.Response) -> str:
@@ -138,7 +140,7 @@ def test_prompts_list_on_both_paths(live_server, httpx_mock, upstream_baseline, 
     assert set(prompts) == set(EXPECTED)
     for p in prompts.values():
         assert [(a["name"], a.get("required")) for a in p["arguments"]] == [("query", True)]
-    assert len(httpx_mock.get_requests()) == upstream_baseline
+    assert httpx_mock.get_requests() == []
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
@@ -165,7 +167,7 @@ def test_prompts_get_one_user_message_no_tool_execution(
         assert "databases=['sg-law-cookies']" in text
     assert rid not in text
     # No tool was executed: nothing went upstream.
-    assert len(httpx_mock.get_requests()) == upstream_baseline
+    assert httpx_mock.get_requests() == []
 
 
 @pytest.mark.parametrize("version", ALL_VERSIONS)
@@ -214,4 +216,4 @@ def test_prompt_errors_are_fixed_and_carry_request_id(
         assert isinstance(arguments.get("query"), (dict, list))
     else:
         assert message == f"{prefix} [request_id: {rid}]"
-    assert len(httpx_mock.get_requests()) == upstream_baseline
+    assert httpx_mock.get_requests() == []
