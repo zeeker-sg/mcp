@@ -70,10 +70,13 @@ _COOKIES_DB = {
         },
     ]
 }
+# sg-parliament has no captured /{db}.json fixture either. Its stand-in table
+# carries the declared table name (PUB-1 only counts declared tables), so the
+# legacy inventory count stays 1, as at 3171d2f and live.
 _BARE_DB = {
     "tables": [
         {
-            "name": "stand_in",
+            "name": "hansard_reports",
             "hidden": False,
             "count": 1,
             "columns": ["title"],
