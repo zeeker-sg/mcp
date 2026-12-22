@@ -1,0 +1,291 @@
+{
+  "describe_table": {
+    "cold": {
+      "paths": [
+        "/-/metadata.json",
+        "/zeeker-judgements.json",
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/_zeeker_schemas.json"
+      ],
+      "requests": 4
+    },
+    "warm": {
+      "paths": [
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/_zeeker_schemas.json"
+      ],
+      "requests": 2
+    }
+  },
+  "fetch_hit": {
+    "cold": {
+      "paths": [
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 2
+    },
+    "warm": {
+      "paths": [
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 1
+    }
+  },
+  "list_databases": {
+    "cold": {
+      "paths": [
+        "/pdpc.json",
+        "/sg-gov-newsrooms.json",
+        "/sg-law-cookies.json",
+        "/sg-parliament.json",
+        "/sglawwatch.json",
+        "/zeeker-judgements.json"
+      ],
+      "requests": 6
+    },
+    "warm": {
+      "paths": [
+        "/pdpc.json",
+        "/sg-gov-newsrooms.json",
+        "/sg-law-cookies.json",
+        "/sg-parliament.json",
+        "/sglawwatch.json",
+        "/zeeker-judgements.json"
+      ],
+      "requests": 6
+    }
+  },
+  "list_tables": {
+    "cold": {
+      "paths": [
+        "/-/metadata.json",
+        "/zeeker-judgements.json"
+      ],
+      "requests": 2
+    },
+    "warm": {
+      "paths": [
+        "/zeeker-judgements.json"
+      ],
+      "requests": 1
+    }
+  },
+  "query_table_columns": {
+    "cold": {
+      "paths": [
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/_zeeker_schemas.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 3
+    },
+    "warm": {
+      "paths": [
+        "/zeeker-judgements/_zeeker_schemas.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 2
+    }
+  },
+  "query_table_cursor_roundtrip": {
+    "cold": {
+      "paths": [
+        "/pdpc.json",
+        "/pdpc/_zeeker_schemas.json",
+        "/pdpc/_zeeker_schemas.json",
+        "/pdpc/enforcement_decisions.json",
+        "/pdpc/enforcement_decisions.json"
+      ],
+      "requests": 5
+    },
+    "warm": {
+      "paths": [
+        "/pdpc/_zeeker_schemas.json",
+        "/pdpc/_zeeker_schemas.json",
+        "/pdpc/enforcement_decisions.json",
+        "/pdpc/enforcement_decisions.json"
+      ],
+      "requests": 4
+    }
+  },
+  "query_table_filter": {
+    "cold": {
+      "paths": [
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/_zeeker_schemas.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 3
+    },
+    "warm": {
+      "paths": [
+        "/zeeker-judgements/_zeeker_schemas.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 2
+    }
+  },
+  "query_table_light": {
+    "cold": {
+      "paths": [
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/_zeeker_schemas.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 3
+    },
+    "warm": {
+      "paths": [
+        "/zeeker-judgements/_zeeker_schemas.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 2
+    }
+  },
+  "search_databases_explicit": {
+    "cold": {
+      "paths": [
+        "/sglawwatch.json",
+        "/sglawwatch/about_singapore_law.json",
+        "/sglawwatch/commentaries.json",
+        "/sglawwatch/headlines.json",
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 6
+    },
+    "warm": {
+      "paths": [
+        "/sglawwatch/about_singapore_law.json",
+        "/sglawwatch/commentaries.json",
+        "/sglawwatch/headlines.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 4
+    }
+  },
+  "search_databases_json_string": {
+    "cold": {
+      "paths": [
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 2
+    },
+    "warm": {
+      "paths": [
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 1
+    }
+  },
+  "search_defaults": {
+    "cold": {
+      "paths": [
+        "/sg-law-cookies.json",
+        "/sg-law-cookies/cookies.json",
+        "/sglawwatch.json",
+        "/sglawwatch/about_singapore_law.json",
+        "/sglawwatch/commentaries.json",
+        "/sglawwatch/headlines.json",
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 8
+    },
+    "warm": {
+      "paths": [
+        "/sg-law-cookies/cookies.json",
+        "/sglawwatch/about_singapore_law.json",
+        "/sglawwatch/commentaries.json",
+        "/sglawwatch/headlines.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 5
+    }
+  },
+  "search_one_table_failed": {
+    "cold": {
+      "paths": [
+        "/sg-law-cookies.json",
+        "/sg-law-cookies/cookies.json",
+        "/sglawwatch.json",
+        "/sglawwatch/about_singapore_law.json",
+        "/sglawwatch/commentaries.json",
+        "/sglawwatch/headlines.json",
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 8
+    },
+    "warm": {
+      "paths": [
+        "/sg-law-cookies/cookies.json",
+        "/sglawwatch/about_singapore_law.json",
+        "/sglawwatch/commentaries.json",
+        "/sglawwatch/headlines.json",
+        "/zeeker-judgements/judgments.json"
+      ],
+      "requests": 5
+    }
+  },
+  "search_specialist_scope": {
+    "cold": {
+      "paths": [
+        "/sg-gov-newsrooms.json",
+        "/sg-gov-newsrooms/acra_news.json",
+        "/sg-gov-newsrooms/agc_news.json",
+        "/sg-gov-newsrooms/ccs_news.json",
+        "/sg-gov-newsrooms/ipos_news.json",
+        "/sg-gov-newsrooms/judiciary_news.json",
+        "/sg-gov-newsrooms/mlaw_news.json",
+        "/sg-gov-newsrooms/mom_news.json",
+        "/sg-gov-newsrooms/pdpc_news.json"
+      ],
+      "requests": 9
+    },
+    "warm": {
+      "paths": [
+        "/sg-gov-newsrooms/acra_news.json",
+        "/sg-gov-newsrooms/agc_news.json",
+        "/sg-gov-newsrooms/ccs_news.json",
+        "/sg-gov-newsrooms/ipos_news.json",
+        "/sg-gov-newsrooms/judiciary_news.json",
+        "/sg-gov-newsrooms/mlaw_news.json",
+        "/sg-gov-newsrooms/mom_news.json",
+        "/sg-gov-newsrooms/pdpc_news.json"
+      ],
+      "requests": 8
+    }
+  },
+  "search_zero_hits": {
+    "cold": {
+      "paths": [
+        "/sg-gov-newsrooms.json",
+        "/sg-gov-newsrooms/acra_news.json",
+        "/sg-gov-newsrooms/agc_news.json",
+        "/sg-gov-newsrooms/ccs_news.json",
+        "/sg-gov-newsrooms/ipos_news.json",
+        "/sg-gov-newsrooms/judiciary_news.json",
+        "/sg-gov-newsrooms/mlaw_news.json",
+        "/sg-gov-newsrooms/mom_news.json",
+        "/sg-gov-newsrooms/pdpc_news.json"
+      ],
+      "requests": 9
+    },
+    "warm": {
+      "paths": [
+        "/sg-gov-newsrooms/acra_news.json",
+        "/sg-gov-newsrooms/agc_news.json",
+        "/sg-gov-newsrooms/ccs_news.json",
+        "/sg-gov-newsrooms/ipos_news.json",
+        "/sg-gov-newsrooms/judiciary_news.json",
+        "/sg-gov-newsrooms/mlaw_news.json",
+        "/sg-gov-newsrooms/mom_news.json",
+        "/sg-gov-newsrooms/pdpc_news.json"
+      ],
+      "requests": 8
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "database": "zeeker-judgements",
+        "table": "judgments",
+        "url": "https://www.elitigation.sg/gd/s/does-not-exist"
+      },
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "not_found: No row found in zeeker-judgements.judgments for the given URL"
+      ],
+      "tool": "fetch"
+    }
+  ],
+  "catalog_code": "not_found"
+}

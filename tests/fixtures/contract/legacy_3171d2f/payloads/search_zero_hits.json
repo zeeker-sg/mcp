@@ -1,0 +1,44 @@
+[
+  {
+    "arguments": {
+      "databases": [
+        "sg-gov-newsrooms"
+      ],
+      "query": "ZZZNOMATCHCANARY"
+    },
+    "is_error": false,
+    "structured_content": {
+      "data": [],
+      "pagination": {
+        "failed_tables": 0,
+        "next_cursor": null,
+        "next_offset": null,
+        "total": null,
+        "truncated": false,
+        "upstream_total_hits": {
+          "sg-gov-newsrooms.acra_news": 0,
+          "sg-gov-newsrooms.agc_news": 0,
+          "sg-gov-newsrooms.ccs_news": 0,
+          "sg-gov-newsrooms.ipos_news": 0,
+          "sg-gov-newsrooms.judiciary_news": 0,
+          "sg-gov-newsrooms.mlaw_news": 0,
+          "sg-gov-newsrooms.mom_news": 0,
+          "sg-gov-newsrooms.pdpc_news": 0
+        }
+      },
+      "provenance": {
+        "attribution": "Zeeker (zeeker.sg) — curated Singapore legal datasets",
+        "database": null,
+        "license": "mixed",
+        "license_url": null,
+        "retrieved_at": "2026-01-01T00:00:00Z",
+        "source": "data.zeeker.sg",
+        "table": null
+      }
+    },
+    "text_blocks": [
+      "{\"data\":[],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":{\"total\":null,\"next_offset\":null,\"next_cursor\":null,\"truncated\":false,\"upstream_total_hits\":{\"sg-gov-newsrooms.acra_news\":0,\"sg-gov-newsrooms.agc_news\":0,\"sg-gov-newsrooms.ccs_news\":0,\"sg-gov-newsrooms.ipos_news\":0,\"sg-gov-newsrooms.judiciary_news\":0,\"sg-gov-newsrooms.mlaw_news\":0,\"sg-gov-newsrooms.mom_news\":0,\"sg-gov-newsrooms.pdpc_news\":0},\"failed_tables\":0}}"
+    ],
+    "tool": "search"
+  }
+]
