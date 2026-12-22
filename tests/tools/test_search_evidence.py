@@ -96,8 +96,20 @@ class FilteringUpstream(CatalogUpstream):
         return super()._respond(seen, request)
 
 
+def _distinct_urls(db: str, table: str, row: dict, i: int) -> dict:
+    """Give every URL-ish column a different value (the snapshot rows share
+    one), so a preview or lookup that read the wrong URL column would show."""
+    for c in list(row):
+        if (c.endswith("url") or c in ("link", "source_link")) and isinstance(row[c], str):
+            if row[c].startswith("https://example.test/"):
+                row[c] = f"https://example.test/{db}/{table}/{c}/{i}"
+    return row
+
+
 def _rows_for(db: str, table: str, n: int = 2, **overrides) -> list[dict]:
-    return [snapshot_row(db, table, i, **overrides) for i in range(n)]
+    return [
+        {**_distinct_urls(db, table, snapshot_row(db, table, i), i), **overrides} for i in range(n)
+    ]
 
 
 def _upstream_for(collections: list[str]) -> FilteringUpstream:
@@ -110,8 +122,13 @@ def _upstream_for(collections: list[str]) -> FilteringUpstream:
                 # Two distinct guidance records on one page (row 06).
                 shared = "https://example.test/pdpc/shared-page"
                 rows = [
-                    snapshot_row(coll.database, table, 0, page_url=shared),
-                    snapshot_row(coll.database, table, 1, page_url=shared),
+                    {
+                        **_distinct_urls(
+                            coll.database, table, snapshot_row(coll.database, table, i), i
+                        ),
+                        "page_url": shared,
+                    }
+                    for i in (0, 1)
                 ]
             up.set_rows(coll.database, table, RECORD, rows)
     return up
