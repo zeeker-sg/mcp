@@ -297,7 +297,15 @@ class RateLimitMiddleware:
         to the standard 15 min — so an idle bucket that crosses midnight is
         eligible for normal sweeping again on the next pass.
         """
-        if bucket.daily_exceeded:
+        # SAFE-1 (PR 12): a bucket holding today's count is pinned until UTC
+        # midnight too, not only a daily-LOCKED one. Otherwise a client part-way
+        # through its 5,000 could pause past the idle TTL, be swept, and come
+        # back with daily_count=0 — an unbounded daily ceiling. Buckets from an
+        # earlier UTC day (or never used) keep the standard idle TTL. Memory
+        # stays bounded by RATE_STORE_CAP (the LRU backstop is unchanged).
+        if bucket.daily_exceeded or (
+            bucket.daily_count > 0 and bucket.daily_date == now_utc.date()
+        ):
             return max(
                 self._idle_ttl_seconds,
                 float(self._seconds_to_utc_midnight(now_utc)),
