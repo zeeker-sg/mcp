@@ -145,6 +145,16 @@ def test_method_not_found_redaction_is_installed():
     assert any(isinstance(m, MethodNotFoundRedaction) for m in mcp._mcp_server.middleware)
 
 
+def test_transport_error_redaction_wraps_the_production_mcp_mount():
+    """The ASGI tests (tests/_served_app.py) re-wrap a fresh MCP app themselves,
+    so they cannot see the production wiring: pin it here."""
+    from mcp_zeeker import app as appmod
+    from mcp_zeeker.core.middleware.protocol_errors import TransportErrorRedactionMiddleware
+
+    assert isinstance(appmod._mcp_asgi, TransportErrorRedactionMiddleware)
+    assert appmod._mcp_asgi.app is appmod.mcp_app
+
+
 async def test_tool_names_constant_matches_registered_tools():
     async with Client(mcp) as client:
         assert {t.name for t in await client.list_tools()} == set(TOOL_NAMES)
