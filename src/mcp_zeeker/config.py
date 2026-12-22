@@ -1605,6 +1605,17 @@ SEARCH_RRF_DISTINCT_WITHIN_LIST: frozenset[str] = frozenset(
     if t.record_search is not None and t.record_search.distinct_within_list
 )
 
+# SRCH-1: the most public table/channel pairs one search may plan. A request
+# whose frozen plan is larger is rejected with `invalid_query` before any
+# upstream call — the plan is never truncated. Today's catalog needs at most
+# 22 pairs (19 record tables + 3 passage routes: every searchable collection
+# together in a ranked mode); the default search needs 9 and the largest
+# single database 8. The headroom to 32 is a planning assumption to validate
+# under load before new feeds are approved — tests/core/test_search_plan.py
+# re-checks that the default search, every single collection, every single
+# database and every legacy database combination still fit.
+SEARCH_MAX_PLAN_TARGETS: int = 32
+
 # D4-06: wall-clock budget (seconds) for the whole per-search upstream
 # fan-out. Targets that have not answered when it expires are cancelled;
 # `core.search.fan_out_search` counts them as failures so a cancelled table
