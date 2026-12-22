@@ -25,6 +25,7 @@ from fastmcp.exceptions import ToolError
 from mcp_zeeker import config
 from mcp_zeeker.core.config_lookup import PublicTable, public_surface, public_table
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient
+from mcp_zeeker.core.search_plan import ScopeProblem
 
 # ---------------------------------------------------------------------------
 # Sole-emission `raise_unknown_*` helpers (D2-14, D2-17, D3-07, D3-14)
@@ -114,6 +115,56 @@ def raise_invalid_query() -> NoReturn:
     raise ToolError("invalid_query: query syntax not supported")
 
 
+# SRCH-1: one FIXED literal per scope problem. Nothing the caller sent (a
+# collection ID, a database, the query) is ever interpolated: each message
+# names only what to do instead. `citing-cases` below is the catalog's
+# structured-query-only collection, not an echo of the request (a test checks
+# the literal names every such collection).
+_INVALID_SCOPE_MESSAGES: dict[ScopeProblem, str] = {
+    ScopeProblem.COLLECTION_COUNT: (
+        "invalid_query: collections must list 1 to 9 collection IDs; omit it to search by database"
+    ),
+    ScopeProblem.BOTH_SELECTORS: ("invalid_query: pass either databases or collections, not both"),
+    ScopeProblem.UNKNOWN_COLLECTION: (
+        "invalid_query: unknown collection ID; "
+        'list valid IDs with list_databases(view="collections")'
+    ),
+    ScopeProblem.QUERY_ONLY_COLLECTION: (
+        "invalid_query: a selected collection cannot be searched; "
+        "citing-cases is structured-query only, use query_table"
+    ),
+    ScopeProblem.TOO_BROAD: (
+        "invalid_query: search scope too broad; select fewer collections or databases"
+    ),
+}
+
+
+def raise_invalid_search_scope(problem: ScopeProblem) -> NoReturn:
+    """Single emission point for a rejected search scope (SRCH-1).
+
+    Raised before any upstream call. The code is `invalid_query`; the text is
+    one of the fixed literals above, chosen by the closed `ScopeProblem` enum
+    only. INJ-05: no argument of this function is caller-supplied text.
+    """
+    raise ToolError(_INVALID_SCOPE_MESSAGES[problem])
+
+
+# EVID-1: a fragment (passage) row is cited through its parent's source
+# locator, which only the parent-URL join supplies (fragments carry no URL and
+# the parent key is withheld). Fixed literal: nothing the caller sent.
+UNCITABLE_FRAGMENT_QUERY_MESSAGE = (
+    "invalid_query: fragment rows can only be cited through their parent; "
+    "add an exact filter on the parent's URL column"
+)
+
+
+def raise_uncitable_fragment_query() -> NoReturn:
+    """Single emission point for a fragment-table `query_table` call that
+    could only return uncitable rows (no exact parent-URL filter). Raised
+    before the table-rows request. INJ-05: fixed literal, no arguments."""
+    raise ToolError(UNCITABLE_FRAGMENT_QUERY_MESSAGE)
+
+
 # ---------------------------------------------------------------------------
 # Table-level visibility (Phase 2 extract from tools/discovery.py)
 # ---------------------------------------------------------------------------
@@ -134,6 +185,19 @@ async def _get_database_summary(database: str) -> DatabaseSummary:
     except RuntimeError:
         # Cache not bound — fall back to direct client call (test paths).
         return await DatasetteClient.current().get_database(database)
+
+
+async def _get_column_types(database: str) -> dict[str, dict[str, str]]:
+    """{table: {column: sql_type}} for `database`: cached for one TTL by the
+    DatabaseSummaryCache when bound (PERF-1), else a direct fail-soft read
+    (test compat). Fail-soft: {} on any failure; callers merge config types."""
+    try:
+        from mcp_zeeker.core.database_summary_cache import DatabaseSummaryCache
+
+        cache = DatabaseSummaryCache.current()
+    except RuntimeError:
+        return await DatasetteClient.current().get_table_column_types(database)
+    return await cache.get_column_types(database)
 
 
 async def _visible_tables(database: str) -> set[str]:

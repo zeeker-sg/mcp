@@ -59,6 +59,9 @@ from mcp_zeeker.core.citation import (
     citation_input_columns,
     citation_locator_column,
     citation_locator_missing,
+    fragment_citation,
+    fragment_pinpoint_column,
+    is_fragment_route,
     placeholder_columns,
     synthesize_citation,
 )
@@ -77,10 +80,12 @@ from mcp_zeeker.core.filter_compiler import Filter, compile_filters
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
 from mcp_zeeker.core.visibility import (
+    _get_column_types,
     _get_database_summary,
     _resolve_table,
     _visible_columns,
     raise_not_found,
+    raise_uncitable_fragment_query,
     raise_unknown_column,
     raise_unsupported_table_for_fetch,
 )
@@ -306,7 +311,7 @@ async def query_table(
     )
 
     # Step 5: merge column types — config fallback overlaid with upstream (D3-08, D2-07)
-    column_types_map = await DatasetteClient.current().get_table_column_types(database)
+    column_types_map = await _get_column_types(database)
     types_for_table = {
         **config.COLUMN_TYPES.get(f"{database}.{table}", {}),
         **column_types_map.get(table, {}),
@@ -389,6 +394,10 @@ async def query_table(
         locator_col = citation_locator_column(database, table)
         if locator_col is not None and locator_col in visible and locator_col not in light_to_emit:
             added_columns.add(locator_col)
+        # EVID-1: a fragment's pinpoint (paragraph number) feeds its citation.
+        pinpoint_col = fragment_pinpoint_column(database, table)
+        if pinpoint_col in visible and pinpoint_col not in light_to_emit:
+            added_columns.add(pinpoint_col)
 
     # Step 8: build sort param (D3-08, Datasette _sort / _sort_desc mapping)
     #
@@ -502,6 +511,52 @@ async def query_table(
             # propagate untouched — the fixed-literal message is the contract.
             datasette_next = decode_cursor(cursor, canonical_shape)
 
+    # Step 9.5 (EVID-1): a fragment row is cited through its parent's source
+    # locator — the URL the caller's exact parent filter matched. Without
+    # that join no row of a fragment table can be cited, so the call fails
+    # before the table-rows request (fixed literal). A parent URL that
+    # matched no parent (compile_filter dropped every filter) returns an
+    # empty page instead of an unfiltered read of the whole table.
+    fragment_parent_locator: str | None = None
+    if is_fragment_route(database, table):
+        if fragment_join_active and fragment_parent_meta is not None:
+            # The URL the parent table itself holds (cached by the join), not
+            # the caller's string — a variant may normalize to the same parent.
+            parent_url_col = url_column_for(database, fragment_parent_meta["parent_table"])
+            raw_parent_url = next(
+                (
+                    str(f.value)
+                    for f in (
+                        f if isinstance(f, Filter) else Filter.model_validate(f)
+                        for f in (filters or [])
+                    )
+                    if f.column == parent_url_col and f.op == "exact"
+                ),
+                None,
+            )
+            if raw_parent_url is not None:
+                fragment_parent_locator = fragment_join.ParentPKCache.current().parent_locator(
+                    database, fragment_parent_meta["parent_table"], raw_parent_url
+                )
+        elif (
+            fragment_parent_meta is not None
+            and parent_url_for_qhash is not None
+            and not normalized_filters
+        ):
+            return Envelope.for_rows(
+                database=database,
+                table=table,
+                rows=[],
+                pagination=Pagination(next_cursor=None, truncated=False),
+            )
+        if fragment_join_active and not (fragment_parent_locator or "").strip():
+            # Joined, but the parent's locator is unknown: fail closed.
+            log.warning("query_table_uncitable_fragment", database=database, table=table)
+            raise_upstream_unavailable()
+        if not (fragment_parent_locator or "").strip():
+            log.warning("query_table_uncitable_fragment", database=database, table=table)
+            raise_uncitable_fragment_query()
+
     # Step 10: compose Datasette params; _shape=objects is prepended by get_table_rows.
     # upstream_cols = light + heavy so Datasette returns every column we plan to
     # emit (heavy values get re-keyed under retrieved_content in step 11).
@@ -607,12 +662,21 @@ async def query_table(
         # `_citation` is THE canonical key documented in core/citation.py.
         # PUB-1: the citation reads public fields only — an upstream that
         # returns undeclared columns cannot smuggle them into `_citation`.
-        row["_citation"] = synthesize_citation(
-            database,
-            table,
-            {k: v for k, v in upstream_row.items() if k in visible},
-            retrieved_at_for_call,
-        )
+        if fragment_parent_locator is not None:
+            # EVID-1: a passage cites its parent's locator and its pinpoint
+            # (omitted when blank) — never a bare retrieval timestamp.
+            pinpoint_col = fragment_pinpoint_column(database, table)
+            row["_citation"] = fragment_citation(
+                fragment_parent_locator,
+                upstream_row.get(pinpoint_col) if pinpoint_col in visible else None,
+            )
+        else:
+            row["_citation"] = synthesize_citation(
+                database,
+                table,
+                {k: v for k, v in upstream_row.items() if k in visible},
+                retrieved_at_for_call,
+            )
         # D6.1-02: drop placeholder columns we added only for citation
         # substitution — caller did NOT ask for them, agent must not see them
         # at row top level. `synthesize_citation` already read them off
@@ -825,6 +889,11 @@ async def fetch(
     # - fk_to_exclude), so retrieved_content / _policy are not present on this
     # path (D6-14 — _policy lives ONLY inside retrieved_content).
     first = rows[0]
+    # EVID-1: never emit a row without its source locator (fixed literal; the
+    # log binds identifiers only — INJ-05).
+    if citation_locator_missing(database, table, first):
+        log.warning("fetch_uncitable_row", database=database, table=table)
+        raise_upstream_unavailable()
     row_dict = {c: first[c] for c in sorted(emit_cols) if c in first}
     # `_citation` underscore prefix avoids collision with upstream `citation`
     # columns (e.g., judgments.citation). See core/citation.py docstring.

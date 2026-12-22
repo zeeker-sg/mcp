@@ -202,10 +202,17 @@ def declare_test_tables(
     gets every listed column as a permitted field and light column,
     `source_url`/`link` as its URL column when present, and a record-search
     channel over its columns when named in `searchable` (default: all).
+    Searchable tables also join a synthetic collection `test-<database>`.
     """
     import dataclasses
 
-    from mcp_zeeker.core.catalog import RecordSearch, SourceType, SummaryOrigin, TableDecl
+    from mcp_zeeker.core.catalog import (
+        CollectionDecl,
+        RecordSearch,
+        SourceType,
+        SummaryOrigin,
+        TableDecl,
+    )
 
     names = tuple(tables) if searchable is None else searchable
     extra = []
@@ -225,10 +232,38 @@ def declare_test_tables(
                 record_search=RecordSearch(fields=tuple(cols)) if name in names else None,
             )
         )
+    # SRCH-1: a table is searched only through a collection, so the synthetic
+    # searchable tables get one synthetic collection per database (joining
+    # the default search when the database is in the default scope, exactly
+    # like that database's real collections).
+    collection_id = f"test-{database}"
+    members = tuple(
+        t.table
+        for t in extra
+        if t.record_search is not None
+        and not any(t.table.endswith(p) for p in config.SEARCH_DENYLIST_PATTERNS)
+    )
+    collections = config.CATALOG.collections
+    if members:
+        previous = next((c for c in collections if c.id == collection_id), None)
+        merged = CollectionDecl(
+            id=collection_id,
+            label=f"synthetic test collection for {database}",
+            purpose="synthetic test collection",
+            source_type=SourceType.REFERENCE_MATERIAL,
+            database=database,
+            tables=(*(previous.tables if previous else ()), *members),
+            default_search=database in config.SEARCH_DEFAULT_DATABASES,
+        )
+        collections = (*(c for c in collections if c.id != collection_id), merged)
     monkeypatch.setattr(
         config,
         "CATALOG",
-        dataclasses.replace(config.CATALOG, tables=(*config.CATALOG.tables, *extra)),
+        dataclasses.replace(
+            config.CATALOG,
+            tables=(*config.CATALOG.tables, *extra),
+            collections=collections,
+        ),
     )
 
 
@@ -582,3 +617,16 @@ def bucket_store(rate_limiter):
     state without going through the public middleware __call__ path.
     """
     return rate_limiter._store
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_database_summary_cache():
+    """The app lifespan binds a process-wide DatabaseSummaryCache and leaves it
+    behind on exit. Without this, a later test that binds only a
+    DatasetteClient would silently read through a dead client's cache (PERF-1:
+    the column-type read now goes through it too)."""
+    from mcp_zeeker.core.database_summary_cache import DatabaseSummaryCache
+
+    DatabaseSummaryCache.clear_singleton()
+    yield
+    DatabaseSummaryCache.clear_singleton()

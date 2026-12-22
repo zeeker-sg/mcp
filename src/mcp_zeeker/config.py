@@ -10,6 +10,7 @@ config change path (CFG-02).
 import os
 
 from mcp_zeeker.core.catalog import (
+    PRIMARY_SOURCE_TYPES,
     Catalog,
     Citation,
     CollectionDecl,
@@ -96,6 +97,16 @@ HIDDEN_COLUMNS: dict[str, set[str]] = {
 
 LICENSE_MIXED: str = "mixed"
 
+# EVID-1 licence fallback: what is served as the licence of a database whose
+# licence metadata conflicts (`LicenseStatus.CONFLICTING`), cold or warm
+# cache alike — never the configured index licence, never upstream's claim.
+# It grants nothing. Wording drafted by engineering; awaiting data-steward
+# review (open gate).
+LICENSE_UNCONFIRMED: tuple[str, str] = (
+    "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+    "",
+)
+
 # Phase 6 (D6-02 / D6-16) — default URL for CC-BY-4.0 fallback values.
 LICENSE_DEFAULT_URL: str = "https://creativecommons.org/licenses/by/4.0/"
 
@@ -137,7 +148,7 @@ _SODL_NAME: str = "Singapore Open Data Licence v1.0"
 # CHANGING ANY DECLARATION REQUIRES a CATALOG_REVISION bump and a new pin in
 # tests/fixtures/catalog/revision_pins.json (tests/test_catalog.py).
 
-CATALOG_REVISION: str = "2026-12-22.1"
+CATALOG_REVISION: str = "2026-12-23.1"
 
 # Date the declarations were last checked against the upstream schema: the capture
 # date of tests/fixtures/catalog/schema_snapshot.json (a test pins the two equal).
@@ -178,8 +189,10 @@ _CATALOG_DATABASES: tuple[DatabaseDecl, ...] = (
         license=("CC-BY-4.0", LICENSE_DEFAULT_URL),
         # Gap review (22 Dec 2026): live /-/metadata.json says "All rights
         # reserved" (MinLaw terms of use) while this config says CC-BY-4.0.
-        # Unresolved; a later PR decides what text to withhold. Responses are
-        # unchanged in this revision.
+        # Unresolved. EVID-1 safe position (revision 2026-12-23.1): the
+        # served licence is LICENSE_UNCONFIRMED (no grant, cold or warm), the
+        # feeds' text policy is process-only, and their summaries are not
+        # shown by default.
         license_status=LicenseStatus.CONFLICTING,
         license_note=(
             "Upstream metadata reports 'All rights reserved' (MinLaw terms of use); "
@@ -269,10 +282,14 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         if judiciary
         else ("source_url", "category", "title", "published_date")
     ) + ("content_text", "summary", "created_at")
+    # EVID-1: the feeds' licence terms conflict (see the sg-gov-newsrooms
+    # DatabaseDecl), so their text is withheld by default: no summary in the
+    # default projection or the search preview, no match_context. Titles,
+    # dates and links (metadata) stay.
     light = (
-        ("title", "published_date", "content_type", "courts", "source_url", "summary")
+        ("title", "published_date", "content_type", "courts", "source_url")
         if judiciary
-        else ("title", "published_date", "category", "source_url", "summary")
+        else ("title", "published_date", "category", "source_url")
     )
     return TableDecl(
         database="sg-gov-newsrooms",
@@ -288,11 +305,22 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         fields=fields,
         light=light,
         date=DateSemantics("published_date", "Date the agency published the release"),
-        citation=Citation(f"{{title}} ({{{kind}}}, {{published_date}}) — {{source_url}}"),
-        content_policy=_sodl(source),
+        citation=Citation(
+            f"{{title}} ({{{kind}}}, {{published_date}}) — {{source_url}}", locator="source_url"
+        ),
+        # EVID-1: terms conflict → no permissive claim on the body text.
+        content_policy=ContentPolicy(
+            source=source,
+            license=LICENSE_UNCONFIRMED[0],
+            license_url=LICENSE_UNCONFIRMED[1],
+            redistribution="process-only",
+        ),
         url_column="source_url",
         record_search=RecordSearch(
-            fields=("title", "summary"), weights={"title": 10.0, "summary": 5.0}
+            fields=("title", "summary"),
+            weights={"title": 10.0, "summary": 5.0},
+            preview={"summary": None},
+            snippet=False,
         ),
     )
 
@@ -342,9 +370,13 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "summary",
         ),
         date=DateSemantics("decision_date", "Date of the court's decision"),
-        citation=Citation("{case_name} {citation} ({court}, {decision_date}) — {source_url}"),
+        citation=Citation(
+            "{case_name} {citation} ({court}, {decision_date}) — {source_url}",
+            locator="source_url",
+        ),
         content_policy=_CROWN,
         url_column="source_url",
+        unique_url=True,
         # fts columns: [case_name, summary, court_summary]
         record_search=RecordSearch(
             fields=("case_name", "summary", "court_summary"),
@@ -386,6 +418,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             parent_pk="id",
             order_by="ordinal",
             parent_match_order_by="created_at",
+            pinpoint="paragraph_number",
         ),
     ),
     TableDecl(
@@ -435,7 +468,8 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "source_url",
         ),
         citation=Citation(
-            "{cited_case} as cited in {citing_citation} at [{paragraph_number}] — {source_url}"
+            "{cited_case} as cited in {citing_citation} at [{paragraph_number}] — {source_url}",
+            locator="source_url",
         ),
         # key_principle is model-written but mostly quotes the judgment (86% of
         # sampled SG-LegalCite principles more than half copied word for word,
@@ -477,9 +511,11 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         date=DateSemantics("decision_date", "Date the PDPC issued the decision"),
         citation=Citation(
-            "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}"
+            "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}",
+            locator="decision_url",
         ),
         url_column="decision_url",
+        unique_url=True,
         # fts columns: [title, organisation, decision_type, summary]
         record_search=RecordSearch(
             fields=("title", "organisation", "decision_type", "summary"),
@@ -602,7 +638,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         attribution="Singapore Academy of Law — About Singapore Law",
         fields=("item_url", "title", "section", "home_page", "last_scraped", "content_length"),
         light=("item_url", "title", "section", "home_page"),
-        citation=Citation("{title} ({section}) — {item_url}"),
+        citation=Citation("{title} ({section}) — {item_url}", locator="item_url"),
         url_column="item_url",
         # fts columns: [title]
         record_search=RecordSearch(fields=("title",), weights={"title": 10.0}),
@@ -655,7 +691,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         light=("title", "author", "pub_date", "link", "content_type", "description"),
         date=DateSemantics("pub_date", "Publication date of the commentary"),
-        citation=Citation("{title} — {author} ({pub_date}) — {link}"),
+        citation=Citation("{title} — {author} ({pub_date}) — {link}", locator="link"),
         content_policy=ContentPolicy(
             source="Singapore Academy of Law / individual academics",
             license="Third-party academic copyright",
@@ -691,7 +727,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         light=("category", "title", "source_link", "author", "date", "summary"),
         date=DateSemantics("date", "Date of the news report"),
-        citation=Citation("{title} — {author} ({date}) — {source_link}"),
+        citation=Citation("{title} — {author} ({date}) — {source_link}", locator="source_link"),
         content_policy=ContentPolicy(
             source="Various Singapore news publishers (Business Times, Straits Times, etc.)",
             license="Third-party publisher copyright",
@@ -742,7 +778,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "source_title",
         ),
         date=DateSemantics("date", "Date of the judgment or development"),
-        citation=Citation("{headline} ({date}) — {source_url}"),
+        citation=Citation("{headline} ({date}) — {source_url}", locator="source_url"),
         content_policy=ContentPolicy(
             source="Zeeker — curated Singapore legal cookies",
             license="CC-BY-4.0",
@@ -781,7 +817,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         light=("citation", "court", "issue_index", "question", "date", "source_url"),
         date=DateSemantics("date", "Date of the judgment"),
-        citation=Citation("{citation} — {question} ({date}) — {source_url}"),
+        citation=Citation("{citation} — {question} ({date}) — {source_url}", locator="source_url"),
         content_policy=ContentPolicy(
             source="Singapore courts — extracted judgment issues via Zeeker",
             license="Crown Copyright Singapore",
@@ -821,7 +857,9 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         light=("citation", "case_name", "court", "date", "source_url"),
         date=DateSemantics("date", "Date of the judgment"),
-        citation=Citation("{case_name} {citation} ({court}, {date}) — {source_url}"),
+        citation=Citation(
+            "{case_name} {citation} ({court}, {date}) — {source_url}", locator="source_url"
+        ),
         url_column="source_url",
         # fts columns: [case_name, orders]
         record_search=RecordSearch(
@@ -890,7 +928,8 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         citation=Citation(
             "{title} ({report_type}, Parliament of Singapore, sitting of {sitting_date})"
-            " — {source_url}"
+            " — {source_url}",
+            locator="source_url",
         ),
         # The report text (content_text) is Parliament's, whose terms restrict
         # reproduction; Open Hansard publishes no database for that reason.
@@ -902,6 +941,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         # One row per report, so source_url (the report's page on Open Hansard) is unique.
         url_column="source_url",
+        unique_url=True,
         # fts columns: [title, subtitle, zeeker_summary, speakers, bill_title, content_text]
         record_search=RecordSearch(
             fields=(
@@ -1104,7 +1144,10 @@ _CATALOG_COLLECTIONS: tuple[CollectionDecl, ...] = (
         tables=tuple(table for table, _, _ in _NEWSROOM_FEEDS),
         default_search=False,
         aliases=("press release", "media release", "ministry", "agency", "announcement"),
-        limitations=("License metadata conflicts upstream; reuse terms are unconfirmed.",),
+        limitations=(
+            "License metadata conflicts upstream; reuse terms are unconfirmed, so "
+            "summaries are not shown by default and the text is process-only.",
+        ),
         lookups=(Lookup("query_table", "For one agency, query its feed table (e.g. mlaw_news)."),),
     ),
     CollectionDecl(
@@ -1173,7 +1216,16 @@ DATABASE_DESCRIPTIONS: dict[str, str] = {d.name: d.description for d in CATALOG.
 # Phase 6 (D6-02 / D6-16) — (license_text, license_url) per database. Read by
 # MetadataCache.license_for[/_sync] under the D6-04 fallback chain:
 # upstream non-empty (/-/metadata.json) → these config values → ("", "").
-LICENSES: dict[str, tuple[str, str]] = {d.name: d.license for d in CATALOG.databases}
+# EVID-1: a database whose licence metadata conflicts serves the
+# non-granting LICENSE_UNCONFIRMED instead of its configured index licence,
+# and MetadataCache ignores upstream's value for it (cold and warm alike).
+LICENSE_UNCONFIRMED_DATABASES: frozenset[str] = frozenset(
+    d.name for d in CATALOG.databases if d.license_status is LicenseStatus.CONFLICTING
+)
+LICENSES: dict[str, tuple[str, str]] = {
+    d.name: (LICENSE_UNCONFIRMED if d.name in LICENSE_UNCONFIRMED_DATABASES else d.license)
+    for d in CATALOG.databases
+}
 
 # fetch key per table; describe_table reads keys for the url_keyed bool.
 URL_COLUMNS: dict[str, str] = {t.key: t.url_column for t in _PUBLIC_TABLES if t.url_column}
@@ -1219,14 +1271,24 @@ CITATION_OPTIONAL_SEGMENTS: dict[tuple[str, str], dict[str, str]] = {
     if t.citation is not None and t.citation.optional_segments
 }
 
-# EVID-1: tables whose rows cannot be cited without a source locator. A row
-# whose locator column is blank or NULL fails the query_table call, or counts
-# its search target as failed. Only the two guidance tables declare one so
-# far; other tables keep their current behaviour pending review.
+# EVID-1: the source locator column of every public table with a citation.
+# A row whose locator is blank or NULL is never emitted as evidence: it fails
+# the query_table / fetch call, or fails its search target
+# (`uncitable_record`). Fragment tables are cited through their parent
+# (FRAGMENT_PINPOINTS / core.citation.fragment_citation).
 CITATION_LOCATOR_COLUMNS: dict[tuple[str, str], str] = {
     (t.database, t.table): t.citation.locator
     for t in _PUBLIC_TABLES
     if t.citation is not None and t.citation.locator is not None
+}
+
+# EVID-1: fragment table -> its pinpoint column (None = no citable pinpoint).
+# A fragment row is cited as "<parent locator> at [<pinpoint>]"; it can be
+# cited only when its parent is known (the parent-URL join).
+FRAGMENT_PINPOINTS: dict[tuple[str, str], str | None] = {
+    (t.database, t.table): t.fragment_of.pinpoint
+    for t in _PUBLIC_TABLES
+    if t.fragment_of is not None
 }
 
 # ---------------------------------------------------------------------------
@@ -1480,6 +1542,33 @@ SEARCH_TIMING_FIELDS: tuple[str, ...] = (
     "post_filter_ms",
 )
 
+# Locked field set for the `search_outcomes` event (SRCH-2 / SAFE-1), emitted
+# once per search that reached planning — including a search that ends in an
+# error. Aggregate COUNTS of plan outcomes only: how many (collection, table,
+# channel) targets were planned, how many completed, were skipped before
+# dispatch or failed, and how many gaps there were per public reason (the
+# closed vocabulary of core.envelope.CoverageReason). Never a query, a
+# collection ID, a table or index name, or upstream text. Kept distinct from
+# LOG_FIELDS (the locked tool_call schema) — same pattern as
+# SEARCH_TIMING_FIELDS.
+SEARCH_OUTCOMES_FIELDS: tuple[str, ...] = (
+    "request_id",
+    "ip_prefix",
+    "tool",
+    "planned",
+    "completed",
+    "skipped",
+    "failed",
+    "index_missing",
+    "source_missing",
+    "metadata_unavailable",
+    "preview_unresolvable",
+    "timeout",
+    "deadline",
+    "upstream_error",
+    "uncitable_record",
+)
+
 # Locked field set for the `upstream_admission` event (PERF-1). Emitted by
 # UpstreamClassMiddleware at most ONCE per tool call, and only when at least
 # one of that call's upstream requests had to queue for a slot — so healthy
@@ -1610,6 +1699,44 @@ SEARCH_RRF_DISTINCT_WITHIN_LIST: frozenset[str] = frozenset(
     if t.record_search is not None and t.record_search.distinct_within_list
 )
 
+# EVID-1 / SRCH-1 — fusion identity (bm25_rrf). With the switch ON (default)
+# a row fuses only with rows of the same fusion group — by default its own
+# table, i.e. its record list and its own passage list — that share its URL:
+# a passage hit still fuses into its parent record, but a derived summary, an
+# extracted issue, a commentary and the judgment they all link to stay
+# separate rows, each with its own citation and snippet. An exact score tie
+# at one URL lists the primary record first. Env SEARCH_RRF_SEPARATE_SOURCES
+# ("0"/"false"/"no"/"off") is the rollback switch: it restores the 3171d2f
+# URL-only fusion and tie-break exactly.
+_RRF_SEPARATE_RAW: str = os.getenv("SEARCH_RRF_SEPARATE_SOURCES", "").strip().lower()
+SEARCH_RRF_SEPARATE_SOURCES: bool = _RRF_SEPARATE_RAW not in ("0", "false", "no", "off")
+
+# "<db>.<table>" -> fusion group (Catalog.fusion_key). DERIVED; only the
+# tables that can produce search rows are listed — any other key is its own
+# group.
+SEARCH_RRF_FUSION_KEYS: dict[str, str] = {
+    t.key: CATALOG.fusion_key(t.database, t.table)
+    for t in _PUBLIC_TABLES
+    if t.record_search is not None or t.passage_search is not None
+}
+
+# "<db>.<table>" of tables holding primary records (catalog
+# PRIMARY_SOURCE_TYPES) — the exact-tie preference above. DERIVED.
+SEARCH_PRIMARY_SOURCE_TABLES: frozenset[str] = frozenset(
+    t.key for t in _PUBLIC_TABLES if t.source_type in PRIMARY_SOURCE_TYPES
+)
+
+# SRCH-1: the most public table/channel pairs one search may plan. A request
+# whose frozen plan is larger is rejected with `invalid_query` before any
+# upstream call — the plan is never truncated. Today's catalog needs at most
+# 22 pairs (19 record tables + 3 passage routes: every searchable collection
+# together in a ranked mode); the default search needs 9 and the largest
+# single database 8. The headroom to 32 is a planning assumption to validate
+# under load before new feeds are approved — tests/core/test_search_plan.py
+# re-checks that the default search, every single collection, every single
+# database and every legacy database combination still fit.
+SEARCH_MAX_PLAN_TARGETS: int = 32
+
 # D4-06: wall-clock budget (seconds) for the whole per-search upstream
 # fan-out. Targets that have not answered when it expires are cancelled;
 # `core.search.fan_out_search` counts them as failures so a cancelled table
@@ -1712,11 +1839,17 @@ UPSTREAM_POOL_HEADROOM: int = 8
 UPSTREAM_MAX_CONNECTIONS: int = UPSTREAM_MAX_CONCURRENCY + UPSTREAM_POOL_HEADROOM
 
 # Per-search fan-out cap: one search may hold at most this many upstream
-# requests at once, so a single broad search cannot monopolise the search
-# share. Env var SEARCH_FAN_OUT_CONCURRENCY overrides; clamped to the search
-# share.
+# requests at once. Default: the plan cap (SEARCH_MAX_PLAN_TARGETS), so every
+# admitted search dispatches all its targets in ONE wave. The previous
+# default of 10 split a search of more than 10 targets into two waves whose
+# second half queued behind every other search's first half; under a burst
+# no search finished (measured: 50 searches of 19 targets at 200 ms per
+# request, 0 complete). A single search cannot monopolise the search share:
+# whole-search admission (below) gives each admitted search exactly its
+# planned targets and makes the rest wait in arrival order. Env var
+# SEARCH_FAN_OUT_CONCURRENCY overrides; clamped to the search share.
 SEARCH_FAN_OUT_CONCURRENCY: int = min(
-    _int_env("SEARCH_FAN_OUT_CONCURRENCY", 10, 1), UPSTREAM_SEARCH_MAX
+    _int_env("SEARCH_FAN_OUT_CONCURRENCY", SEARCH_MAX_PLAN_TARGETS, 1), UPSTREAM_SEARCH_MAX
 )
 
 # Work class per tool (PERF-1). Tools not listed — `search`, `list_databases`
@@ -1729,6 +1862,159 @@ UPSTREAM_TOOL_WORK_CLASSES: dict[str, str] = {
     "query_table": "direct",
     "fetch": "direct",
 }
+
+# ---------------------------------------------------------------------------
+# PERF-1 — One end-to-end deadline per tool call (core/deadline.py)
+# ---------------------------------------------------------------------------
+# Every tool call runs under ONE request deadline, set once by
+# DeadlineMiddleware. Everything the call does happens inside it: the wait
+# for search admission, every wait for an upstream slot, metadata discovery,
+# each upstream attempt and retry back-off, dispatch, joins, merge. Inner
+# budgets are min(remaining, configured), so nothing can wait past the
+# deadline. The limits below are worst-case bounds, not latency targets: the
+# p95 < 1.5 s target is about normal load, where no budget is reached.
+#
+# Reasoning for each default (change them together):
+#
+#   search = discovery 10 s + dispatch 3.0 s + merge reserve 0.1 s = 13.1 s
+#
+#     discovery (SEARCH_DISCOVERY_TIMEOUT_S, 10 s): the wait for the database
+#     summaries the plan needs. They are cached (DATABASE_SUMMARY_TTL_SECONDS)
+#     and kept warm by the FTS warmer, so this is normally 0 ms. 10 s is what
+#     a cold summary read could already take (the upstream read timeout), so
+#     no search that completes today is cut short; what is new is that the
+#     databases are read in parallel, not one after another, and that a
+#     database still missing at the end is reported as skipped while the
+#     rest of the search runs. Production summary latency is not measured
+#     yet (open gate); lower this once it is.
+#
+#     dispatch (SEARCH_DISPATCH_TIMEOUT_S, 3.0 s): the wait for whole-search
+#     admission PLUS the fan-out. The fan-out itself keeps its own budget
+#     (SEARCH_FAN_OUT_TIMEOUT_S, 2.0 s, unchanged), so a large-corpus target
+#     that completes today still has its 2.0 s when the search is admitted
+#     at once — the normal case. 3.0 s rather than 2.0 s because admitted
+#     searches run one after another in groups: the LAST search of a burst
+#     now finishes about when the whole burst used to finish together, plus
+#     the capacity left idle when the next whole search does not fit
+#     (measured, 50 default searches at 200 ms per request: all complete
+#     with p95 1.66 s before, the last one at 1.8 s after). With 2.0 s that
+#     burst would lose searches it completes today.
+#
+#     With warm metadata a search therefore answers, or fails, within 3.1 s.
+#
+#   direct tools (list_tables, describe_table, query_table, fetch) = 12 s
+#     Above one upstream request's own ceiling (httpx connect 1 s + read
+#     10 s), so a call made of ONE upstream request can never be cut short
+#     by the deadline: a hung upstream still ends in the existing per-request
+#     timeout and its existing error. Only a call whose requests together
+#     exceed 12 s is cut (query_timeout). Before, such a call had no bound.
+#
+#   list_databases = 13 s
+#     Its probes keep their own 12 s ceiling (tools/discovery.py); the
+#     request deadline sits just above it so the probes' named diagnostics
+#     still fire first. Lowering it below 12 s makes the deadline binding.
+#
+# Env overrides; a non-numeric or non-positive value falls back to the default.
+
+
+def _float_env(name: str, default: float, minimum: float = 0.0) -> float:
+    raw = os.getenv(name, "").strip()
+    try:
+        value = float(raw) if raw else None
+    except ValueError:
+        value = None
+    if value is not None and minimum < value < float("inf"):
+        return value
+    return default
+
+
+# Longest a search waits for the database summaries it needs. A summary that
+# is not there by then closes that database's targets (`metadata_unavailable`).
+SEARCH_DISCOVERY_TIMEOUT_S: float = _float_env("SEARCH_DISCOVERY_TIMEOUT_S", 10.0)
+
+# Admission wait + fan-out, together. The fan-out part is additionally capped
+# by SEARCH_FAN_OUT_TIMEOUT_S.
+SEARCH_DISPATCH_TIMEOUT_S: float = _float_env("SEARCH_DISPATCH_TIMEOUT_S", 3.0)
+
+# Held back from the search deadline for merge, post-filter and response.
+SEARCH_MERGE_RESERVE_S: float = 0.1
+
+SEARCH_DEADLINE_S: float = _float_env(
+    "SEARCH_DEADLINE_S",
+    SEARCH_DISCOVERY_TIMEOUT_S + SEARCH_DISPATCH_TIMEOUT_S + SEARCH_MERGE_RESERVE_S,
+)
+TOOL_DEADLINE_S: float = _float_env("TOOL_DEADLINE_S", 12.0)
+LIST_DATABASES_DEADLINE_S: float = _float_env("LIST_DATABASES_DEADLINE_S", 13.0)
+
+# Request deadline per tool; a tool not listed gets TOOL_DEADLINE_S.
+TOOL_DEADLINES_S: dict[str, float] = {
+    "search": SEARCH_DEADLINE_S,
+    "list_databases": LIST_DATABASES_DEADLINE_S,
+}
+
+
+def tool_deadline_s(tool: str) -> float:
+    """The end-to-end deadline (seconds) for one call of `tool`."""
+    return TOOL_DEADLINES_S.get(tool, TOOL_DEADLINE_S)
+
+
+# A 502/503 is retried once after a 0.25-0.5 s back-off — but only when the
+# time left covers the back-off plus at least this much for the attempt.
+# Otherwise the failure is returned at once: sleeping into the deadline
+# would spend the caller's remaining time on a request that cannot finish.
+UPSTREAM_RETRY_MIN_ATTEMPT_S: float = 0.1
+
+# A database summary refresh is shared by every caller of that database, so
+# it runs in its own task and is NOT cancelled when the caller that started
+# it runs out of time (otherwise a summary slower than the search deadline
+# could never be cached: each search would cancel the fetch the next one
+# then restarts). It is bounded by this ceiling instead — the same 12 s
+# list_databases gives the same request.
+DATABASE_SUMMARY_REFRESH_TIMEOUT_S: float = _float_env("DATABASE_SUMMARY_REFRESH_TIMEOUT_S", 12.0)
+
+# ---------------------------------------------------------------------------
+# PERF-1 — Whole-search admission (core/upstream_limiter.py SearchAdmission)
+# ---------------------------------------------------------------------------
+# A search is admitted as a whole: it takes one permit per target it will
+# dispatch, out of UPSTREAM_SEARCH_MAX permits, before it dispatches any.
+# Searches are admitted in arrival order. So an admitted search finds a slot
+# for every target at once and finishes in about one upstream round trip,
+# instead of every search in a burst getting a few slots each and all of
+# them running out of time together.
+#
+# Waiting for admission happens inside the request deadline, out of the
+# dispatch budget (SEARCH_DISPATCH_TIMEOUT_S). A search that cannot be
+# admitted in time fails with a fixed retry-later error
+# (`upstream_unavailable`) — as soon as the queue ahead of it, at the pace of
+# the searches finishing right now, is longer than the time it has; at the
+# latest when its wait runs out. It is never admitted with less than this
+# much of its dispatch budget left:
+SEARCH_ADMISSION_MIN_DISPATCH_S: float = _float_env("SEARCH_ADMISSION_MIN_DISPATCH_S", 0.25)
+
+# Locked field set for the `request_budget` event (PERF-1): ONE aggregate
+# event for admission and deadline outcomes. Emitted at most once per tool
+# call and only when something happened — healthy calls add no log volume:
+#   outcome            "queued"  a search waited for admission, then ran
+#                      "shed"    a search was refused admission (retry later)
+#                      "expired" the request deadline cut the call short
+#   budget_ms          the call's request deadline
+#   elapsed_ms         time since the call started
+#   admission_wait_ms  time spent waiting for admission (0 for other tools)
+#   admission_weight   permits asked for (0 for other tools)
+#   admission_in_use / admission_waiting   process-wide gauges at that moment
+# Durations and counts only: never a query, URL, filter value or table name.
+REQUEST_BUDGET_FIELDS: tuple[str, ...] = (
+    "request_id",
+    "ip_prefix",
+    "tool",
+    "outcome",
+    "budget_ms",
+    "elapsed_ms",
+    "admission_wait_ms",
+    "admission_weight",
+    "admission_in_use",
+    "admission_waiting",
+)
 
 # ---------------------------------------------------------------------------
 # Issue #12 Phase 1 — BM25 search ranking (SEARCH_RANKING / SEARCH_BM25_WEIGHTS)

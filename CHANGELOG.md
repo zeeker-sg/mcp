@@ -47,6 +47,384 @@ the code prefix is unchanged wherever there was one):
 The frozen goldens are untouched; the four changed error goldens are listed in
 `tests/fixtures/contract/expected_corrections.json`.
 
+### Changed — Capacity evidence and less upstream work (PERF-1)
+
+- **`describe_table` and `query_table` read less upstream.** Both use the
+  database-summary cache for the table list and the schema document (column types), as one
+  single-flight, TTL-bound (300 s), limiter-governed read per database, in its own task so
+  a caller that gives up does not cancel it for the others. An expired decision is never
+  served: a failed refresh after expiry fails the call. Cold `describe_table` 4 → 3
+  upstream requests, warm 2 → 0; warm `query_table` 2 → 1 (cursor round trip 4 → 2).
+  Payloads are unchanged; `tests/fixtures/contract/expected_corrections.json` records the
+  14 lowered dispatch counts. `list_databases` (6 live requests) and `list_tables`
+  (1 summary read per call) are unchanged.
+- **New: `scripts/perf/load_report.py`**, the capacity report for the PRD section 6 gate:
+  every non-fragment tool class at concurrency 50 against a mock upstream, cold and warm
+  separately, on the reviewed catalog and a 10x catalog, with every answer verified (row
+  identity and count, citation on every row, no coverage gap) so fast failure cannot
+  pass; per-class PASS/FAIL, `--json`, exit code from the verdict. `--target-url` runs the
+  same workload over the real transport against a staging host (production refused, no
+  override, no bypass header, stops on the first 429, quota arithmetic first). Results:
+  `evidence/next/capacity-offline.md`. Offline numbers are not production evidence; the
+  30-minute staging soak is still open.
+### Changed — Evidence a caller can cite and tell apart (EVID-1)
+
+Catalog revision `2026-12-23.1`.
+
+- **Evidence labels on coverage rows.** A `collections` search, or any search with
+  `include_coverage=true`, adds `collection`, `source_type`, `summary_origin` (`"unknown"`
+  explicit), `text_policy` and `lookup` to every row. `lookup` is the public tool call that
+  retrieves that record: `fetch` by URL only where the URL is a reviewed one-row key
+  (judgments, PDPC enforcement decisions, Hansard reports) and fetch is open; otherwise an
+  exact `query_table` filter on the table's citation locator (every row sharing it). Labels
+  come from the catalog and the search plan, cost no upstream request, and contain no
+  upstream text. See `docs/envelope.md` "Evidence labels on coverage rows".
+- **Distinct evidence sharing a URL stays separate in `bm25_rrf`.** The fusion identity is
+  now (table, URL) — a declared catalog fact, `RecordSearch.fusion_group`, by default the
+  table itself. A passage still fuses into its own parent record; an exact score tie at one
+  URL lists the primary record (court, regulator, agency, Parliament) first.
+  `SEARCH_RRF_SEPARATE_SOURCES=0` restores the previous fusion exactly (rollback switch,
+  default on).
+- **No uncitable evidence row on any table.** Every public table declares its source
+  locator. A search target whose row lacks it fails with `uncitable_record`; `query_table`
+  and now `fetch` fail with `upstream_unavailable`. A passage row is cited as
+  `"<parent URL> at [<paragraph number>]"` (pinpoint omitted when missing) instead of a bare
+  retrieval timestamp.
+- **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
+  conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
+  rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
+  policy is `process-only` and its summaries are withheld by default. The collection
+  directory (`list_databases(view="collections")`) shows the same non-granting wording in
+  `index_license` for the `newsrooms` collection, with `index_license_url: null` and
+  `index_license_status: "conflicting"`, so the directory and the rows agree.
+
+#### Migration notes
+
+1. **Coverage-enabled search rows have five more keys** (new optional properties; the output
+   schema is unchanged, `data` items are free-form). Searches without coverage are
+   byte-identical. Before / after, one row of `search(collections=["enforcement"])`:
+
+   ```json
+   {"title": "…", "url": "https://www.pdpc.gov.sg/…", "database": "pdpc", "table": "enforcement_decisions", "_citation": "…"}
+   ```
+   ```json
+   {"title": "…", "url": "https://www.pdpc.gov.sg/…", "database": "pdpc", "table": "enforcement_decisions", "_citation": "…",
+    "collection": "enforcement", "source_type": "enforcement_decision", "summary_origin": "unknown", "text_policy": "unreviewed",
+    "lookup": {"tool": "fetch", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "url": "https://www.pdpc.gov.sg/…"}}}
+   ```
+2. **`bm25_rrf` may return more rows per URL.** Before, a judgment, its case summary and its
+   extracted issue at one URL collapsed into one row (whichever list ranked it best, scores
+   summed). After, three rows, each with its own single-source score. Callers that
+   de-duplicated by URL should de-duplicate by `(database, table, url)` or use the labels.
+   Legacy and `bm25` ranking are unaffected.
+3. **Newsroom licence and summaries** (corrections in
+   `tests/fixtures/contract/expected_corrections.json`, PR 8). Before:
+   `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
+   "summary": "ACRA has issued an urgent alert…"`. After: `"license": "Reuse terms unconfirmed
+   (conflicting licence metadata); no reuse rights are granted", "license_url": null,
+   "summary": null` in search rows; the same licence in `list_databases`, `provenance` and
+   `_policy` (`redistribution: "process-only"`), and no `summary` in the default
+   `query_table` projection (request it with `columns=` if needed — open data-steward gate).
+4. **Fragment tables need their parent filter.** Before, `query_table` on a `*_fragments`
+   table without the exact parent-URL filter returned arbitrary passages cited by
+   `"(retrieved …)"` only. After, it fails, before the table is read, with `invalid_query: fragment rows can only be
+   cited through their parent; add an exact filter on the parent's URL column`. With the
+   filter, `_citation` changes from `"<blank> (retrieved 2026-…)"` to
+   `"https://www.elitigation.sg/gd/s/2026_SGHC_1 at [12]"`. A parent URL that matches no
+   parent now returns an empty page (before: unfiltered passages of any judgment).
+5. **`fetch` on a row without its source URL** now fails with `upstream_unavailable` instead
+   of returning a timestamp-only citation.
+
+### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
+
+Until now only the search fan-out had a time budget (2.0 s). Search discovery, the
+direct tools and every wait for an upstream slot had none, and under a burst every
+search received a few slots each, so they all ran out of time together.
+
+- **One end-to-end deadline per tool call**, set once by a new innermost-but-one
+  middleware (`DeadlineMiddleware`, beneath error enrichment) and carried in a
+  contextvar (`core/deadline.py`). Admission waits, slot waits, metadata reads, every
+  upstream attempt and retry back-off, dispatch and merge all happen inside it; inner
+  budgets are `min(configured, time left)`. Defaults: `search` 13.1 s (discovery 10 s +
+  dispatch 3.0 s + 0.1 s merge reserve — about 3.1 s with warm metadata),
+  `list_tables` / `describe_table` / `query_table` / `fetch` 12 s, `list_databases`
+  13 s. All are environment knobs (`.env.example`, README "Request deadlines and
+  search admission").
+- **Whole-search admission.** A search takes one permit per target it will dispatch,
+  out of as many permits as the search share has slots (47 by default), before it
+  dispatches anything; searches are admitted in arrival order. An admitted search
+  finds a slot for every target at once, and each permit is given back as soon as its
+  target has finished (one slow table keeps one permit, not the search's whole share).
+  A search that cannot be admitted in time
+  fails with `upstream_unavailable: search capacity is busy; retry later` — as soon
+  as the queue ahead of it, at the pace searches are finishing right now, is longer
+  than the time it has. Direct lookups take no admission and keep their reserve; the
+  FTS warmer yields while a search is waiting for admission.
+- **One wave.** `SEARCH_FAN_OUT_CONCURRENCY` now defaults to the plan cap (32, was
+  10): admission already limits each search to its own targets, so a search of more
+  than 10 targets no longer needs two or three rounds on an idle server.
+- **Discovery in parallel, inside a budget.** The database summaries a search needs
+  are read concurrently (they were read one after another), for at most
+  `SEARCH_DISCOVERY_TIMEOUT_S`. A database still missing is skipped
+  (`metadata_unavailable`) and the rest of the search runs.
+- **A database-summary refresh outlives the caller that started it.** It runs in its
+  own task under its own 12 s ceiling, so a caller that gives up does not cancel the
+  read every other caller is waiting for (otherwise a summary slower than a caller's
+  deadline could never be cached). `searchable_tables_for` / `fragment_sources_for`
+  now read a missing summary through the cache as well.
+- **Retry back-off respects the deadline.** A 502/503 is retried only when the time
+  left covers the back-off plus an attempt; otherwise the failure is returned at once.
+- **Cancel and drain.** When a deadline runs out or the client disconnects, the call's
+  upstream requests are cancelled and every slot and permit is released. A client
+  disconnect cancels the tool call on both the 2026-07-28 and the handshake-era
+  request paths (tested on the real transport); it is never turned into an error.
+- **New log event** `request_budget` (`config.REQUEST_BUDGET_FIELDS`): at most one per
+  tool call, only when the call waited for admission (`queued`), was refused (`shed`)
+  or ran out of time (`expired`). Durations and counts only. The locked `tool_call`
+  fields are unchanged.
+
+Offline evidence (mock upstream, fixed latency per upstream request, warm caches, 50
+concurrent searches; complete / partial / errored / refused). Not production numbers.
+
+| 50 searches of all six databases | before | after |
+|---|---|---|
+| 100 ms, legacy (19 targets) | 48 / 2 / 0 / – | 50 / 0 / 0 / 0 |
+| 100 ms, ranked (22 targets) | 0 / 50 / 0 / – | 50 / 0 / 0 / 0 |
+| 200 ms, legacy | 0 / 47 / 3 / – | 28 / 0 / 0 / 22 |
+| 300 ms, legacy | 0 / 29 / 21 / – | 18 / 0 / 0 / 32 |
+
+| 50 default searches | before | after |
+|---|---|---|
+| 300 ms, legacy (7 targets) | 40 / 1 / 9 / – | 50 / 0 / 0 / 0 |
+| 300 ms, ranked (9 targets) | 31 / 1 / 18 / – | 45 / 0 / 0 / 5 |
+
+One in-scope table slower than the rest (50 searches, 50 ms per request otherwise,
+virtual clock, legacy ranking; complete / partial / errored / refused):
+
+| | before | after |
+|---|---|---|
+| default scope, one table at 0.5 s | 50 / 0 / 0 / – | 50 / 0 / 0 / 0 |
+| default scope, one table at 1.5 s | 35 / 15 / 0 / – | 41 / 9 / 0 / 0 |
+| default scope, one table hangs | 0 / 47 / 3 / – | 0 / 50 / 0 / 0 |
+| all six, one table at 1.5 s | 0 / 50 / 0 / – | 29 / 21 / 0 / 0 |
+| all six, one table hangs | 0 / 50 / 0 / – | 0 / 45 / 0 / 5 |
+
+A refused search usually learned so after about one upstream round trip (p95
+222–349 ms in the uniform tables, one row 1.3 s), not after its whole budget; behind a
+stall of slow targets it is refused only when its wait runs out (2.75 s).
+
+What got worse, measured on the same mock upstream:
+
+- Searches now finish one group after another instead of all together, and a burst of
+  identical searches uses capacity in whole searches. In bursts that completed anyway
+  the median and the tail are slower: default searches p50 220 → 286 ms at 50 ms,
+  421 → 559 ms at 100 ms, 836 → 1061 ms at 200 ms (p95 within 7%); all-six searches
+  p95 452 → 595 ms at 20 ms, 1055 → 1333 ms at 50 ms (their median improved,
+  388 → 325 ms and 847 → 733 ms).
+- The warm worst case for one search call rose from about 2.0 s to 3.1 s (time queued
+  for admission is now counted separately from the 2.0 s fan-out budget).
+- With one table hung and the widest scope, 5 of 50 searches (8 of 50 ranked) were
+  refused after 2.75 s where each used to return a partial answer at 2.0 s.
+
+`scripts/perf/search_load.py` prints the uniform tables (`--virtual` for the
+deterministic ones); `tests/test_search_load.py` locks the behaviour in on a virtual
+clock.
+
+**Migration notes**
+
+- `query_timeout` is now emitted. `list_tables`, `describe_table`, `query_table` and
+  `fetch` fail with `query_timeout: Query timed out` when the call as a whole runs past
+  12 s. No previously bounded call changes: a single upstream request that times out
+  on its own still fails as before (`upstream_unavailable`); only calls that used to
+  wait without limit are cut.
+- `search` can fail with two new `upstream_unavailable` messages:
+  `… search capacity is busy; retry later` (refused, nothing searched) and
+  `… search did not finish in time; retry later` (rare). Both mean: retry later or
+  narrow the scope. No new error code.
+- Under overload, a search that used to return late with `failed_tables > 0` (targets
+  cut by the fan-out budget) may now be refused quickly instead, or complete in full.
+- A search whose databases' metadata is slow no longer waits for each database in
+  turn; a database missing after `SEARCH_DISCOVERY_TIMEOUT_S` (10 s) is reported as
+  skipped. Lower the knob once production summary latency is known.
+- A search target that receives a 502/503 with too little time left to retry is
+  reported with reason `upstream_error` at once (it used to be cut during the
+  back-off and reported as `deadline`).
+- `list_databases` is unchanged at its defaults (its probes' 12 s ceiling fires
+  first). Operators who lower `LIST_DATABASES_DEADLINE_S` below 12 s get
+  `upstream_unavailable: upstream call failed` at that deadline.
+- `SEARCH_FAN_OUT_CONCURRENCY` default 10 → 32. Deployments that set it explicitly
+  keep their value; setting it below a search's target count brings back multi-round
+  dispatch.
+- No tool schema, response shape or frozen legacy payload changed.
+
+**Open gates** (not proven offline): production latency percentiles and RSS under this
+admission scheme; real connection-pool behaviour; a 30-minute staging soak; whether a
+reverse proxy forwards client disconnects (the deadline bounds the call either way);
+production database-summary latency (the 10 s discovery budget is deliberately not
+tightened to a guess); and the limiter total itself — Datasette's default
+`num_sql_threads` is 3 while `UPSTREAM_MAX_CONCURRENCY` defaults to 64, so the queue
+may really be upstream. Size the total from the measured upstream before relying on
+these numbers.
+
+### Added — Search coverage: what ran, what did not, and why (SRCH-2)
+
+`search` now accounts for every (collection, table, channel) target in scope.
+A collection search — and any other search called with the new
+`include_coverage=true` — returns a typed `pagination.coverage` block:
+
+```json
+{
+  "version": 1, "revision": "2026-12-22.1",
+  "collections": ["guidance"], "channels": ["record"],
+  "query_status": "partial", "limited": false,
+  "targets": [
+    {"collection": "guidance", "table": "guidance_by_topic", "channel": "record", "status": "completed", "hits": 0},
+    {"collection": "guidance", "table": "regulatory_guidance", "channel": "record", "status": "skipped", "reason": "index_missing", "next": "query_table"}
+  ]
+}
+```
+
+- One entry per planned target, built by walking the frozen plan: `completed`
+  (with `hits`, `null` when unknown), `skipped` (never dispatched) or `failed`
+  (dispatched, no usable answer). A gap has a `reason` and a `next` action
+  from closed sets and is never reported as a zero. A passage target is named
+  by its public parent table. No index name, passage-table name or upstream
+  error text can appear (`docs/envelope.md`).
+- `query_status` is `complete` or `partial`; `limited` is true when ranking
+  clipped the list, a target has more matches than were fetched, an upstream
+  response was capped, or a count is unknown.
+- The key is **absent** (not `null`) on every response that did not ask for
+  it, in both the structured content and the text block. Only the `search`
+  tool's output schema gains the optional property; the other five tools'
+  schemas are unchanged.
+- One database's metadata failing no longer fails the whole search: that
+  database's targets are skipped (`metadata_unavailable`, `retry_later`), the
+  rest run, and the response is `partial`.
+- New aggregate log event `search_outcomes` (fields locked in
+  `config.SEARCH_OUTCOMES_FIELDS`): counts of planned, completed, skipped and
+  failed targets and of gaps per reason. Counts only. The `tool_call` event
+  is unchanged.
+
+#### Migration notes (legacy-visible corrections)
+
+These change what a call **without** `collections` / `include_coverage`
+returns. Response shape is unchanged — no new key, no new null.
+
+1. **`failed_tables` counts skipped targets too.** It is now the number of
+   planned search targets that did not complete: failed or timed out (as
+   before) **plus** targets skipped before dispatch (no reviewed index, table
+   or metadata unavailable). Before, a skipped target was silently left out.
+
+   `search(query="retention", databases=["pdpc"])` with the
+   `regulatory_guidance` index missing upstream:
+
+   ```text
+   before: "upstream_total_hits": {"pdpc.enforcement_decisions": 4, "pdpc.guidance_by_topic": 1}, "failed_tables": 0
+   after:  "upstream_total_hits": {"pdpc.enforcement_decisions": 4, "pdpc.guidance_by_topic": 1}, "failed_tables": 1
+   ```
+
+   With every declared table present and indexed — the normal production
+   state — the count is unchanged. Clients should keep treating
+   `failed_tables > 0` as "incomplete, retry a narrower scope".
+
+2. **A search in which nothing ran is an error, not an empty list.** When no
+   planned target completes — including when nothing could be dispatched at
+   all — `search` fails with `upstream_unavailable`.
+
+   `search(query="retention", databases=["sg-parliament"])` with the Hansard
+   index unavailable:
+
+   ```text
+   before: {"data": [], "pagination": {"upstream_total_hits": {}, "failed_tables": 0}}   (a false "no matches")
+   after:  error  upstream_unavailable: all search targets failed [request_id: …]
+   ```
+
+   The all-failed case already returned this error; the all-skipped case is
+   new. When every *dispatched* target answers HTTP 400 the error is still
+   `invalid_query`, now also when other targets were skipped.
+
+3. **One database's metadata failure is a partial result, not a failed
+   call.** Before, a failed `/{database}.json` read failed the whole search,
+   and its text reached the caller unformatted:
+
+   ```text
+   before: error  upstream retry exhausted on /sglawwatch.json      (raw upstream failure text)
+   after:  rows from the other databases, "failed_tables": 3
+           (the sglawwatch targets: 3, or 4 when passage search is on;
+            with coverage: skipped / metadata_unavailable / retry_later)
+   ```
+
+   If every database in scope fails this way the call fails with the fixed
+   `upstream_unavailable: all search targets failed`.
+
+4. **`upstream_total_hits` never reports an unknown count as `0`.** It holds
+   completed, publicly named targets with a known count. When upstream
+   returns rows but no count (Datasette's own count timed out), the entry is
+   now absent instead of `"<db>.<table>": 0`; coverage shows `hits: null` and
+   `limited: true`. Passage totals keep their existing key
+   (`"<db>.<table>_fragments"`, a public table name).
+
+5. **A malformed upstream answer fails its target** (`upstream_error`)
+   instead of aborting the search with an unformatted error.
+
+6. The `search` tool definition gains the optional input `include_coverage`
+   (`boolean`, default `false`) and the optional output property
+   `pagination.coverage`; its description explains `failed_tables` and
+   coverage. The `search_timing` log event is now also emitted when a search
+   fails.
+
+Frozen-contract goldens moved by correction 1 (recorded in
+`tests/fixtures/contract/expected_corrections.json`, goldens untouched):
+`search_defaults` `failed_tables` 0 → 2 and `search_one_table_failed` 1 → 3,
+because the offline harness's `sg-law-cookies` stub holds one of the three
+declared case-notes tables.
+
+### Added — Search by collection, with the scope chosen before dispatch (SRCH-1)
+
+`search` takes an optional `collections` argument: 1–9 collection IDs
+(`judgments`, `case-notes`, `commentary`, `headlines`, `enforcement`,
+`guidance`, `newsrooms`, `hansard`), as an array or a JSON-encoded array
+string. `search(query="retention", collections=["guidance", "enforcement"])`
+searches PDPC guidance and enforcement decisions in one call and contacts
+only the `pdpc` database.
+
+- **One plan, built first.** Every search — default, `databases` or
+  `collections` — is turned into a frozen plan of (collection, public table,
+  channel) targets from the declared catalog before any upstream request
+  (`core/search_plan.py`). Only the databases of the plan are contacted, and
+  only its targets are dispatched. A passage target is named by its public
+  parent table.
+- **Selectors.** No selector, `databases: null` or `databases: []` searches
+  the default collections (`zeeker-judgements`, `sglawwatch`,
+  `sg-law-cookies`), as before. `databases` searches the searchable
+  collections of the listed databases, as before. `collections` searches
+  exactly the listed collections. Duplicate IDs are ignored.
+- **Rejected before dispatch**, with code `invalid_query` and a fixed message
+  that never repeats the caller's input (`docs/errors.md`): an empty
+  `collections`, more than 9 IDs, an unknown ID, a query-only collection
+  (`citing-cases` — use `query_table`), `collections` together with a
+  non-empty `databases`, and a scope of more than 32 table/channel pairs
+  (`config.SEARCH_MAX_PLAN_TARGETS`; the plan is never truncated). Today's
+  largest scope is 22 pairs, so the cap is reachable only as the catalog
+  grows. An unknown database still fails with `unknown_database`.
+- **`databases: []` with `collections`.** An empty `databases` has always
+  meant "not specified", so it is accepted alongside `collections` and the
+  collections are searched. Only a non-empty `databases` conflicts.
+- **A table is searched only through a collection.** A table that upstream
+  indexes but no collection lists is never planned, so a new feed cannot join
+  a search through index discovery. `Catalog.problems()` now reports a
+  searchable table that belongs to no collection.
+
+#### Migration notes
+
+- Calls without `collections` return the same bytes as before (the frozen
+  payload and dispatch-count goldens pass unchanged). The `search` input
+  schema gains one optional property, `collections`
+  (`array of string | null`, default `null`); the tool description and the
+  served tool definition change accordingly.
+- A duplicate entry in `databases` (for example `["pdpc", "pdpc"]`) used to
+  dispatch that database's tables twice and could count a failure twice in
+  `failed_tables`. It is now searched once.
 ### Added — Collection directory: `list_databases(view="collections")` (CAT-2, SRCH-2, PERF-1)
 
 `list_databases` takes four optional arguments: `view` (`databases`, the default, or

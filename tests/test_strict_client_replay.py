@@ -44,6 +44,8 @@ from tests._served_app import (
     rpc_request,
     served,
 )
+from tests.perf.catalog_upstream import CatalogUpstream, catalog_env
+from tests.perf.compat import check_compatible
 from tests.perf.contract import expected_golden
 from tests.perf.harness import (
     CONTRACT_DIR,
@@ -54,6 +56,7 @@ from tests.perf.harness import (
     legacy_env,
     run_calls,
 )
+from tests.perf.virtual_clock import run_virtual
 
 LEGACY_TOOLS = {t["name"]: t for t in json.loads((CONTRACT_DIR / "tools.json").read_text())}
 VERSIONS = (*LEGACY, MODERN)
@@ -221,12 +224,24 @@ async def test_old_3171d2f_cursor_is_accepted_and_returns_the_same_page(monkeypa
 # ---------------------------------------------------------------------------
 
 
+# Tools whose served output schema has gained OPTIONAL properties since 3171d2f
+# (COMPAT-1 allows that and nothing else). `search` gained the optional
+# `pagination.coverage` block (SRCH-2). Every other tool must stay identical.
+_OUTPUT_SCHEMA_EXTENDED = frozenset({"search"})
+
+
 def _assert_tool_contract(tools: list[dict]) -> None:
     by_name = {t["name"]: t for t in tools}
     assert set(by_name) == set(LEGACY_TOOLS)
     for name, legacy in LEGACY_TOOLS.items():
         now = by_name[name]
-        assert now["outputSchema"] == legacy["outputSchema"], name
+        old_out, new_out = legacy["outputSchema"], now["outputSchema"]
+        if name in _OUTPUT_SCHEMA_EXTENDED:
+            # optional additions only: a strict 3171d2f client still validates
+            assert check_compatible(old_out, new_out, old_out, new_out, name, output=True) == []
+            assert new_out != old_out, f"{name}: drop it from _OUTPUT_SCHEMA_EXTENDED"
+        else:
+            assert new_out == old_out, name
         # the wire omits null annotation hints; the legacy dump kept them as None
         legacy_ann = {k: v for k, v in legacy["annotations"].items() if v is not None}
         now_ann = {k: v for k, v in (now.get("annotations") or {}).items() if v is not None}
@@ -314,12 +329,6 @@ _BY_CODE: dict[str, tuple[str, Scenario]] = {}
 for _code, _label, _sc in ERROR_SCENARIOS:
     _BY_CODE.setdefault(_code, (_label, _sc))
 
-QUERY_TIMEOUT_SCENARIO = Scenario(
-    "query_table_timeout",
-    (("query_table", {"database": "zeeker-judgements", "table": "judgments"}),),
-    failures={"/zeeker-judgements/judgments.json": "timeout"},
-)
-
 TOOL_CODES = [c for c in CATALOG if c not in ("rate_limited", "query_timeout")]
 
 
@@ -385,14 +394,22 @@ async def test_rate_limited_code_over_asgi(monkeypatch):
     assert resp.headers["retry-after"] == str(err["retry_after_seconds"])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "query_timeout is catalogued but no tool emits it: query_table maps an upstream "
-        "timeout to upstream_unavailable (owned by the search/pagination PR, not PR 12)"
-    ),
-)
-async def test_query_timeout_code_in_memory():
-    async with legacy_env(failures=QUERY_TIMEOUT_SCENARIO.failures) as env:
-        recs = await run_calls(env.client, QUERY_TIMEOUT_SCENARIO.calls)
-    assert recs[-1]["text_blocks"][0].startswith("query_timeout: ")
+def test_query_timeout_code_in_memory():
+    """The eleventh code. A direct tool whose call as a whole runs past the
+    request deadline fails with `query_timeout` (PERF-1). One upstream request
+    that times out on its own is still `upstream_unavailable`, so the trigger
+    here is an upstream that never answers, on a virtual clock."""
+
+    async def main():
+        upstream = CatalogUpstream()
+        async with catalog_env(upstream) as env:
+            upstream.fail("pdpc", "enforcement_decisions", "other", "hang")
+            return await env.client.call_tool(
+                "query_table",
+                {"database": "pdpc", "table": "enforcement_decisions"},
+                raise_on_error=False,
+            )
+
+    result = run_virtual(main)
+    assert result.is_error and result.structured_content is None
+    assert result.content[0].text == "query_timeout: Query timed out"

@@ -61,8 +61,176 @@ Optional. Present when the response has pagination state or search metadata.
 |-------|------|-------------|
 | `next_cursor` | string or null | Opaque cursor for the next page; pass to `query_table` as `cursor` |
 | `truncated` | boolean | Whether the upstream response was truncated |
-| `upstream_total_hits` | object | For `search` results: `{"db.table": total_count}` per table searched |
-| `failed_tables` | integer | Number of tables that failed during a `search` fan-out |
+| `upstream_total_hits` | object | For `search` results: `{"db.table": total_count}` for each search target that completed with a known count. A target that failed, was skipped, or whose count is unknown has no entry (never a `0`). A passage total is keyed by its passage table (`"db.<table>_fragments"`) and counts matching parent documents; do not add it to the parent's own total |
+| `failed_tables` | integer | For `search` results: the number of planned search targets that did **not** complete — targets that failed or timed out **and** targets skipped before dispatch (no index, table or metadata unavailable). `0` means every target in scope was searched. Greater than `0` means the results are incomplete |
+| `coverage` | object | `search` only, and only for a collection search or `include_coverage=true`; otherwise the key is **absent** (not `null`). See [Search coverage](#search-coverage) |
+
+### Search coverage
+
+`pagination.coverage` says which parts of the requested search ran. It is returned when
+`search` is called with `collections`, or with `include_coverage=true`; every other response
+omits the key, so existing clients see the shape they always have.
+
+```json
+{
+  "version": 1,
+  "revision": "2026-12-22.1",
+  "collections": ["guidance"],
+  "channels": ["record"],
+  "query_status": "partial",
+  "limited": false,
+  "targets": [
+    {"collection": "guidance", "table": "guidance_by_topic", "channel": "record", "status": "completed", "hits": 0},
+    {"collection": "guidance", "table": "regulatory_guidance", "channel": "record", "status": "skipped", "reason": "index_missing", "next": "query_table"}
+  ]
+}
+```
+
+Read that example as: *no matches in topic guidance; regulatory guidance could not be
+searched; check that table directly.*
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `version` | integer | Always `1` |
+| `revision` | string | Catalog revision the scope was resolved against |
+| `collections` | array of string | The collection IDs searched (resolved from `collections`, `databases` or the default scope) |
+| `channels` | array | Search modes configured for this call: `record` (a table's own index) and, when passage search is on, `passage` (body-text passages, reported under the public parent table) |
+| `query_status` | string | `complete`: every target completed. `partial`: some completed, others did not — the rows returned are usable but the search is incomplete, even when no row was returned |
+| `limited` | boolean | `true` when there are more matches than were returned: ranking clipped the list to `limit`, a target has more matches than were fetched, an upstream response was capped, or a completed target's count is unknown. Narrow the query or the scope, or page the table with `query_table` |
+| `targets` | array | Exactly one entry per collection, table and channel in scope, in a stable order |
+
+Each target is one of:
+
+| `status` | Other fields | Meaning |
+|----------|--------------|---------|
+| `completed` | `hits` (integer, or `null` when the count is unknown) | The target was searched. `hits: 0` means no match in that table and channel |
+| `skipped` | `reason`, `next` | The target was not searched |
+| `failed` | `reason`, `next` | The target was searched but gave no usable answer |
+
+A `skipped` or `failed` target is never a zero: it has no `hits`.
+
+| `reason` | `status` | Meaning |
+|----------|----------|---------|
+| `index_missing` | skipped | No reviewed full-text index is available for this table and channel |
+| `source_missing` | skipped | The table is not available right now |
+| `metadata_unavailable` | skipped | The database's metadata could not be read |
+| `preview_unresolvable` | skipped | The table has no title or link column to build a result row from |
+| `timeout` | failed | Upstream timed out or interrupted the query |
+| `deadline` | failed | The search ran out of time before this target answered |
+| `upstream_error` | failed | Upstream returned an error or could not be reached |
+| `uncitable_record` | failed | A matching record had no source link, so no citable row could be built |
+
+| `next` | What to do |
+|--------|------------|
+| `query_table` | Query the named table directly with `query_table` (structured filters) |
+| `narrow_scope` | Repeat `search` with fewer collections or databases |
+| `retry_later` | Nothing to change; try again later |
+
+`reason` and `next` are closed sets chosen by the server. A coverage block never contains an
+index name, a passage-table name or upstream error text. When **no** target completes,
+`search` returns an error (`upstream_unavailable`, or `invalid_query` when upstream rejected
+the query) rather than an empty list — see [errors](errors.md).
+
+### Evidence labels on coverage rows
+
+A search that reports coverage (a `collections` search, or `include_coverage=true`) also
+labels every row, so evidence from different sources can be told apart and retrieved.
+The labels come from the reviewed catalog declaration of the row's table and the search
+target that produced it — never from upstream text, never guessed. They cost no upstream
+request. A search **without** coverage returns the rows exactly as before: no label key and
+no `null` is added.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `collection` | string | The collection the row was searched through (`list_databases(view="collections")`) |
+| `source_type` | string | The kind of evidence the table holds: `court_decision`, `enforcement_decision`, `regulatory_guidance`, `government_announcement`, `parliamentary_record` (the publisher's own record) or `case_summary`, `case_metadata`, `model_extraction`, `commentary`, `press_report`, `reference_material` (written about a source) |
+| `summary_origin` | string | Who wrote the row's `summary`: `publisher`, `zeeker_ai`, `model_extraction`, `none` (the table has no summary) or `unknown` — an unknown origin is always marked explicitly |
+| `text_policy` | string | What the body text may be used for: `allowed`, `process-only` or `unreviewed`. This is the text permission; `license` on the same row is the metadata (index) licence |
+| `lookup` | object | How to retrieve this record with a public tool (below) |
+
+`lookup` is one of:
+
+- `{"tool": "fetch", "arguments": {"database", "table", "url"}}` — only where the table's URL
+  is a reviewed one-row-per-URL key (judgments, PDPC enforcement decisions, Hansard reports)
+  and `fetch` is open for the table right now;
+- `{"tool": "query_table", "arguments": {"database", "table", "filters": [{"column": <citation
+  locator>, "op": "exact", "value": <url>}]}}` — every other table. It returns every row that
+  shares the locator (for example several guidance records on one page), never an arbitrary
+  first one;
+- `{"publisher_url": <url>}` — when no public tool can select the row (fail-closed fallback;
+  not produced by the current catalog).
+
+Pass `lookup.arguments` to `lookup.tool` unchanged. No `primary source` pointer is given for
+summaries and commentary: the catalog does not yet declare which record a derived row is
+about, so the row's own `url` is its only locator.
+
+Example — `search(query="retention", collections=["guidance", "enforcement"], limit=2)`
+(synthetic fixture rows, `bm25_rrf`; `provenance` and `pagination` as in the sections above):
+
+```json
+{
+  "data": [
+    {
+      "title": "enforcement_decisions title 0",
+      "date": "2026-01-01",
+      "summary": "enforcement_decisions summary 0",
+      "url": "https://example.test/pdpc/enforcement_decisions/0",
+      "database": "pdpc",
+      "table": "enforcement_decisions",
+      "_score": -1.0,
+      "match_context": "match context 0",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "_citation": "PDPC enforcement: enforcement_decisions organisation 0 — enforcement_decisions title 0 (2026-01-01) — https://example.test/pdpc/enforcement_decisions/0",
+      "_fused_score": 0.01639344262295082,
+      "collection": "enforcement",
+      "source_type": "enforcement_decision",
+      "summary_origin": "unknown",
+      "text_policy": "unreviewed",
+      "lookup": {
+        "tool": "fetch",
+        "arguments": {
+          "database": "pdpc",
+          "table": "enforcement_decisions",
+          "url": "https://example.test/pdpc/enforcement_decisions/0"
+        }
+      }
+    },
+    {
+      "title": "regulatory_guidance title 0",
+      "date": "2026-01-01",
+      "summary": null,
+      "url": "https://example.test/pdpc/regulatory_guidance/0",
+      "database": "pdpc",
+      "table": "regulatory_guidance",
+      "_score": -1.0,
+      "match_context": null,
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "_citation": "PDPC regulatory guidance: regulatory_guidance title 0 (2026-01-01) — https://example.test/pdpc/regulatory_guidance/0",
+      "_fused_score": 0.01639344262295082,
+      "collection": "guidance",
+      "source_type": "regulatory_guidance",
+      "summary_origin": "unknown",
+      "text_policy": "unreviewed",
+      "lookup": {
+        "tool": "query_table",
+        "arguments": {
+          "database": "pdpc",
+          "table": "regulatory_guidance",
+          "filters": [
+            {
+              "column": "page_url",
+              "op": "exact",
+              "value": "https://example.test/pdpc/regulatory_guidance/0"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
+```
 
 ## Per-Row `_citation`
 
@@ -71,6 +239,25 @@ citation string combining the row's key fields (URL, date, name, etc.) with the 
 timestamp. Use this as the citation anchor when quoting the row in a response.
 
 Example: `"PDPC enforcement: Organisation X — Decision Title (2023-11-15) — https://www.pdpc.gov.sg/..."`
+
+Every public table declares the column that holds its **source locator** (its URL). A row
+whose locator is blank or missing is never served as evidence: in `search` its target fails
+(`uncitable_record` in coverage), and `query_table` / `fetch` fail with
+`upstream_unavailable` — the row is never dropped silently and never cited by a timestamp
+alone. A passage (`*_fragments`) row is cited through its parent:
+`"<parent URL> at [<paragraph number>]"`, with the pinpoint omitted when the passage has
+none; the parent URL is the one the call's exact parent filter matched.
+
+### Licence when the terms conflict
+
+`sg-gov-newsrooms` licence metadata conflicts (the index is configured as CC-BY-4.0 while the
+publishers' terms say "All rights reserved"). Until a data steward resolves it, every
+response for that database — row `license`, `provenance.license`, `list_databases` and
+`_policy` — carries `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
+rights are granted"` with no licence URL, whatever the upstream metadata says, cold cache or
+warm. The text policy is `process-only`, and the feeds' summaries are not shown by default
+(not in the default `query_table` projection, `null` in the search preview, no
+`match_context`).
 
 ## `retrieved_content` — Heavy Text Separation
 
@@ -131,8 +318,8 @@ Single-database, single-table response. Both `database` and `table` are set. Inc
 Used by: `search`
 
 Multi-database search response. `database=null`, `table=null`, `license="mixed"`. The
-`pagination` block carries `upstream_total_hits` (per-table hit counts) and `failed_tables`
-(error count). Per-row `license`, `license_url`, and `_citation` are populated by the search
+`pagination` block carries `upstream_total_hits` (per-table hit counts), `failed_tables`
+(planned targets that did not complete) and, on request, `coverage`. Per-row `license`, `license_url`, and `_citation` are populated by the search
 fan-out orchestrator from each source table.
 
 ## Example: Full Search Envelope

@@ -513,9 +513,10 @@ async def test_missing_guidance_index_does_not_hide_the_other(
     mode: str,
 ) -> None:
     """With regulatory_guidance's FTS index missing upstream, the request
-    still succeeds and guidance_by_topic still returns the checklist.
-    Today the missing table is skipped before dispatch and is neither a hit
-    total nor a failure (typed coverage reporting is a later change)."""
+    still succeeds and guidance_by_topic still returns the checklist. The
+    missing table is skipped before dispatch: it has no hit total, and it
+    counts in failed_tables as a planned target that did not complete
+    (SRCH-2) — never a silent zero."""
     monkeypatch.setattr(config, "SEARCH_RANKING", mode)
     httpx_mock.add_response(
         url=_db_url("pdpc"),
@@ -531,7 +532,8 @@ async def test_missing_guidance_index_does_not_hide_the_other(
 
     _assert_checklist_row(envelope.data)
     assert "pdpc.regulatory_guidance" not in envelope.pagination.upstream_total_hits
-    assert envelope.pagination.failed_tables == 0
+    assert envelope.pagination.failed_tables == 1
+    assert envelope.pagination.coverage is None  # legacy call: no coverage block
     assert _table_requests(httpx_mock, "pdpc", "regulatory_guidance") == []
     assert not [s for s in _sql_texts(httpx_mock) if "regulatory_guidance" in s]
 

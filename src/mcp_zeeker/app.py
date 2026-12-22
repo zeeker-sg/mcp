@@ -117,12 +117,13 @@ async def lifespan(app: Starlette):
         # Runs before yield so a bad deploy fails liveness immediately.
         # With zero registered tools (Wave 2 / before Plan 04), this is a no-op.
         try:
-            from mcp_zeeker.core.envelope import Envelope
+            from mcp_zeeker.core.envelope import tool_return_type
 
             tools = await mcp.list_tools()
             for tool in tools:
                 # Check return type annotation — every tool must return Envelope
-                if getattr(tool, "return_type", None) is not Envelope:
+                # (`search`: the search envelope, Envelope plus optional coverage)
+                if getattr(tool, "return_type", None) is not tool_return_type(tool.name):
                     raise RuntimeError(
                         f"tool contract drift: {tool.name} return_type is not Envelope"
                     )
@@ -168,6 +169,9 @@ async def lifespan(app: Starlette):
             if warmer_task_group is not None:
                 warmer_task_group.cancel_scope.cancel()
                 await warmer_task_group.__aexit__(None, None, None)
+            # PERF-1: a summary refresh runs in its own task; stop any still
+            # in flight before the upstream client closes.
+            await dsc.aclose()
             ParentPKCache.reset(pk_token)
             DatabaseSummaryCache.reset(dsc_token)
             DatasetteClient.reset(token)

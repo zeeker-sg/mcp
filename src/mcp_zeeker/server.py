@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastmcp import FastMCP
 
 from mcp_zeeker.core.middleware.access_log import StructuredLogMiddleware
+from mcp_zeeker.core.middleware.deadline import DeadlineMiddleware
 from mcp_zeeker.core.middleware.error_enrichment import ErrorEnrichmentMiddleware
 from mcp_zeeker.core.middleware.protocol_errors import MethodNotFoundRedaction
 from mcp_zeeker.core.middleware.retrieved_at import RetrievedAtMiddleware
@@ -29,6 +30,11 @@ mcp.add_middleware(StructuredLogMiddleware())
 # request_id/ip_prefix are bound at the ASGI layer, so ordering among these
 # does not affect their availability in the log line.
 mcp.add_middleware(SessionLogMiddleware())
+# PERF-1: the one end-to-end request deadline. Beneath ErrorEnrichment (its
+# catalogued expiry error gets the request ID) and beneath the access log
+# (the `tool_call` line records the expiry); above UpstreamClass, so the
+# deadline covers everything the handler does.
+mcp.add_middleware(DeadlineMiddleware())
 # PERF-1: innermost — sets the upstream work class (direct / search) for the
 # tool handler and emits `upstream_admission` only when this call queued.
 mcp.add_middleware(UpstreamClassMiddleware())

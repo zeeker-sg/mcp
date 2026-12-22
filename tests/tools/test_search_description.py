@@ -17,6 +17,7 @@ import re
 import httpx
 import pytest
 import pytest_httpx
+from fastmcp.exceptions import ToolError
 
 from mcp_zeeker import config
 from mcp_zeeker.core.datasette_client import DatasetteClient
@@ -151,10 +152,12 @@ async def test_excluded_tables_never_searched(
             is_reusable=True,
         )
 
-    envelope = await search_module.search(query="x", databases=list(_EXCLUDED))
+    # Nothing in scope can be searched → an explicit error, never an empty
+    # success (SRCH-2).
+    with pytest.raises(ToolError) as exc_info:
+        await search_module.search(query="x", databases=list(_EXCLUDED))
+    assert str(exc_info.value) == "upstream_unavailable: all search targets failed"
 
-    assert envelope.data == []
-    assert envelope.pagination.upstream_total_hits == {}
     for request in httpx_mock.get_requests():
         for table in _EXCLUDED.values():
             assert table not in str(request.url)

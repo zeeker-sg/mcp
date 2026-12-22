@@ -59,6 +59,34 @@ def _desc(db: str, table: str) -> tuple[str, tuple[str, ...], object, str]:
     )
 
 
+_NEWS_TABLES = (
+    "acra_news",
+    "agc_news",
+    "ccs_news",
+    "ipos_news",
+    "judiciary_news",
+    "mlaw_news",
+    "mom_news",
+    "pdpc_news",
+)
+_LOCATOR = (
+    "EVID-1 (PR 8): every public table declares its citation locator, so a row "
+    "without it is never served as evidence on any table"
+)
+_UNCONFIRMED = (
+    "EVID-1 (PR 8): sg-gov-newsrooms licence metadata conflicts (LicenseStatus."
+    "CONFLICTING); its licence is the non-granting fallback, its text process-only"
+)
+_NEWS_TEXT_WITHHELD = (
+    "EVID-1 (PR 8): conflicting reuse terms — newsroom summaries are no longer "
+    "shown by default (light projection, search preview and snippet)"
+)
+
+
+def _encoded(name: str, key: object) -> object:
+    return _encode(getattr(config, name)[key])
+
+
 INTENDED_CORRECTIONS: list[tuple[str, tuple[str, ...], object, str]] = [
     ("LIGHT_COLUMNS", ("sg-law-cookies.unresolved_terms",), _REMOVED, _UNRESOLVED),
     ("SEARCH_BM25_WEIGHTS", ("sg-law-cookies.unresolved_terms",), _REMOVED, _UNRESOLVED),
@@ -86,10 +114,53 @@ INTENDED_CORRECTIONS: list[tuple[str, tuple[str, ...], object, str]] = [
             "pdpc_news",
         )
     ),
+    # --- EVID-1 (PR 8) ---
+    *(
+        ("CITATION_LOCATOR_COLUMNS", ("|".join(k),), v, _LOCATOR)
+        for k, v in config.CITATION_LOCATOR_COLUMNS.items()
+        if k[1] not in ("guidance_by_topic", "regulatory_guidance")
+    ),
+    ("LICENSES", ("sg-gov-newsrooms",), _encode(config.LICENSE_UNCONFIRMED), _UNCONFIRMED),
+    *(
+        (
+            "CONTENT_POLICIES",
+            (f"sg-gov-newsrooms|{t}",),
+            _encoded("CONTENT_POLICIES", ("sg-gov-newsrooms", t)),
+            _UNCONFIRMED,
+        )
+        for t in _NEWS_TABLES
+    ),
+    *(
+        (
+            "LIGHT_COLUMNS",
+            (f"sg-gov-newsrooms.{t}",),
+            _encoded("LIGHT_COLUMNS", f"sg-gov-newsrooms.{t}"),
+            _NEWS_TEXT_WITHHELD,
+        )
+        for t in _NEWS_TABLES
+    ),
+    *(
+        (
+            "SEARCH_PREVIEW_OVERRIDES",
+            (f"sg-gov-newsrooms.{t}",),
+            _encoded("SEARCH_PREVIEW_OVERRIDES", f"sg-gov-newsrooms.{t}"),
+            _NEWS_TEXT_WITHHELD,
+        )
+        for t in _NEWS_TABLES
+    ),
 ]
 
 
+def _snippet_suppressed_expected() -> list[str]:
+    # EVID-1 (PR 8): newsroom snippets are suppressed (_NEWS_TEXT_WITHHELD).
+    return sorted(
+        {*FROZEN["SEARCH_SNIPPET_SUPPRESSED"], *(f"sg-gov-newsrooms.{t}" for t in _NEWS_TABLES)}
+    )
+
+
 def _expected(name: str):
+    if name == "SEARCH_SNIPPET_SUPPRESSED":
+        return _snippet_suppressed_expected()
     want = copy.deepcopy(FROZEN[name])
     for map_name, path, value, _reason in INTENDED_CORRECTIONS:
         if map_name != name:

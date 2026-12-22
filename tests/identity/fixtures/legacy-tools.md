@@ -34,6 +34,26 @@ sorts definitions by name and sorts JSON keys to make changes easy to review.
   in-process with the same `Client(mcp).list_tools()` call the boundary test
   uses (sorted by name, `sort_keys=True`, `indent=2`, ASCII escapes), because
   the loopback capture cannot bind a port in the agent sandbox.
+- Refreshed for SRCH-1 (collection scopes): only the `search` tool changed —
+  its description (a sentence on `collections`; the discovery sentence now
+  says reviewed tables are searched) and one added optional input property,
+  `collections` (`array of string | null`, default `null`). Every other tool,
+  every existing property, the output schemas and the annotations are
+  unchanged (the diff against the previous fixture is exactly
+  `/5/description` changed and `/5/input_schema/properties/collections`
+  added). Captured in-process with the same `Client(mcp).list_tools()` call
+  the boundary test uses, for the same reason as the previous refresh.
+
+- Refreshed for SRCH-2 (search coverage): again only the `search` tool
+  changed — its description (the `failed_tables` sentence now covers targets
+  that could not be searched and names `pagination.coverage`), one added
+  optional input property `include_coverage` (`boolean`, default `false`),
+  and one added optional output property `pagination.coverage`. The other
+  five tools are byte-identical: coverage lives on a search-only pagination
+  model, so their output schemas did not change (diff: `/5/description`
+  changed; `/5/input_schema/properties/include_coverage` and
+  `/5/output_schema/properties/pagination/anyOf/0/properties/coverage`
+  added). Same in-process capture.
 
 ## Refreshing
 

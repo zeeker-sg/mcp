@@ -71,3 +71,38 @@ Clients should:
   was called and no upstream data was fetched.
 - The `rate_limited` error code appears in the [Error Catalog](errors.md) as an ASGI-layer
   response, not a ToolError.
+
+## Capacity testing
+
+The anonymous limits above (20 burst, 60/minute, 5,000/day per IP) are a client policy,
+not a capacity limit: one runner at the PRD's 50 concurrent requests for 30 minutes needs
+about 10,000 requests a minute and several hundred thousand in total, which is more than
+100 times the daily allowance of one IP. Capacity is therefore measured **isolated from the
+anonymous quotas**, and the quota policy itself is exercised separately. The PRD says to
+use independent test identities or a private load harness, and that there is no
+production bypass.
+
+`scripts/perf/load_report.py --target-url https://<staging-host>` runs the capacity
+workload over the real streamable-HTTP transport (`POST <host>/mcp/`, stateless
+`tools/call`):
+
+- **Staging only.** The host must be passed explicitly and must be loopback or carry a
+  staging label (`staging`, `stage`, `stg`, `dev`, `test`, `qa`, `sandbox`, `preview`).
+  `mcp.zeeker.sg`, `data.zeeker.sg` and every other host are refused. There is no flag to
+  override this.
+- **No evasion.** It sends no `X-Forwarded-For` and no `X-Soak-Bypass`, rotates no
+  identity and never retries. The first HTTP 429 stops the run and marks it INVALID (it
+  measured the limiter, not capacity).
+- **Quota arithmetic first.** It prints planned requests against the limits declared with
+  `--limit-burst/--limit-per-minute/--limit-per-day` (default: the anonymous limits) and
+  refuses to start a plan they cannot carry. `--dry-run` stops there.
+- **What to run:** after a restart `--cold-only --fresh-server` (cold start per class),
+  then `--duration 1800 --concurrency 50 --burst 20 --fresh-server` (steady state and
+  burst), against a staging instance that gives the runner its own allowance. The
+  steady-state phase is a weighted mix of every class; the burst phase is search-heavy.
+  Server RSS is read from `/admin/metrics` only if `--rss-from-admin-metrics` is given and
+  `SOAK_BYPASS_TOKEN` is set in the environment (read-out only; never sent with a tool call).
+- The existing `.github/workflows/soak.yml` / `scripts/soak/` run is a different tool: a
+  5.5-hour production run that uses a server-side rate-limit bypass token. It was not
+  changed and the new tool does not use that mechanism; see the evidence note for why the
+  two should be reconciled before the capacity gate is closed.

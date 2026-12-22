@@ -2,6 +2,680 @@
   "_comment": "Documented, intentional deviations from tests/fixtures/contract/legacy_3171d2f. See README.md. Empty at baseline.",
   "corrections": [
     {
+      "file": "payloads/search_defaults.json",
+      "pointer": "/0/structured_content/pagination/failed_tables",
+      "op": "replace",
+      "value": 2,
+      "reason": "coverage count corrected (SRCH-2): failed_tables now counts every planned search target that did not complete, including targets skipped before dispatch. The default plan is 7 record targets; the harness stub of sg-law-cookies holds only 'cookies', so the declared case-notes tables 'judgment_issues' and 'judgments' are absent upstream and are skipped (source_missing) -> 2. Before, a skipped target was silently not counted. Live, all three tables exist and the count stays 0",
+      "pr": "PR 7 feat/next-07-coverage"
+    },
+    {
+      "file": "payloads/search_defaults.json",
+      "pointer": "/0/text_blocks/0",
+      "op": "replace",
+      "value": "{\"data\":[{\"title\":\"Test cookie\",\"date\":\"2026-01-01\",\"summary\":\"A test cookie from search fixture.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGPHC_1\",\"database\":\"sg-law-cookies\",\"table\":\"cookies\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Test cookie (2026-01-01) — https://www.elitigation.sg/gd/s/2026_SGPHC_1\"},{\"title\":\"Ch. 05 Singapore and International Law\",\"date\":null,\"summary\":\"Overview\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Overview/ch-05-singapore-and-international-law\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 05 Singapore and International Law (Overview) — https://www.singaporelawwatch.sg/About-Singapore-Law/Overview/ch-05-singapore-and-international-law\"},{\"title\":\"[SAL Ann Rev]: Securities and financial services regulation\",\"date\":\"2026-04-29T10:30:00\",\"summary\":\"<p>This <a href=\\\"https://shorturl.at/OklEc\\\" target=\\\"_blank\\\">article</a> encapsulates and evaluates the 2025 decisions of the Singapore courts on securities and financial services regulation. It is authored by Professor Hans Tjio.</p>\",\"url\":\"https://shorturl.at/OklEc\",\"database\":\"sglawwatch\",\"table\":\"commentaries\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"[SAL Ann Rev]: Securities and financial services regulation — Singapore Academy of Law (2026-04-29T10:30:00) — https://shorturl.at/OklEc\"},{\"title\":\"TOC’s Terry Xu ordered to pay more than $154,000 in costs to Shanmugam, Tan See Leng\",\"date\":\"2026-05-13T00:01:00\",\"summary\":\"In a significant cost assessment, the High Court has ordered TOC’s Terry Xu to pay over $154,000 in legal costs to Ministers K. Shanmugam and Tan See Leng. Following a default judgment where Xu’s failure to defend resulted in the admission of facts, Justice Audrey Lim assessed the costs following a $210,000 damages award per claimant. Crucially, the court found Xu acted with malice, continuing to amplify defamatory content despite being formally put on notice of its inaccuracies. This highlights the severe financial stakes of failing to contest claims attacking professional integrity and the heightened liability arising from proven malice.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/TOCs-Terry-Xu-ordered-to-pay-more-than-154000-in-costs-to-Shanmugam-Tan-See-Leng\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"TOC’s Terry Xu ordered to pay more than $154,000 in costs to Shanmugam, Tan See Leng — Straits Times: Selina Lum (2026-05-13T00:01:00) — https://www.singaporelawwatch.sg/Headlines/TOCs-Terry-Xu-ordered-to-pay-more-than-154000-in-costs-to-Shanmugam-Tan-See-Leng\"},{\"title\":\"QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA\",\"date\":\"2026-04-17\",\"summary\":\"In *Qureshi Mohamed Aslam v Majlis Ugama Islam, Singapura*, the Court of Appeal dismissed an appeal against the High Court’s refusal of permission for judicial review of an Appeal Board decision under the Administration of Muslim Law Act. The dispute concerned whether the Board breached its duty to give reasons regarding matrimonial asset division in a polygamous marriage. The Court held that while the Syariah Court and Board generally owe a duty to give reasons, an appellate court may affirm a decision without express reasons if it is inferred that the lower court's reasoning is adopted, provided no new arguments were raised on appeal.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGCA_19\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA [2026] SGCA 19 (SGCA, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGCA_19\"},{\"title\":\"Ch. 08 The Law of Contract\",\"date\":null,\"summary\":\"Commercial Law\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-08-the-law-of-contract\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 08 The Law of Contract (Commercial Law) — https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-08-the-law-of-contract\"},{\"title\":\"MAS seeks feedback on proposed guidelines on third-party risk management\",\"date\":\"2026-04-02T10:30:00\",\"summary\":\"<p>The guidelines set out MAS&rsquo; expectations of a financial institution that has engaged or is planning to engage third-party services, incorporating guidance from international standard setting bodies such as the Financial Stability Board and the Basel Committee on Banking Supervision. <a href=\\\"https://www.mas.gov.sg/publications/consultations/1/consultation-paper-on-proposed-guidelines-on-third-party-risk-management\\\" target=\\\"_blank\\\"><span style=\\\"color: #0033ff;\\\">Consultation</span></a> closes on 20 April 2026.</p>\",\"url\":\"https://www.allenandgledhill.com/sg/perspectives/articles/32547/sgkh-mas-seeks-feedback-on-proposed-guidelines-on-third-party-risk-management\",\"database\":\"sglawwatch\",\"table\":\"commentaries\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"MAS seeks feedback on proposed guidelines on third-party risk management — Allen & Gledhill (2026-04-02T10:30:00) — https://www.allenandgledhill.com/sg/perspectives/articles/32547/sgkh-mas-seeks-feedback-on-proposed-guidelines-on-third-party-risk-management\"},{\"title\":\"Mary Chia faces more money woes amid legal proceedings and slimmer earnings\",\"date\":\"2026-05-12T00:01:00\",\"summary\":\"Mary Chia Holdings is embroiled in a high-stakes insolvency battle after creditor Fullink Capital initiated proceedings against the company, its subsidiary, and top executives. The dispute centers on a contested $902,640 debt, with challenges raised regarding the enforceability of certain interest components. Strategically, Mary Chia is seeking a court declaration on the claim's validity to attempt a stay of the insolvency proceedings. This legal skirmish arrives amidst severe financial distress and audit complications caused by high staff turnover, making the court's adjudication of these disputed claims critical to the group's survival.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/Mary-Chia-faces-more-money-woes-amid-legal-proceedings-and-slimmer-earnings\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Mary Chia faces more money woes amid legal proceedings and slimmer earnings — Straits Times: Kang Wan Chern (2026-05-12T00:01:00) — https://www.singaporelawwatch.sg/Headlines/Mary-Chia-faces-more-money-woes-amid-legal-proceedings-and-slimmer-earnings\"},{\"title\":\"SONG CHAO v PUBLIC PROSECUTOR\",\"date\":\"2026-04-16\",\"summary\":\"In the High Court, on appeal by the Appellant against the Public Prosecutor, Christopher Tan J considered sentencing for drink driving and serious careless driving under the Road Traffic Act. The court addressed applying the *Wu Zhi Yong* framework to serious careless driving and avoiding double counting under *PP v Raveen Balakrishnan*. The court adopted a recalibrated two-step *Wu Zhi Yong* framework, upholding the careless driving sentence and 48-month disqualification period. The drink driving imprisonment term was reduced to three weeks, with both sentences ordered to run concurrently to prevent impermissible double counting of the alcohol-related enhancement.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGHC_85\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"SONG CHAO v PUBLIC PROSECUTOR [2026] SGHC 85 (SGHC, 2026-04-16) — https://www.elitigation.sg/gd/s/2026_SGHC_85\"},{\"title\":\"Ch. 11 The Law of Credit and Security\",\"date\":null,\"summary\":\"Commercial Law\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-11-the-law-of-credit-and-security\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 11 The Law of Credit and Security (Commercial Law) — https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-11-the-law-of-credit-and-security\"},{\"title\":\"[SAL Prac]: Consent Stay Order After Ship Arrest – The “Hong Chang Sheng” [2025] SGHCR 31 [case comment]\",\"date\":\"2026-03-30T10:30:00\",\"summary\":\"<p>The <em>&ldquo;Hong Chang Sheng&rdquo;</em> [2025] SGHCR 31 serves as a timely reminder of the need for precision when drafting stay orders, particularly regarding carve-outs for matters such as wrongful arrest or wrongful detention claims.</p>\",\"url\":\"https://shorturl.at/j3SQf\",\"database\":\"sglawwatch\",\"table\":\"commentaries\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"[SAL Prac]: Consent Stay Order After Ship Arrest – The “Hong Chang Sheng” [2025] SGHCR 31 [case comment] — Singapore Academy of Law (2026-03-30T10:30:00) — https://shorturl.at/j3SQf\"},{\"title\":\"When a family couldn’t find and distribute assets of $150m inheritance for over a decade\",\"date\":\"2026-05-11T00:01:00\",\"summary\":\"Facing a decade of stagnation, the High Court recently intervened in a $150 million estate dispute, appointing a new executor to break a massive deadlock. The litigation centered not on entitlement, but on the failure of existing executors to perform their duties with \\\"due diligence and speed.\\\" Unable to even provide a basic asset inventory, the original executors were replaced by the eldest brother. This case reinforces the stringent fiduciary duties of executors and highlights the legal recourse available to beneficiaries when estate administration becomes derelict, stagnant, or untraceable.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/When-a-family-couldnt-find-and-distribute-assets-of-150m-inheritance-for-over-a-decade\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"When a family couldn’t find and distribute assets of $150m inheritance for over a decade — Straits Times: Tan Ooi Boon (2026-05-11T00:01:00) — https://www.singaporelawwatch.sg/Headlines/When-a-family-couldnt-find-and-distribute-assets-of-150m-inheritance-for-over-a-decade\"},{\"title\":\"Chan Swee Lean & Anor  v LLS CAPITAL PTE LTD\",\"date\":\"2026-04-16\",\"summary\":\"In an appeal before the Appellate Division, Dr Chan Swee Lean and Two Buffalo Pte Ltd challenged LLS Capital Pte Ltd regarding a $2.8m loan and mortgage. The court addressed an appeal against an Interest Order, an application for an extension of time to appeal a possession order, and allegations of contract illegality. Dismissing the appeals, the court held the appellants failed to discharge the burden of proving illegality. Distinguishing *Woon Brothers*, the court ruled that allegations of fraud in an Originating Summons do not mandate conversion to a writ unless supported by a credible matrix of facts.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGHCA_10\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Chan Swee Lean & Anor  v LLS CAPITAL PTE LTD [2026] SGHC(A) 10 (SGHCA, 2026-04-16) — https://www.elitigation.sg/gd/s/2026_SGHCA_10\"},{\"title\":\"Ch. 12 Intellectual Property Law\",\"date\":null,\"summary\":\"Commercial Law\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-12-intellectual-property-law\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 12 Intellectual Property Law (Commercial Law) — https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-12-intellectual-property-law\"},{\"title\":\"[SAcLJ] From Sander’s Dream to Singapore’s Reality: The Evolution of Multi-Door Justice\",\"date\":\"2026-03-27T10:30:00\",\"summary\":\"<p>In this <a href=\\\"https://shorturl.at/ugU5S\\\" target=\\\"_blank\\\"><span style=\\\"color: #0033ff;\\\">article</span></a>, discover Singapore&rsquo;s transformation from a litigation-centric system into a multi-platform dispute resolution hub &ndash; and how technology, contextuality, and user-centred justice could reshape the way future conflicts are resolved.</p>\",\"url\":\"https://shorturl.at/ugU5S\",\"database\":\"sglawwatch\",\"table\":\"commentaries\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"[SAcLJ] From Sander’s Dream to Singapore’s Reality: The Evolution of Multi-Door Justice — Singapore Academy of Law (2026-03-27T10:30:00) — https://shorturl.at/ugU5S\"},{\"title\":\"S’pore Instagram seller must pay Louis Vuitton $510k in damages over counterfeit goods case\",\"date\":\"2026-05-08T00:01:00\",\"summary\":\"In a major development for IP enforcement, the Court of Appeal increased damages from $200,000 to $510,000 against an Instagram seller in the Louis Vuitton counterfeit case. The court provided critical clarity on the Trade Marks Act, rejecting a \\\"per mark\\\" calculation in favor of assessing damages based on the type of counterfeit product involved, noting the statute lacks the \\\"unambiguous language\\\" required for a per-mark approach. While emphasizing that statutory damages must avoid being punitive, the court did significantly upscale the award to address the defendant’s flagrant and recalcitrant conduct.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/Spore-Instagram-seller-must-pay-Louis-Vuitton-510k-in-damages-over-counterfeit-goods-case\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"S’pore Instagram seller must pay Louis Vuitton $510k in damages over counterfeit goods case — Straits Times: Vihanya Rakshika (2026-05-08T00:01:00) — https://www.singaporelawwatch.sg/Headlines/Spore-Instagram-seller-must-pay-Louis-Vuitton-510k-in-damages-over-counterfeit-goods-case\"},{\"title\":\"WZY v OFFICIAL ASSIGNEE & Anor\",\"date\":\"2026-04-15\",\"summary\":\"High Court. WZY (Appellant) v Official Assignee (First Respondent) and WZX (Second Respondent). This appeal concerned whether matrimonial consent orders requiring an undischarged bankrupt to transfer property remained enforceable after the property vested in the Official Assignee (OA) by operation of law. The court dismissed the appeal, holding that statutory vesting in the OA is effective until a court of competent jurisdiction declares otherwise. The court rejected arguments that an alleged oral agreement or the bankrupt's maintenance defaults and hardship should subordinate creditors' interests to family interests, following *AVM*.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGHCF_10\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"WZY v OFFICIAL ASSIGNEE & Anor [2026] SGHCF 10 (SGHCF, 2026-04-15) — https://www.elitigation.sg/gd/s/2026_SGHCF_10\"},{\"title\":\"Ch. 15 Law of Agency\",\"date\":null,\"summary\":\"Commercial Law\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-15-law-of-agency\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 15 Law of Agency (Commercial Law) — https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-15-law-of-agency\"},{\"title\":\"[Asian JM]: Walking the tightrope of neutrality as mediator, advocate and enforcer: A study of ethics in Singapore employment disputes mediation\",\"date\":\"2026-03-11T10:30:00\",\"summary\":\"<p>This <a href=\\\"https://tinyurl.com/3nffbhft\\\" target=\\\"_blank\\\"><span style=\\\"color: #0033ff;\\\">article</span></a> examines the multifaceted role of mediators in employment disputes under Singapore&rsquo;s Tripartite Alliance for Dispute Management.</p>\",\"url\":\"https://tinyurl.com/3nffbhft\",\"database\":\"sglawwatch\",\"table\":\"commentaries\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"[Asian JM]: Walking the tightrope of neutrality as mediator, advocate and enforcer: A study of ethics in Singapore employment disputes mediation — Singapore Mediation Centre (2026-03-11T10:30:00) — https://tinyurl.com/3nffbhft\"},{\"title\":\"Man loses share of rent from Yishun coffee shop as sisters win appeal over late mum’s estate\",\"date\":\"2026-05-06T00:01:00\",\"summary\":\"In a major victory for estate administrators, the Court of Appeal has overturned a decision allowing a co-owner to claim $7 million in rental income. Despite Mr. Tia’s registered status, the majority ruled that his late mother was the sole beneficial owner. The court found that her active management, sole financing, and Mr. Tia’s failure to contest her 2015 declaration of ownership demonstrated a mutual intent for her to hold the entire interest. For litigators, this reinforces that registered title is not dispositive of beneficial ownership without clear, objective evidence of the parties' true intent.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/Man-loses-share-of-rent-from-Yishun-coffee-shop-as-sisters-win-appeal-over-late-mums-estate\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Man loses share of rent from Yishun coffee shop as sisters win appeal over late mum’s estate — Straits Times: Selina Lum (2026-05-06T00:01:00) — https://www.singaporelawwatch.sg/Headlines/Man-loses-share-of-rent-from-Yishun-coffee-shop-as-sisters-win-appeal-over-late-mums-estate\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":{\"total\":null,\"next_offset\":null,\"next_cursor\":null,\"truncated\":false,\"upstream_total_hits\":{\"sg-law-cookies.cookies\":1,\"sglawwatch.about_singapore_law\":18,\"sglawwatch.commentaries\":23,\"sglawwatch.headlines\":225,\"zeeker-judgements.judgments\":219},\"failed_tables\":2}}",
+      "reason": "coverage count corrected (SRCH-2): failed_tables now counts every planned search target that did not complete, including targets skipped before dispatch. The default plan is 7 record targets; the harness stub of sg-law-cookies holds only 'cookies', so the declared case-notes tables 'judgment_issues' and 'judgments' are absent upstream and are skipped (source_missing) -> 2. Before, a skipped target was silently not counted. Live, all three tables exist and the count stays 0 (text block mirror: only \"failed_tables\" differs)",
+      "pr": "PR 7 feat/next-07-coverage"
+    },
+    {
+      "file": "payloads/search_one_table_failed.json",
+      "pointer": "/0/structured_content/pagination/failed_tables",
+      "op": "replace",
+      "value": 3,
+      "reason": "coverage count corrected (SRCH-2): failed_tables now counts every planned search target that did not complete, including targets skipped before dispatch: the 1 failed target (sglawwatch.commentaries, HTTP 500) plus the 2 declared case-notes tables the harness stub of sg-law-cookies does not hold ('judgment_issues', 'judgments', skipped as source_missing) -> 3",
+      "pr": "PR 7 feat/next-07-coverage"
+    },
+    {
+      "file": "payloads/search_one_table_failed.json",
+      "pointer": "/0/text_blocks/0",
+      "op": "replace",
+      "value": "{\"data\":[{\"title\":\"Test cookie\",\"date\":\"2026-01-01\",\"summary\":\"A test cookie from search fixture.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGPHC_1\",\"database\":\"sg-law-cookies\",\"table\":\"cookies\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Test cookie (2026-01-01) — https://www.elitigation.sg/gd/s/2026_SGPHC_1\"},{\"title\":\"Ch. 05 Singapore and International Law\",\"date\":null,\"summary\":\"Overview\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Overview/ch-05-singapore-and-international-law\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 05 Singapore and International Law (Overview) — https://www.singaporelawwatch.sg/About-Singapore-Law/Overview/ch-05-singapore-and-international-law\"},{\"title\":\"TOC’s Terry Xu ordered to pay more than $154,000 in costs to Shanmugam, Tan See Leng\",\"date\":\"2026-05-13T00:01:00\",\"summary\":\"In a significant cost assessment, the High Court has ordered TOC’s Terry Xu to pay over $154,000 in legal costs to Ministers K. Shanmugam and Tan See Leng. Following a default judgment where Xu’s failure to defend resulted in the admission of facts, Justice Audrey Lim assessed the costs following a $210,000 damages award per claimant. Crucially, the court found Xu acted with malice, continuing to amplify defamatory content despite being formally put on notice of its inaccuracies. This highlights the severe financial stakes of failing to contest claims attacking professional integrity and the heightened liability arising from proven malice.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/TOCs-Terry-Xu-ordered-to-pay-more-than-154000-in-costs-to-Shanmugam-Tan-See-Leng\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"TOC’s Terry Xu ordered to pay more than $154,000 in costs to Shanmugam, Tan See Leng — Straits Times: Selina Lum (2026-05-13T00:01:00) — https://www.singaporelawwatch.sg/Headlines/TOCs-Terry-Xu-ordered-to-pay-more-than-154000-in-costs-to-Shanmugam-Tan-See-Leng\"},{\"title\":\"QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA\",\"date\":\"2026-04-17\",\"summary\":\"In *Qureshi Mohamed Aslam v Majlis Ugama Islam, Singapura*, the Court of Appeal dismissed an appeal against the High Court’s refusal of permission for judicial review of an Appeal Board decision under the Administration of Muslim Law Act. The dispute concerned whether the Board breached its duty to give reasons regarding matrimonial asset division in a polygamous marriage. The Court held that while the Syariah Court and Board generally owe a duty to give reasons, an appellate court may affirm a decision without express reasons if it is inferred that the lower court's reasoning is adopted, provided no new arguments were raised on appeal.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGCA_19\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA [2026] SGCA 19 (SGCA, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGCA_19\"},{\"title\":\"Ch. 08 The Law of Contract\",\"date\":null,\"summary\":\"Commercial Law\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-08-the-law-of-contract\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 08 The Law of Contract (Commercial Law) — https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-08-the-law-of-contract\"},{\"title\":\"Mary Chia faces more money woes amid legal proceedings and slimmer earnings\",\"date\":\"2026-05-12T00:01:00\",\"summary\":\"Mary Chia Holdings is embroiled in a high-stakes insolvency battle after creditor Fullink Capital initiated proceedings against the company, its subsidiary, and top executives. The dispute centers on a contested $902,640 debt, with challenges raised regarding the enforceability of certain interest components. Strategically, Mary Chia is seeking a court declaration on the claim's validity to attempt a stay of the insolvency proceedings. This legal skirmish arrives amidst severe financial distress and audit complications caused by high staff turnover, making the court's adjudication of these disputed claims critical to the group's survival.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/Mary-Chia-faces-more-money-woes-amid-legal-proceedings-and-slimmer-earnings\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Mary Chia faces more money woes amid legal proceedings and slimmer earnings — Straits Times: Kang Wan Chern (2026-05-12T00:01:00) — https://www.singaporelawwatch.sg/Headlines/Mary-Chia-faces-more-money-woes-amid-legal-proceedings-and-slimmer-earnings\"},{\"title\":\"SONG CHAO v PUBLIC PROSECUTOR\",\"date\":\"2026-04-16\",\"summary\":\"In the High Court, on appeal by the Appellant against the Public Prosecutor, Christopher Tan J considered sentencing for drink driving and serious careless driving under the Road Traffic Act. The court addressed applying the *Wu Zhi Yong* framework to serious careless driving and avoiding double counting under *PP v Raveen Balakrishnan*. The court adopted a recalibrated two-step *Wu Zhi Yong* framework, upholding the careless driving sentence and 48-month disqualification period. The drink driving imprisonment term was reduced to three weeks, with both sentences ordered to run concurrently to prevent impermissible double counting of the alcohol-related enhancement.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGHC_85\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"SONG CHAO v PUBLIC PROSECUTOR [2026] SGHC 85 (SGHC, 2026-04-16) — https://www.elitigation.sg/gd/s/2026_SGHC_85\"},{\"title\":\"Ch. 11 The Law of Credit and Security\",\"date\":null,\"summary\":\"Commercial Law\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-11-the-law-of-credit-and-security\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 11 The Law of Credit and Security (Commercial Law) — https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-11-the-law-of-credit-and-security\"},{\"title\":\"When a family couldn’t find and distribute assets of $150m inheritance for over a decade\",\"date\":\"2026-05-11T00:01:00\",\"summary\":\"Facing a decade of stagnation, the High Court recently intervened in a $150 million estate dispute, appointing a new executor to break a massive deadlock. The litigation centered not on entitlement, but on the failure of existing executors to perform their duties with \\\"due diligence and speed.\\\" Unable to even provide a basic asset inventory, the original executors were replaced by the eldest brother. This case reinforces the stringent fiduciary duties of executors and highlights the legal recourse available to beneficiaries when estate administration becomes derelict, stagnant, or untraceable.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/When-a-family-couldnt-find-and-distribute-assets-of-150m-inheritance-for-over-a-decade\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"When a family couldn’t find and distribute assets of $150m inheritance for over a decade — Straits Times: Tan Ooi Boon (2026-05-11T00:01:00) — https://www.singaporelawwatch.sg/Headlines/When-a-family-couldnt-find-and-distribute-assets-of-150m-inheritance-for-over-a-decade\"},{\"title\":\"Chan Swee Lean & Anor  v LLS CAPITAL PTE LTD\",\"date\":\"2026-04-16\",\"summary\":\"In an appeal before the Appellate Division, Dr Chan Swee Lean and Two Buffalo Pte Ltd challenged LLS Capital Pte Ltd regarding a $2.8m loan and mortgage. The court addressed an appeal against an Interest Order, an application for an extension of time to appeal a possession order, and allegations of contract illegality. Dismissing the appeals, the court held the appellants failed to discharge the burden of proving illegality. Distinguishing *Woon Brothers*, the court ruled that allegations of fraud in an Originating Summons do not mandate conversion to a writ unless supported by a credible matrix of facts.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGHCA_10\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Chan Swee Lean & Anor  v LLS CAPITAL PTE LTD [2026] SGHC(A) 10 (SGHCA, 2026-04-16) — https://www.elitigation.sg/gd/s/2026_SGHCA_10\"},{\"title\":\"Ch. 12 Intellectual Property Law\",\"date\":null,\"summary\":\"Commercial Law\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-12-intellectual-property-law\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 12 Intellectual Property Law (Commercial Law) — https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-12-intellectual-property-law\"},{\"title\":\"S’pore Instagram seller must pay Louis Vuitton $510k in damages over counterfeit goods case\",\"date\":\"2026-05-08T00:01:00\",\"summary\":\"In a major development for IP enforcement, the Court of Appeal increased damages from $200,000 to $510,000 against an Instagram seller in the Louis Vuitton counterfeit case. The court provided critical clarity on the Trade Marks Act, rejecting a \\\"per mark\\\" calculation in favor of assessing damages based on the type of counterfeit product involved, noting the statute lacks the \\\"unambiguous language\\\" required for a per-mark approach. While emphasizing that statutory damages must avoid being punitive, the court did significantly upscale the award to address the defendant’s flagrant and recalcitrant conduct.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/Spore-Instagram-seller-must-pay-Louis-Vuitton-510k-in-damages-over-counterfeit-goods-case\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"S’pore Instagram seller must pay Louis Vuitton $510k in damages over counterfeit goods case — Straits Times: Vihanya Rakshika (2026-05-08T00:01:00) — https://www.singaporelawwatch.sg/Headlines/Spore-Instagram-seller-must-pay-Louis-Vuitton-510k-in-damages-over-counterfeit-goods-case\"},{\"title\":\"WZY v OFFICIAL ASSIGNEE & Anor\",\"date\":\"2026-04-15\",\"summary\":\"High Court. WZY (Appellant) v Official Assignee (First Respondent) and WZX (Second Respondent). This appeal concerned whether matrimonial consent orders requiring an undischarged bankrupt to transfer property remained enforceable after the property vested in the Official Assignee (OA) by operation of law. The court dismissed the appeal, holding that statutory vesting in the OA is effective until a court of competent jurisdiction declares otherwise. The court rejected arguments that an alleged oral agreement or the bankrupt's maintenance defaults and hardship should subordinate creditors' interests to family interests, following *AVM*.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGHCF_10\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"WZY v OFFICIAL ASSIGNEE & Anor [2026] SGHCF 10 (SGHCF, 2026-04-15) — https://www.elitigation.sg/gd/s/2026_SGHCF_10\"},{\"title\":\"Ch. 15 Law of Agency\",\"date\":null,\"summary\":\"Commercial Law\",\"url\":\"https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-15-law-of-agency\",\"database\":\"sglawwatch\",\"table\":\"about_singapore_law\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Ch. 15 Law of Agency (Commercial Law) — https://www.singaporelawwatch.sg/About-Singapore-Law/Commercial-Law/ch-15-law-of-agency\"},{\"title\":\"Man loses share of rent from Yishun coffee shop as sisters win appeal over late mum’s estate\",\"date\":\"2026-05-06T00:01:00\",\"summary\":\"In a major victory for estate administrators, the Court of Appeal has overturned a decision allowing a co-owner to claim $7 million in rental income. Despite Mr. Tia’s registered status, the majority ruled that his late mother was the sole beneficial owner. The court found that her active management, sole financing, and Mr. Tia’s failure to contest her 2015 declaration of ownership demonstrated a mutual intent for her to hold the entire interest. For litigators, this reinforces that registered title is not dispositive of beneficial ownership without clear, objective evidence of the parties' true intent.\",\"url\":\"https://www.singaporelawwatch.sg/Headlines/Man-loses-share-of-rent-from-Yishun-coffee-shop-as-sisters-win-appeal-over-late-mums-estate\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Man loses share of rent from Yishun coffee shop as sisters win appeal over late mum’s estate — Straits Times: Selina Lum (2026-05-06T00:01:00) — https://www.singaporelawwatch.sg/Headlines/Man-loses-share-of-rent-from-Yishun-coffee-shop-as-sisters-win-appeal-over-late-mums-estate\"},{\"title\":\"AFFANDI BIN MOHAMED HASSAN v PUBLIC PROSECUTOR\",\"date\":\"2026-04-14\",\"summary\":\"In *Affandi bin Mohamed Hassan v Public Prosecutor*, the Court of Appeal dismissed an appeal against conviction and sentence for a capital charge under the Misuse of Drugs Act involving trafficking $\\\\ge$ 24.64g of diamorphine, alongside a criminal motion to adduce new psychiatric evidence. The Court dismissed the motion, finding no justification for the delay in presenting evidence. On appeal, the Court upheld the conviction, ruling the appellant’s involvement was not restricted to a \\\"courier\\\" role, thus precluding the alternative sentencing regime under s 33B(1)(a). The Court further rejected the consumption defence as an unmeritorious afterthought.\",\"url\":\"https://www.elitigation.sg/gd/s/2026_SGCA_17\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"AFFANDI BIN MOHAMED HASSAN v PUBLIC PROSECUTOR [2026] SGCA 17 (SGCA, 2026-04-14) — https://www.elitigation.sg/gd/s/2026_SGCA_17\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":{\"total\":null,\"next_offset\":null,\"next_cursor\":null,\"truncated\":false,\"upstream_total_hits\":{\"sg-law-cookies.cookies\":1,\"sglawwatch.about_singapore_law\":18,\"sglawwatch.headlines\":225,\"zeeker-judgements.judgments\":219},\"failed_tables\":3}}",
+      "reason": "coverage count corrected (SRCH-2): failed_tables now counts every planned search target that did not complete, including targets skipped before dispatch: the 1 failed target (sglawwatch.commentaries, HTTP 500) plus the 2 declared case-notes tables the harness stub of sg-law-cookies does not hold ('judgment_issues', 'judgments', skipped as source_missing) -> 3 (text block mirror: only \"failed_tables\" differs)",
+      "pr": "PR 7 feat/next-07-coverage"
+    },
+    {
+      "file": "payloads/list_databases.json",
+      "pointer": "/0/structured_content/data/2/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/list_databases.json",
+      "pointer": "/0/structured_content/data/2/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/list_databases.json",
+      "pointer": "/0/text_blocks/0",
+      "op": "replace",
+      "value": "{\"data\":[{\"name\":\"zeeker-judgements\",\"description\":\"Singapore court judgments — High Court, Court of Appeal, and subordinate courts.\",\"table_count\":2,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"pdpc\",\"description\":\"PDPC enforcement decisions and advisory guidelines on Singapore personal data law.\",\"table_count\":2,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sg-gov-newsrooms\",\"description\":\"Official Singapore government ministry and agency newsroom press releases.\",\"table_count\":8,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null},{\"name\":\"sglawwatch\",\"description\":\"Curated Singapore legal commentaries, headlines, and about-Singapore-law articles.\",\"table_count\":4,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sg-law-cookies\",\"description\":\"Singapore law cookies — curated case summaries, judgment issues, and metadata extracted from Singapore court judgments.\",\"table_count\":1,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\"},{\"name\":\"sg-parliament\",\"description\":\"Singapore's parliamentary record (Hansard), 1955 to the present: one row per report (a question and answer, a Bill at one stage, a motion, a statement), with speakers, Bill and a link to the report. Source: Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), an unofficial archive. zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's. Quote from the Official Report (official_record_url).\",\"table_count\":1,\"license\":\"Parliamentary record © Parliament of Singapore; reuse governed by Parliament's terms of use\",\"license_url\":\"https://www.parliament.gov.sg/terms-of-use\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":null}",
+      "reason": "text block mirrors the structured licence correction above (EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL)",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/0/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/0/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/0/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/1/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/1/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/1/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/2/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/2/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/2/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/3/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/3/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/3/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/4/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/4/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/4/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/5/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/5/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/5/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/6/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/6/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/6/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/7/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/7/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/7/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/8/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/8/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/8/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/9/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/9/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/9/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/10/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/10/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/10/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/11/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/11/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/11/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/12/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/12/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/12/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/13/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/13/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/13/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/14/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/14/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/14/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/15/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/15/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/15/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/16/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/16/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/16/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/17/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/17/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/17/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/18/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/18/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/18/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/19/license",
+      "op": "replace",
+      "value": "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/19/license_url",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 licence fallback: sg-gov-newsrooms licence metadata conflicts (live /-/metadata.json says 'All rights reserved'; config said CC-BY-4.0), so the row/database licence is the non-granting fallback wording and carries no licence URL",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/structured_content/data/19/summary",
+      "op": "replace",
+      "value": null,
+      "reason": "EVID-1 safe position for conflicting reuse terms: newsroom summaries are no longer shown in the search preview (null), pending data-steward review of the feeds' terms",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "payloads/search_specialist_scope.json",
+      "pointer": "/0/text_blocks/0",
+      "op": "replace",
+      "value": "{\"data\":[{\"title\":\"ACRA Alert: Beware of Scam Emails\",\"date\":\"2026-03-20\",\"summary\":null,\"url\":\"https://www.acra.gov.sg/news-events/news-announcements/acra-alert--beware-of-scam-emails/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"acra_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"ACRA Alert: Beware of Scam Emails (announcement, 2026-03-20) — https://www.acra.gov.sg/news-events/news-announcements/acra-alert--beware-of-scam-emails/\"},{\"title\":\"AGC Press Release - Senior Management Appointment\",\"date\":\"2026-03-23\",\"summary\":null,\"url\":\"https://www.agc.gov.sg/newsroom/agc-press-release---senior-management-appointment-dag-thean/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"agc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"AGC Press Release - Senior Management Appointment (press-release, 2026-03-23) — https://www.agc.gov.sg/newsroom/agc-press-release---senior-management-appointment-dag-thean/\"},{\"title\":\"CCS Clears Proposed Acquisition of assets by Zuellig Pharma Holdings Pte. Limited\",\"date\":\"2026-05-05\",\"summary\":null,\"url\":\"https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-proposed-acquisition-of-assets-by-zuellig-pharma-holdings-pte--limited\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ccs_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"CCS Clears Proposed Acquisition of assets by Zuellig Pharma Holdings Pte. Limited (announcement, 2026-05-05) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-proposed-acquisition-of-assets-by-zuellig-pharma-holdings-pte--limited\"},{\"title\":\"Joint Statement between IPOS and JPO\",\"date\":\"2026-05-12\",\"summary\":null,\"url\":\"https://www.ipos.gov.sg/news/news-collection/joint-statement-between-the-intellectual-property-office-of-singapore--ipos--and-the-japan-patent-office--jpo-\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ipos_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Joint Statement between IPOS and JPO (update, 2026-05-12) — https://www.ipos.gov.sg/news/news-collection/joint-statement-between-the-intellectual-property-office-of-singapore--ipos--and-the-japan-patent-office--jpo-\"},{\"title\":\"Justice See Kee Oon: Effective Appellate Advocacy\",\"date\":\"2026-05-08\",\"summary\":null,\"url\":\"https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-see-kee-oon--effective-appellate-advocacy\",\"database\":\"sg-gov-newsrooms\",\"table\":\"judiciary_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Justice See Kee Oon: Effective Appellate Advocacy (Speech, 2026-05-08) — https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-see-kee-oon--effective-appellate-advocacy\"},{\"title\":\"SGLaw200 Youth Forum Underscores Role of Youth in Shaping the Future of the Rule of Law\",\"date\":\"2026-05-13\",\"summary\":null,\"url\":\"https://www.mlaw.gov.sg/sglaw200-youth-forum-underscores-role-of-youth-in-shaping-the-future-of-rule-of-law/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mlaw_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"SGLaw200 Youth Forum Underscores Role of Youth in Shaping the Future of the Rule of Law (press-releases, 2026-05-13) — https://www.mlaw.gov.sg/sglaw200-youth-forum-underscores-role-of-youth-in-shaping-the-future-of-rule-of-law/\"},{\"title\":\"Labour Market Advance Release – First Quarter 2026\",\"date\":\"2026-04-30\",\"summary\":null,\"url\":\"https://www.mom.gov.sg/newsroom/press-releases/2026/0430-labour-market-advance-release-1q-2026\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mom_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Labour Market Advance Release – First Quarter 2026 (statistics, 2026-04-30) — https://www.mom.gov.sg/newsroom/press-releases/2026/0430-labour-market-advance-release-1q-2026\"},{\"title\":\"Singapore Data Festival 2026\",\"date\":\"2026-07-24\",\"summary\":null,\"url\":\"https://www.pdpc.gov.sg/media-events/singapore-data-festival-2026\",\"database\":\"sg-gov-newsrooms\",\"table\":\"pdpc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Singapore Data Festival 2026 (events, 2026-07-24) — https://www.pdpc.gov.sg/media-events/singapore-data-festival-2026\"},{\"title\":\"Public Consultation on the Corporate and Accounting Laws (Amendment) Bill\",\"date\":\"2025-07-14\",\"summary\":null,\"url\":\"https://www.acra.gov.sg/news-events/news-announcements/877/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"acra_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Public Consultation on the Corporate and Accounting Laws (Amendment) Bill (announcement, 2025-07-14) — https://www.acra.gov.sg/news-events/news-announcements/877/\"},{\"title\":\"Opening of the Legal Year 2026 - Speech by the Attorney-General Lucien Wong S.C.\",\"date\":\"2026-01-12\",\"summary\":null,\"url\":\"https://www.agc.gov.sg/newsroom/opening-of-the-legal-year-2026-speech-by-the-attorney-general-lucien-wong-s-c-/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"agc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Opening of the Legal Year 2026 - Speech by the Attorney-General Lucien Wong S.C. (speech, 2026-01-12) — https://www.agc.gov.sg/newsroom/opening-of-the-legal-year-2026-speech-by-the-attorney-general-lucien-wong-s-c-/\"},{\"title\":\"CCS Raises Competition Concerns on the Proposed Transaction between SUTL Enterprise Ltd, One15 Marina KB Pte. Ltd. and Keppel Bay Pte Ltd.\",\"date\":\"2026-04-27\",\"summary\":null,\"url\":\"https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-raises-competition-concerns-on-the-proposed-transaction-between-sutl-enterprise-ltd--one15-marina-kb-pte--ltd--and-keppel-bay-pte-ltd-\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ccs_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"CCS Raises Competition Concerns on the Proposed Transaction between SUTL Enterprise Ltd, One15 Marina KB Pte. Ltd. and Keppel Bay Pte Ltd. (announcement, 2026-04-27) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-raises-competition-concerns-on-the-proposed-transaction-between-sutl-enterprise-ltd--one15-marina-kb-pte--ltd--and-keppel-bay-pte-ltd-\"},{\"title\":\"Why identifying and valuing intangible assets is good for business\",\"date\":\"2025-08-26\",\"summary\":null,\"url\":\"https://www.ipos.gov.sg/news/news-collection/why-identifying-and-valuing-intangible-assets-is-good-for-business/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ipos_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Why identifying and valuing intangible assets is good for business (media-release, 2025-08-26) — https://www.ipos.gov.sg/news/news-collection/why-identifying-and-valuing-intangible-assets-is-good-for-business/\"},{\"title\":\"Justice Aidan Xu: Speech at the National Conference on Judicial Process Re-engineering and Digital Transformation\",\"date\":\"2026-04-11\",\"summary\":null,\"url\":\"https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-aidan-xu--speech-at-the-national-conference-on-judicial-process-re-engineering-and-digital-transformation\",\"database\":\"sg-gov-newsrooms\",\"table\":\"judiciary_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Justice Aidan Xu: Speech at the National Conference on Judicial Process Re-engineering and Digital Transformation (Speech, 2026-04-11) — https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-aidan-xu--speech-at-the-national-conference-on-judicial-process-re-engineering-and-digital-transformation\"},{\"title\":\"Written Reply by Minister of Law Mr Edwin Tong SC on Improving Work Conditions for Legal Professionals\",\"date\":\"2026-05-06\",\"summary\":null,\"url\":\"https://www.mlaw.gov.sg/written-reply-by-minister-of-law-mr-edwin-tong-sc-on-improving-work-conditions-for-Legal-Professionals/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mlaw_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Written Reply by Minister of Law Mr Edwin Tong SC on Improving Work Conditions for Legal Professionals (other, 2026-05-06) — https://www.mlaw.gov.sg/written-reply-by-minister-of-law-mr-edwin-tong-sc-on-improving-work-conditions-for-Legal-Professionals/\"},{\"title\":\"MOM, NTUC, SNEF to Form Tripartite Jobs Council To Address AI’s Impact on Workers, Jobs and Businesses\",\"date\":\"2026-04-30\",\"summary\":null,\"url\":\"https://www.mom.gov.sg/newsroom/press-releases/2026/0430-formation-of-tripartite-jobs-council\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mom_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"MOM, NTUC, SNEF to Form Tripartite Jobs Council To Address AI’s Impact on Workers, Jobs and Businesses (general, 2026-04-30) — https://www.mom.gov.sg/newsroom/press-releases/2026/0430-formation-of-tripartite-jobs-council\"},{\"title\":\"New Undertakings on 9 April 2026\",\"date\":\"2026-04-14\",\"summary\":null,\"url\":\"https://www.pdpc.gov.sg/media-events/new-undertakings-on-9-april-2026\",\"database\":\"sg-gov-newsrooms\",\"table\":\"pdpc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"New Undertakings on 9 April 2026 (announcements, 2026-04-14) — https://www.pdpc.gov.sg/media-events/new-undertakings-on-9-april-2026\"},{\"title\":\"Information products available in Bizfile iShop\",\"date\":\"2025-04-09\",\"summary\":null,\"url\":\"https://www.acra.gov.sg/news-events/news-announcements/863/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"acra_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Information products available in Bizfile iShop (announcement, 2025-04-09) — https://www.acra.gov.sg/news-events/news-announcements/863/\"},{\"title\":\"New Forum For ASEAN Prosecutors / Attorneys General Established\",\"date\":\"2025-09-15\",\"summary\":null,\"url\":\"https://www.agc.gov.sg/newsroom/new-forum-for-asean-prosecutors-attorneys-general-established/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"agc_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"New Forum For ASEAN Prosecutors / Attorneys General Established (other, 2025-09-15) — https://www.agc.gov.sg/newsroom/new-forum-for-asean-prosecutors-attorneys-general-established/\"},{\"title\":\"CCS Clears the Completed Acquisition of Advanced Micro Foundry Pte. Ltd. by GLOBALFOUNDRIES Singapore Pte. Ltd.\",\"date\":\"2026-04-13\",\"summary\":null,\"url\":\"https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-the-completed-acquisition-of-advanced-micro-foundry-pte--ltd--by-globalfoundries-singapore-pte--ltd-/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ccs_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"CCS Clears the Completed Acquisition of Advanced Micro Foundry Pte. Ltd. by GLOBALFOUNDRIES Singapore Pte. Ltd. (media-release, 2026-04-13) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-the-completed-acquisition-of-advanced-micro-foundry-pte--ltd--by-globalfoundries-singapore-pte--ltd-/\"},{\"title\":\"Circular: Fee Updates\",\"date\":\"2025-07-21\",\"summary\":null,\"url\":\"https://www.ipos.gov.sg/news/news-collection/circular--fee-updates/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ipos_news\",\"_score\":null,\"match_context\":null,\"license\":\"Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted\",\"license_url\":null,\"_citation\":\"Circular: Fee Updates (media-release, 2025-07-21) — https://www.ipos.gov.sg/news/news-collection/circular--fee-updates/\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":{\"total\":null,\"next_offset\":null,\"next_cursor\":null,\"truncated\":false,\"upstream_total_hits\":{\"sg-gov-newsrooms.acra_news\":32,\"sg-gov-newsrooms.agc_news\":90,\"sg-gov-newsrooms.ccs_news\":11,\"sg-gov-newsrooms.ipos_news\":3,\"sg-gov-newsrooms.judiciary_news\":20,\"sg-gov-newsrooms.mlaw_news\":15,\"sg-gov-newsrooms.mom_news\":11,\"sg-gov-newsrooms.pdpc_news\":10},\"failed_tables\":0}}",
+      "reason": "text block mirrors the structured licence and summary corrections above (EVID-1 licence fallback and withheld newsroom summaries)",
+      "pr": "PR 8 feat/next-08-evidence"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/describe_table/cold/requests",
+      "op": "replace",
+      "value": 3,
+      "reason": "describe_table re-fetched /{db}.json (bypassing DatabaseSummaryCache) and re-read _zeeker_schemas.json on every call; both now come from the cache (summary 1 read per TTL, column types 1 read per TTL). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/describe_table/cold/paths",
+      "op": "replace",
+      "value": [
+        "/-/metadata.json",
+        "/zeeker-judgements.json",
+        "/zeeker-judgements/_zeeker_schemas.json"
+      ],
+      "reason": "describe_table re-fetched /{db}.json (bypassing DatabaseSummaryCache) and re-read _zeeker_schemas.json on every call; both now come from the cache (summary 1 read per TTL, column types 1 read per TTL). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/describe_table/warm/requests",
+      "op": "replace",
+      "value": 0,
+      "reason": "describe_table re-fetched /{db}.json (bypassing DatabaseSummaryCache) and re-read _zeeker_schemas.json on every call; both now come from the cache (summary 1 read per TTL, column types 1 read per TTL). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/describe_table/warm/paths",
+      "op": "replace",
+      "value": [],
+      "reason": "describe_table re-fetched /{db}.json (bypassing DatabaseSummaryCache) and re-read _zeeker_schemas.json on every call; both now come from the cache (summary 1 read per TTL, column types 1 read per TTL). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_light/warm/requests",
+      "op": "replace",
+      "value": 1,
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_light/warm/paths",
+      "op": "replace",
+      "value": [
+        "/zeeker-judgements/judgments.json"
+      ],
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_columns/warm/requests",
+      "op": "replace",
+      "value": 1,
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_columns/warm/paths",
+      "op": "replace",
+      "value": [
+        "/zeeker-judgements/judgments.json"
+      ],
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_filter/warm/requests",
+      "op": "replace",
+      "value": 1,
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_filter/warm/paths",
+      "op": "replace",
+      "value": [
+        "/zeeker-judgements/judgments.json"
+      ],
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_cursor_roundtrip/cold/requests",
+      "op": "replace",
+      "value": 4,
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_cursor_roundtrip/cold/paths",
+      "op": "replace",
+      "value": [
+        "/pdpc.json",
+        "/pdpc/_zeeker_schemas.json",
+        "/pdpc/enforcement_decisions.json",
+        "/pdpc/enforcement_decisions.json"
+      ],
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_cursor_roundtrip/warm/requests",
+      "op": "replace",
+      "value": 2,
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "dispatch_counts.json",
+      "pointer": "/query_table_cursor_roundtrip/warm/paths",
+      "op": "replace",
+      "value": [
+        "/pdpc/enforcement_decisions.json",
+        "/pdpc/enforcement_decisions.json"
+      ],
+      "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
+      "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
       "file": "errors/describe_table_unknown_database.json",
       "pointer": "/calls/0/text_blocks/0",
       "op": "replace",

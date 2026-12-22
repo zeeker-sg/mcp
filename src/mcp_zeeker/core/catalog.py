@@ -83,6 +83,22 @@ class SourceType(StrEnum):
     PARLIAMENTARY_RECORD = "parliamentary_record"
 
 
+# EVID-1 / SRCH-1: kinds of evidence that ARE the source (a court's, a
+# regulator's, an agency's or Parliament's own record), as opposed to text
+# written about a source (summaries, extractions, metadata, commentary, press
+# and reference material). On an exact rank tie at one URL the primary record
+# is listed first; nothing else depends on this split.
+PRIMARY_SOURCE_TYPES: frozenset[SourceType] = frozenset(
+    {
+        SourceType.COURT_DECISION,
+        SourceType.ENFORCEMENT_DECISION,
+        SourceType.REGULATORY_GUIDANCE,
+        SourceType.GOVERNMENT_ANNOUNCEMENT,
+        SourceType.PARLIAMENTARY_RECORD,
+    }
+)
+
+
 class SummaryOrigin(StrEnum):
     """Who wrote the text a row offers as its summary. Never guessed:
     `UNKNOWN` is the honest default; `NONE` means the table has no summary
@@ -186,6 +202,12 @@ class RecordSearch:
     # EVID-1: rows are distinct records even when they share a URL, so RRF
     # fusion never collapses two rows of this table's own list.
     distinct_within_list: bool = False
+    # EVID-1 / SRCH-1 fusion identity: rows of tables in the same group that
+    # share a URL are ONE record in bm25_rrf fusion. None (the default) is
+    # this table alone — its record list and its own passage list. A shared
+    # URL never joins two tables unless a reviewed declaration puts them in
+    # one group (data-steward "URL keys" item). None is declared today.
+    fusion_group: str | None = None
     review: Review = GRANDFATHERED
 
 
@@ -213,6 +235,12 @@ class FragmentRoute:
     order_by: str
     parent_match_order_by: str
     review: Review = GRANDFATHERED
+    # EVID-1: the fragment column that pinpoints a passage inside its parent
+    # (a paragraph number), or None when the fragments have no citable
+    # pinpoint. A fragment row is cited as its parent's locator plus this
+    # pinpoint; a blank pinpoint is omitted. Not part of `as_dict()` (the
+    # derived FRAGMENT_PARENTS map keeps its 3171d2f shape).
+    pinpoint: str | None = None
 
     def as_dict(self) -> dict[str, str]:
         return {
@@ -245,6 +273,12 @@ class TableDecl:
     record_search: RecordSearch | None = None
     passage_search: PassageSearch | None = None
     fragment_of: FragmentRoute | None = None
+    # EVID-1 lookup key: True when `url_column` holds one row per value (a
+    # reviewed URL key), so `fetch` by that URL returns exactly the record.
+    # False = not established: lookups use an exact `query_table` filter on
+    # the citation locator, which returns every row sharing it (never an
+    # arbitrary first duplicate).
+    unique_url: bool = False
     # Per-table licence override as (name, url); None = the database licence.
     # The served `_license` stays per database (LICENSES); a table whose terms
     # differ is declared here first, so the difference is reviewable.
@@ -367,6 +401,15 @@ class Catalog:
         db = self.database(database)
         return db.license if db is not None else None
 
+    def fusion_key(self, database: str, table: str) -> str:
+        """EVID-1: the fusion identity group of `database.table` — its
+        declared `RecordSearch.fusion_group`, else the table itself."""
+        decl = self.table(database, table)
+        rs = decl.record_search if decl is not None else None
+        if rs is not None and rs.fusion_group:
+            return rs.fusion_group
+        return f"{database}.{table}"
+
     def public_decl(self, database: str, table: str) -> TableDecl | None:
         """The declaration if `database.table` has at least one operation."""
         decl = self.table(database, table)
@@ -409,6 +452,14 @@ class Catalog:
                 out.append(f"{k}: date column not a permitted field")
             if t.url_column is not None and t.url_column not in fields:
                 out.append(f"{k}: url column not a permitted field")
+            if t.unique_url and t.url_column is None:
+                out.append(f"{k}: unique_url without a url column")
+            # EVID-1: no uncitable evidence. Every public table is cited
+            # through a source locator: its own declared locator, or (for a
+            # fragment route) its parent's.
+            if t.operations and t.fragment_of is None:
+                if t.citation is None or t.citation.locator is None:
+                    out.append(f"{k}: public table without a citation locator")
             if t.citation is not None:
                 for c in t.citation.placeholders():
                     if c not in fields:
@@ -450,6 +501,9 @@ class Catalog:
                     out.append(f"{k}: fragment route parent has no URL column")
                 if t.fragment_of.order_by not in fields:
                     out.append(f"{k}: fragment order column not a permitted field")
+                pin = t.fragment_of.pinpoint
+                if pin is not None and pin not in fields:
+                    out.append(f"{k}: fragment pinpoint not a permitted field")
         for w in self.withheld:
             if w.key in seen:
                 out.append(f"{w.key}: both declared and withheld")
@@ -471,6 +525,13 @@ class Catalog:
         members = [(c.database, tn) for c in self.collections for tn in c.tables]
         if len(members) != len(set(members)):
             out.append("a table belongs to more than one collection")
+        # SRCH-1: search is planned through collections only, so a searchable
+        # table outside every collection would silently never be searched.
+        member_set = set(members)
+        for t in self.tables:
+            searchable = t.record_search is not None or t.passage_search is not None
+            if t.operations and searchable and (t.database, t.table) not in member_set:
+                out.append(f"{t.key}: searchable table belongs to no collection")
         return out
 
 

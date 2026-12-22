@@ -7,14 +7,26 @@ helpers (`core/visibility.py`) both call `get_database(db)` multiple times per
 search request, and the same data is re-fetched across requests. This cache
 eliminates those redundant upstream calls in steady state.
 
-Design mirrors `MetadataCache`:
-- anyio.Lock per key for single-flight refresh (prevents stampede on the
-  8-parallel-search burst pattern from #6).
+Design:
+- ONE shared refresh per key (single-flight): concurrent misses for the same
+  DB wait on the same refresh — still one upstream request (prevents a
+  stampede on the 8-parallel-search burst pattern from #6).
+- PERF-1: the refresh runs in its OWN task, not in the task of the caller
+  that started it. A caller that runs out of time (its request deadline) or
+  is cancelled only stops WAITING; the refresh carries on and fills the cache
+  for everyone else. Otherwise a summary slower than a caller's deadline
+  could never be cached: each caller would cancel the fetch the next one then
+  restarts. Because no caller bounds it, the refresh has its own ceiling
+  (`config.DATABASE_SUMMARY_REFRESH_TIMEOUT_S`); it holds one direct-class
+  upstream slot, at most one per database, and `aclose()` cancels it on
+  shutdown. It does not inherit the starting caller's request context
+  (deadline, work class, admission tally, request ID).
 - TTL-based expiry. PUB-1: an EXPIRED summary is never served — not to
   waiters behind an in-flight refresh, not after a failed refresh. The
   summary is a visibility input (upstream hiding a field must close access
   within one TTL), so a stale copy could keep open what upstream has closed.
-  A failed refresh re-raises exactly like a cold miss.
+  A failed refresh re-raises exactly like a cold miss, to every caller that
+  was waiting on it; it is not cached, so the next caller tries again.
 - Private drift reporting: each successful refresh compares the summary with
   config.CATALOG and, when the drift fingerprint changes, logs ONE
   `catalog_drift` event (counts + fingerprint only — never names; fields
@@ -25,21 +37,38 @@ Design mirrors `MetadataCache`:
 - The cache wraps a `DatasetteClient` and delegates the actual HTTP call to it.
   This keeps the cache focused on lifecycle while the client owns transport.
 
-Memory: 4 small `DatabaseSummary` objects — negligible against the <256MB budget.
+PERF-1 — column types. `/{db}/_zeeker_schemas.json` (column SQL types for
+filter coercion and describe_table) is a second entry of the same cache, with
+the same TTL, the same single-flight refresh in its own task and the same
+direct-class slot and ceiling. It is not a visibility input, but the same rule
+holds: an expired copy is never served. A failed read falls back to {} (the
+documented fail-soft contract of `get_table_column_types`; callers merge
+config.COLUMN_TYPES) and is NOT cached, so the next call retries. A 404 is a
+definitive "this database has no schema table" and is cached as {}. Only
+databases in config.ALLOWED_DATABASES are cached (bounded: at most six).
+
+Memory: a few small objects per database — negligible against the <256MB budget.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import time
 
-import anyio
 import structlog
 
 from mcp_zeeker import config
+from mcp_zeeker.core import deadline
 from mcp_zeeker.core.catalog import compute_drift
 from mcp_zeeker.core.config_lookup import hidden_columns_for
-from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient
+from mcp_zeeker.core.datasette_client import (
+    COLUMN_TYPES_READ_ERRORS,
+    DatabaseSummary,
+    DatasetteClient,
+    QueryTimeoutError,
+    UpstreamCallFailed,
+)
 from mcp_zeeker.core.upstream_limiter import DIRECT, upstream_work_class
 
 log = structlog.get_logger()
@@ -50,11 +79,12 @@ _current: contextvars.ContextVar[DatabaseSummaryCache | None] = contextvars.Cont
 
 
 class DatabaseSummaryCache:
-    """TTL-cached reader for upstream /{db}.json with per-key single-flight refresh.
+    """TTL-cached reader for upstream /{db}.json with one shared refresh per key.
 
     Wraps a `DatasetteClient` and caches `get_database(db)` results. Each DB
-    key has its own `anyio.Lock` so concurrent misses for the same DB share one
-    upstream fetch — the 8-parallel-search burst pattern is the design target.
+    key has at most one refresh task in flight; concurrent misses for the
+    same DB wait on it — the 8-parallel-search burst pattern is the design
+    target.
     """
 
     _singleton: DatabaseSummaryCache | None = None
@@ -65,17 +95,15 @@ class DatabaseSummaryCache:
         # Per-DB cached DatabaseSummary + last-fetch timestamp.
         self._data: dict[str, DatabaseSummary] = {}
         self._last_fetch: dict[str, float] = {}
-        # Per-DB in-flight lock. Created on first access for each key to avoid
-        # pre-allocating locks for DBs that are never requested.
-        self._locks: dict[str, anyio.Lock] = {}
-        # Guard lock for the _locks dict itself (adding new keys).
-        self._locks_guard = anyio.Lock()
+        # Per-DB in-flight refresh (PERF-1): the single-flight handle. Present
+        # only while a refresh is running.
+        self._refreshes: dict[str, asyncio.Task[DatabaseSummary]] = {}
         # Last drift fingerprint logged per DB (rate limit: one event per change).
         self._drift_logged: dict[str, str] = {}
-        # Last failed refresh per DB: (monotonic finish time, exception). Callers
-        # that queued behind that refresh share its failure instead of each
-        # retrying upstream in turn (single-flight holds for failures too).
-        self._last_failure: dict[str, tuple[float, BaseException]] = {}
+        # PERF-1: column types (`_zeeker_schemas.json`), same shape as above.
+        self._types_data: dict[str, dict[str, dict[str, str]]] = {}
+        self._types_last_fetch: dict[str, float] = {}
+        self._types_refreshes: dict[str, asyncio.Task[dict[str, dict[str, str]]]] = {}
 
     @classmethod
     def current(cls) -> DatabaseSummaryCache:
@@ -109,21 +137,11 @@ class DatabaseSummaryCache:
         relies on the singleton living for the full process lifetime."""
         cls._singleton = None
 
-    async def _get_lock(self, db: str) -> anyio.Lock:
-        """Get or create the per-DB single-flight lock."""
-        # Fast path: lock already exists.
-        lock = self._locks.get(db)
-        if lock is not None:
-            return lock
-        # Slow path: create a new lock under the guard lock.
-        async with self._locks_guard:
-            # Double-check after acquiring guard.
-            lock = self._locks.get(db)
-            if lock is not None:
-                return lock
-            lock = anyio.Lock()
-            self._locks[db] = lock
-            return lock
+    def _fresh(self, db: str) -> DatabaseSummary | None:
+        cached = self._data.get(db)
+        if cached is not None and (time.monotonic() - self._last_fetch.get(db, 0.0)) < self._ttl:
+            return cached
+        return None
 
     async def get_database(self, db: str) -> DatabaseSummary:
         """Return the cached DatabaseSummary for `db`, fetching from upstream
@@ -131,54 +149,137 @@ class DatabaseSummaryCache:
         same DB share one upstream fetch.
 
         PUB-1 — never stale: an expired entry is never returned. Waiters
-        queue behind the in-flight refresh and read its result; a failed
-        refresh re-raises (the caller maps it to upstream_unavailable), so a
-        cache can never keep open what upstream has since hidden.
+        wait on the in-flight refresh and read its result; a failed refresh
+        re-raises to each of them (the caller maps it to
+        upstream_unavailable), so a cache can never keep open what upstream
+        has since hidden.
+
+        PERF-1 — a caller cancelled here (deadline, disconnect) stops
+        waiting; the shared refresh is shielded and still completes.
         """
-        now = time.monotonic()
-        cached = self._data.get(db)
-        last = self._last_fetch.get(db, 0.0)
-
-        # Fast path: cache hit and fresh.
-        if cached is not None and (now - last) < self._ttl:
+        cached = self._fresh(db)
+        if cached is not None:
             return cached
+        task = self._refreshes.get(db)
+        if task is None:
+            # An EMPTY context: the refresh belongs to no request, so it must
+            # not run under the starting caller's deadline, work class,
+            # admission tally or log bindings.
+            task = asyncio.get_running_loop().create_task(
+                self._refresh(db), context=contextvars.Context()
+            )
+            self._refreshes[db] = task
+            task.add_done_callback(lambda done, db=db: self._refresh_done(db, done))
+        return await asyncio.shield(task)
 
-        # Slow path: need to refresh. Acquire the per-DB lock so only one
-        # coroutine fetches; concurrent waiters get the result after the
-        # holder completes (single-flight — still one upstream request).
-        lock = await self._get_lock(db)
-        arrived = time.monotonic()
+    def _refresh_done(self, db: str, task: asyncio.Task[DatabaseSummary]) -> None:
+        if self._refreshes.get(db) is task:
+            del self._refreshes[db]
+        if not task.cancelled():
+            # Mark the failure as seen: with every waiter gone there is
+            # nobody left to read it, and that is not an error to report.
+            task.exception()
 
-        async with lock:
-            failure = self._last_failure.get(db)
-            if failure is not None and failure[0] >= arrived:
-                # The refresh this caller queued behind has just failed.
-                raise failure[1]
-            # Double-check after acquiring: another task may have refreshed.
-            now2 = time.monotonic()
-            cached2 = self._data.get(db)
-            last2 = self._last_fetch.get(db, 0.0)
-            if cached2 is not None and (now2 - last2) < self._ttl:
-                return cached2
+    async def _refresh(self, db: str) -> DatabaseSummary:
+        """One upstream read of `/{db}.json`, under its own ceiling."""
+        summary: DatabaseSummary | None = None
+        try:
+            # PERF-1: a single-flight refresh serves every waiter on this
+            # key, including direct lookups. Run it in the direct class so a
+            # direct lookup can never block behind a refresh queued in the
+            # search share (TTL + single-flight bound it to one slot per
+            # database per TTL). The budget covers the slot wait, both
+            # attempts and the retry back-off.
+            with (
+                upstream_work_class(DIRECT),
+                deadline.budget(config.DATABASE_SUMMARY_REFRESH_TIMEOUT_S) as scope,
+            ):
+                summary = await self._client.get_database(db)
+            if scope.cancelled_caught or summary is None:
+                raise QueryTimeoutError("database summary refresh exceeded its ceiling")
+            self._data[db] = summary
+            self._last_fetch[db] = time.monotonic()
+        except Exception:
+            log.warning("database_summary_cache_refresh_failed", database=db)
+            # PUB-1: no stale-on-error. Re-raise like a cold miss.
+            raise
+        self._report_drift(db, summary)
+        return summary
 
+    # -- column types (PERF-1) ---------------------------------------------
+
+    def _types_fresh(self, db: str) -> dict[str, dict[str, str]] | None:
+        cached = self._types_data.get(db)
+        if (
+            cached is not None
+            and (time.monotonic() - self._types_last_fetch.get(db, 0.0)) < self._ttl
+        ):
+            return cached
+        return None
+
+    async def get_column_types(self, db: str) -> dict[str, dict[str, str]]:
+        """{table: {column: sql_type}} for `db`, cached for one TTL.
+
+        Fail-soft like `DatasetteClient.get_table_column_types`: a failed or
+        malformed read yields {} and is not cached. Never serves an expired
+        copy. Single-flight; a caller that gives up (deadline, disconnect)
+        stops waiting while the shared read completes.
+        """
+        if db not in config.ALLOWED_DATABASES:
+            # Unbounded keys are never cached.
             try:
-                # PERF-1: a single-flight refresh serves every waiter on this
-                # key, including direct lookups. Run it in the direct class so
-                # a direct lookup can never block behind a refresh queued in
-                # the search share (TTL + single-flight bound it to one slot
-                # per database per TTL).
-                with upstream_work_class(DIRECT):
-                    summary = await self._client.get_database(db)
-                self._data[db] = summary
-                self._last_fetch[db] = time.monotonic()
-                self._last_failure.pop(db, None)
-            except Exception as exc:
-                self._last_failure[db] = (time.monotonic(), exc)
-                log.warning("database_summary_cache_refresh_failed", database=db)
-                # PUB-1: no stale-on-error. Re-raise like a cold miss.
-                raise
-            self._report_drift(db, summary)
-            return summary
+                return await self._client.read_column_types(db)
+            except COLUMN_TYPES_READ_ERRORS:
+                return {}
+        cached = self._types_fresh(db)
+        if cached is not None:
+            return cached
+        task = self._types_refreshes.get(db)
+        if task is None:
+            task = asyncio.get_running_loop().create_task(
+                self._refresh_types(db), context=contextvars.Context()
+            )
+            self._types_refreshes[db] = task
+            task.add_done_callback(lambda done, db=db: self._types_refresh_done(db, done))
+        try:
+            return await asyncio.shield(task)
+        except COLUMN_TYPES_READ_ERRORS:
+            return {}
+
+    def _types_refresh_done(self, db: str, task: asyncio.Task) -> None:
+        if self._types_refreshes.get(db) is task:
+            del self._types_refreshes[db]
+        if not task.cancelled():
+            task.exception()
+
+    async def _refresh_types(self, db: str) -> dict[str, dict[str, str]]:
+        try:
+            with (
+                upstream_work_class(DIRECT),
+                deadline.budget(config.DATABASE_SUMMARY_REFRESH_TIMEOUT_S) as scope,
+            ):
+                try:
+                    types = await self._client.read_column_types(db)
+                except UpstreamCallFailed as exc:
+                    if exc.status != 404:
+                        raise
+                    types = {}  # definitive: this database has no schema table
+            if scope.cancelled_caught:
+                raise QueryTimeoutError("column types refresh exceeded its ceiling")
+        except COLUMN_TYPES_READ_ERRORS:
+            log.warning("column_types_refresh_failed", database=db)
+            raise
+        self._types_data[db] = types
+        self._types_last_fetch[db] = time.monotonic()
+        return types
+
+    async def aclose(self) -> None:
+        """Cancel any refresh still in flight and wait for it to unwind (its
+        upstream slot is released). Called on shutdown and in test teardown."""
+        tasks = [*self._refreshes.values(), *self._types_refreshes.values()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def _report_drift(self, db: str, summary: DatabaseSummary) -> None:
         """Log one private `catalog_drift` event when this database's drift

@@ -134,6 +134,9 @@ def test_registered_middleware_order_is_pinned():
         "ErrorEnrichmentMiddleware",
         "StructuredLogMiddleware",
         "SessionLogMiddleware",
+        # PERF-1: beneath ErrorEnrichment, so a deadline expiry (a catalogued
+        # ToolError) gets its request ID from the enrichment above it.
+        "DeadlineMiddleware",
         "UpstreamClassMiddleware",
     ]
 
