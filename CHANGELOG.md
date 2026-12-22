@@ -6,8 +6,9 @@
 
 Every error surface now returns a fixed literal plus `[request_id: <hex>]` (over
 HTTP), and third-party log records are redacted when they are created. Success
-payloads are unchanged: a strict 3171d2f client (unknown keys forbidden, legacy
-output schema) replays every scenario, and an old cursor is still accepted.
+payloads are unchanged by this change: a strict 3171d2f client (unknown keys forbidden,
+legacy output schema) replays every scenario — with the migration-noted corrections of
+the entries below applied — and an old cursor is still accepted.
 
 - One mechanism in `ErrorEnrichmentMiddleware.on_call_tool` renders every tool
   failure: framework argument validation, unknown tool, catalogued `ToolError`s
