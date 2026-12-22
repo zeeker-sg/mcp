@@ -6,6 +6,41 @@ from __future__ import annotations
 import httpx
 
 from mcp_zeeker import config
+from mcp_zeeker.core.upstream_limiter import (
+    UpstreamLimiter,
+    current_work_class,
+    record_admission,
+)
+
+
+class LimitedAsyncClient(httpx.AsyncClient):
+    """The process-lifetime upstream client: every request holds a limiter slot.
+
+    PERF-1: `send()` is the one method every httpx request path funnels
+    through (`request`, `get`, ...), so overriding it gates every upstream
+    request made with this client — `DatasetteClient`, the direct
+    `MetadataCache` read, and anything added later — including requests that
+    env-configured proxy mounts would route past a wrapped transport.
+
+    The slot is held for the whole exchange INCLUDING the body read (a
+    non-streaming `send()` reads the body before returning), so open
+    connections never exceed the limiter total. Each retry attempt in
+    `DatasetteClient._request_with_retry` is a separate `send()`, so the
+    retry back-off sleep holds no slot.
+    """
+
+    def __init__(self, *, upstream_limiter: UpstreamLimiter, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.upstream_limiter = upstream_limiter
+
+    async def send(self, request: httpx.Request, *, stream: bool = False, **kwargs):
+        if stream:
+            # A streamed response outlives send(); the slot would be released
+            # before the body is read. This connector reads JSON eagerly.
+            raise RuntimeError("streaming upstream responses is not supported")
+        async with self.upstream_limiter.slot(current_work_class()) as admission:
+            record_admission(admission)
+            return await super().send(request, stream=False, **kwargs)
 
 
 def build_headers() -> dict[str, str]:
@@ -19,18 +54,36 @@ def build_headers() -> dict[str, str]:
     return headers
 
 
-def build_http_client() -> httpx.AsyncClient:
-    """Single factory so tests can swap it for an ASGITransport-backed client."""
-    return httpx.AsyncClient(
+def build_upstream_limiter() -> UpstreamLimiter:
+    """The one limiter for this process's upstream client (config-sized)."""
+    return UpstreamLimiter(
+        total=config.UPSTREAM_MAX_CONCURRENCY,
+        direct_reserved=config.UPSTREAM_DIRECT_RESERVED,
+        background_max=config.UPSTREAM_BACKGROUND_MAX,
+    )
+
+
+def build_http_client(*, transport: httpx.AsyncBaseTransport | None = None) -> LimitedAsyncClient:
+    """Single factory for the process-lifetime upstream client.
+
+    `transport` is a test seam (instrumented / mock transports); production
+    passes nothing and gets httpx's pooled transport sized by `limits`.
+    """
+    return LimitedAsyncClient(
+        upstream_limiter=build_upstream_limiter(),
         base_url=config.UPSTREAM_URL,
         timeout=httpx.Timeout(connect=1.0, read=10.0, write=2.0, pool=2.0),
         limits=httpx.Limits(
-            # 150 covers worst-case with the fan_out_search semaphore(10):
-            # 10 concurrent search calls × 10 semaphore slots = 100 (search)
-            # + 40 non-search calls × 1 connection = 140 peak. 150 adds headroom.
-            max_connections=150,
-            max_keepalive_connections=20,
+            # PERF-1: the limiter admits at most UPSTREAM_MAX_CONCURRENCY
+            # requests process-wide, so the pool (limiter total + a small
+            # headroom for sockets still closing after a cancellation) is
+            # never the queue — a PoolTimeout cannot be caused by our own
+            # load. Keepalive matches the limiter total so steady load
+            # reuses connections instead of churning them.
+            max_connections=config.UPSTREAM_MAX_CONNECTIONS,
+            max_keepalive_connections=config.UPSTREAM_MAX_CONCURRENCY,
             keepalive_expiry=30.0,
         ),
         headers=build_headers(),
+        transport=transport,
     )

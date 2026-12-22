@@ -35,6 +35,12 @@ Design:
 - Reentrancy: an instance-level `_inflight` flag makes overlapping passes
   (interval elapsed while a pass still runs) no-ops, so a stalled upstream
   can never stack warm passes behind the connection pool.
+- Bounded (PERF-1): every warm request runs in the `background` class of
+  the process-wide upstream limiter — at most `UPSTREAM_BACKGROUND_MAX`
+  slots, never the direct reserve nor the search share, and it never waits.
+  A pass is skipped outright (`{"status": "skipped_busy"}`) while user work
+  is queued or the search share is exhausted; a target refused mid-pass is
+  recorded as `"skipped:busy"` (not a failure) and costs no upstream call.
 - Read-only: warm queries are the same read-only FTS SELECTs search issues.
   No write paths, no state — the connector's read-only guarantee is intact.
 
@@ -63,6 +69,7 @@ from mcp_zeeker.core.search import (
     fragment_sources_for,
     searchable_tables_for,
 )
+from mcp_zeeker.core.upstream_limiter import BACKGROUND, UpstreamBusy, upstream_work_class
 
 log = structlog.get_logger()
 
@@ -89,6 +96,20 @@ async def select_warm_targets(
         else []
     )
     return tables, fragments
+
+
+def _refused_for_user_traffic(exc: Exception) -> bool:
+    """True when the limiter refused this background request (PERF-1)."""
+    return isinstance(exc, UpstreamBusy) or isinstance(exc.__cause__, UpstreamBusy)
+
+
+def _user_traffic_waiting() -> bool:
+    """True while the upstream limiter says background work must yield."""
+    try:
+        limiter = DatasetteClient.current().upstream_limiter
+    except RuntimeError:
+        return False
+    return limiter is not None and limiter.under_user_load()
 
 
 class FtsWarmer:
@@ -127,6 +148,9 @@ class FtsWarmer:
                     [("_search", escaped), ("_size", "1")],
                 )
         except Exception as exc:
+            if _refused_for_user_traffic(exc):
+                outcomes[key] = "skipped:busy"
+                return
             outcomes[key] = f"failed:{type(exc).__name__}"
             log.warning(
                 "fts_warm_table_failed",
@@ -152,6 +176,9 @@ class FtsWarmer:
             sql, sql_params = build_maxp_sql(db, source, escaped, 1)
             await DatasetteClient.current().execute_sql(db, sql, sql_params)
         except Exception as exc:
+            if _refused_for_user_traffic(exc):
+                outcomes[key] = "skipped:busy"
+                return
             outcomes[key] = f"failed:{type(exc).__name__}"
             log.warning(
                 "fts_warm_table_failed",
@@ -166,40 +193,53 @@ class FtsWarmer:
         """Run one warm pass across every allowed database. Never raises.
 
         Returns a per-target outcome map keyed ``"<db>.<table>"`` with values
-        ``"ok"`` | ``"failed:<ErrorClass>"``. While a pass is already
-        running, the reentrancy gate returns ``{"status": "skipped"}``
-        without dispatching — warm queries are best-effort and must never
-        stack up behind the connection pool.
+        ``"ok"`` | ``"failed:<ErrorClass>"`` | ``"skipped:busy"`` (refused
+        by the upstream limiter because user work needed the capacity —
+        PERF-1). While a pass is already running, the reentrancy gate returns
+        ``{"status": "skipped"}`` without dispatching; while user traffic is
+        queued the pass returns ``{"status": "skipped_busy"}`` without
+        dispatching — warm queries are best-effort and must never stack up
+        behind user traffic or the connection pool.
         """
         if self._inflight:
             return {"status": "skipped"}
+        # PERF-1: yield to user traffic — skip the whole pass rather than
+        # queue behind it. The next interval tries again.
+        if _user_traffic_waiting():
+            log.info("fts_warm_pass_skipped", reason="user_load")
+            return {"status": "skipped_busy"}
         self._inflight = True
         try:
-            out: dict[str, str] = {}
-            escaped = self._escaped_warm_query()
-            for db in config.ALLOWED_DATABASES:
-                try:
-                    tables, fragments = await select_warm_targets(db)
-                except Exception as exc:
-                    # Discovery failure (upstream down, cache unbound, client
-                    # unbound) — skip the DB this pass; recorded so the pass
-                    # map stays honest.
-                    out[f"{db}.<discovery>"] = f"failed:{type(exc).__name__}"
-                    log.warning(
-                        "fts_warm_discovery_failed",
-                        database=db,
-                        error_class=type(exc).__name__,
-                    )
-                    continue
-                for table, preview, fts_table, fts_columns in tables:
-                    await self._warm_one_table(
-                        db, table, preview, (fts_table, fts_columns), escaped, out
-                    )
-                for source in fragments:
-                    await self._warm_one_fragment(db, source, escaped, out)
-            return out
+            with upstream_work_class(BACKGROUND):
+                return await self._warm_pass()
         finally:
             self._inflight = False
+
+    async def _warm_pass(self) -> dict[str, str]:
+        """One pass across every allowed database (background class)."""
+        out: dict[str, str] = {}
+        escaped = self._escaped_warm_query()
+        for db in config.ALLOWED_DATABASES:
+            try:
+                tables, fragments = await select_warm_targets(db)
+            except Exception as exc:
+                # Discovery failure (upstream down, cache unbound, client
+                # unbound) — skip the DB this pass; recorded so the pass
+                # map stays honest.
+                out[f"{db}.<discovery>"] = f"failed:{type(exc).__name__}"
+                log.warning(
+                    "fts_warm_discovery_failed",
+                    database=db,
+                    error_class=type(exc).__name__,
+                )
+                continue
+            for table, preview, fts_table, fts_columns in tables:
+                await self._warm_one_table(
+                    db, table, preview, (fts_table, fts_columns), escaped, out
+                )
+            for source in fragments:
+                await self._warm_one_fragment(db, source, escaped, out)
+        return out
 
     async def run_forever(self) -> None:
         """Immediate warm pass, then one pass per `FTS_WARMER_INTERVAL_S`,

@@ -25,6 +25,8 @@ import anyio
 import httpx
 import structlog
 
+from mcp_zeeker.core.upstream_limiter import DIRECT, upstream_work_class
+
 log = structlog.get_logger()
 
 _current: contextvars.ContextVar[MetadataCache | None] = contextvars.ContextVar(
@@ -87,7 +89,11 @@ class MetadataCache:
         below MUST NOT call .lower() — they read self._data[database] directly on
         a store that is already normalized.
         """
-        resp = await self._http.get(f"{self._upstream_url}/-/metadata.json")
+        # PERF-1: single-flight refresh shared by direct lookups — direct
+        # class, so it never queues behind search work (see
+        # DatabaseSummaryCache.get_database). Still one limiter slot.
+        with upstream_work_class(DIRECT):
+            resp = await self._http.get(f"{self._upstream_url}/-/metadata.json")
         resp.raise_for_status()
         raw = resp.json()
         normalized = {}
