@@ -2,6 +2,51 @@
 
 ## [Unreleased]
 
+### Fixed — Error messages, logs and protocol errors echoed caller input or internals; idle eviction could reset the daily limit (SAFE-1, COMPAT-1)
+
+Every error surface now returns a fixed literal plus `[request_id: <hex>]` (over
+HTTP), and third-party log records are redacted when they are created. Success
+payloads are unchanged: a strict 3171d2f client (unknown keys forbidden, legacy
+output schema) replays every scenario, and an old cursor is still accepted.
+
+- One mechanism in `ErrorEnrichmentMiddleware.on_call_tool` renders every tool
+  failure: framework argument validation, unknown tool, catalogued `ToolError`s
+  (passed through, request ID appended) and any other `Exception` (upstream
+  failure → `upstream_unavailable` literal, anything else → `Tool call failed`;
+  the server log gets only the tool name and exception class). Cancellation and
+  other `BaseException`s propagate untouched.
+- `resources/read`, unknown JSON-RPC methods and malformed HTTP bodies get fixed
+  messages (`docs/errors.md`, "Protocol-level errors").
+- Third-party stdlib loggers (`fastmcp`, `mcp`, `sse_starlette`, `httpx`,
+  `httpcore`, `uvicorn`, `starlette`, `anyio`, `h11`): no tracebacks, no debug
+  payloads, `mcp.*` arguments redacted, query strings stripped from httpx and
+  uvicorn access lines, client address cut to the IP prefix. `clientInfo`
+  strings in `session_start` / `first_request` are cut to 64 characters.
+- Rate limiter: a bucket holding today's count is no longer swept by the 15-minute
+  idle TTL (a client could pause and come back with a fresh 5,000). Limits are
+  unchanged; memory stays bounded by `RATE_STORE_CAP`.
+- `docs/errors.md`: six databases (was "four"), the real 429 body, the tool-error
+  wire shape, every literal, and a "What a client can rely on" section.
+
+Migration — error text that changed (clients matching on the old text must update;
+the code prefix is unchanged wherever there was one):
+
+| Surface | Before | After |
+|---------|--------|-------|
+| Unknown/hidden database | `unknown_database: Database not found: <name>` | `unknown_database: Database not found` |
+| Unknown/hidden table | `unknown_table: Table not found: <database>.<name>` | `unknown_table: Table not found` |
+| Unknown/hidden column | `unknown_column: Column not found: <database>.<table>.<name>` | `unknown_column: Column not found` |
+| `list_tables` upstream failure | `Error calling tool 'list_tables': <upstream exception text>` | `upstream_unavailable: upstream call failed` |
+| Argument validation | pydantic text quoting the value, key and a docs URL | `invalid_query: unknown argument` / `invalid_query: missing required argument` / `invalid_query: invalid argument value` / `invalid_filter_op: unsupported filter operator` / `invalid_cursor: cursor is malformed` |
+| Unknown tool | `Unknown tool: '<name>'` | `invalid_query: Unknown tool` |
+| Unexpected exception in a tool | `Error calling tool '<name>': <exception text>` | `upstream_unavailable: upstream call failed` (upstream fault) or `Tool call failed` |
+| `resources/read` | `Resource not found: '<uri>'`, `data: {"uri": …}` | `invalid_query: Unknown resource` (no `data`) |
+| Unknown method | `Method not found`, `data: "<method>"` | `Method not found [request_id: …]` (no `data`) |
+| Malformed body (HTTP 400) | `Validation error: <pydantic text quoting the body>` / `Parse error: <detail>` | `Invalid JSON-RPC message [request_id: …]` / `Parse error [request_id: …]` |
+
+The frozen goldens are untouched; the four changed error goldens are listed in
+`tests/fixtures/contract/expected_corrections.json`.
+
 ### Added — Collection directory: `list_databases(view="collections")` (CAT-2, SRCH-2, PERF-1)
 
 `list_databases` takes four optional arguments: `view` (`databases`, the default, or
