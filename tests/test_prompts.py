@@ -327,3 +327,22 @@ def test_prompt_error_literals_use_only_catalog_codes():
         assert sep and code in CATALOG, literal
     assert ": " not in ee._PROMPT_RENDER_FAILED
     assert ee._PROMPT_RENDER_FAILED.split(" ")[0] not in CATALOG
+
+
+def test_cookies_fetch_advice_matches_fetch_behaviour():
+    """`fetch` returns non-heavy columns only (retrieval.fetch drops HEAVY_COLUMNS),
+    and `cookies.why_it_matters` is heavy, so the prompt must not promise the full row."""
+    from mcp_zeeker import config
+
+    assert "why_it_matters" in config.HEAVY_COLUMNS
+    step = COOKIES_INSTRUCTIONS.partition("\n4. ")[2]
+    assert "fetch()" in step
+    assert "full row" not in COOKIES_INSTRUCTIONS
+    assert "`why_it_matters`" in step and "`columns`" in step
+
+
+def test_cookies_source_url_is_not_promised_to_be_a_judgment():
+    """A cookie's source_url is 'URL to the full source document' and item_type is
+    only 'e.g. judgment', so the prompt must not say it always leads to a judgment."""
+    assert "follow the `source_url` to the judgment itself" not in COOKIES_INSTRUCTIONS
+    assert "underlying source" in COOKIES_INSTRUCTIONS
