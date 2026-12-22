@@ -193,6 +193,13 @@ class ErrorEnrichmentMiddleware(Middleware):
     """
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):
+        # Contract with layers beneath (tests/test_protocol_surfaces.py):
+        # - `Exception` only: CancelledError / anyio cancellation and every other
+        #   BaseException propagate untouched so limiter slots and admission
+        #   permits drain;
+        # - a ToolError already carrying a catalogue prefix (e.g. a deadline
+        #   layer's `query_timeout: ...`) passes through, plus the request ID;
+        # - TimeoutError is not special-cased: it gets the generic literal.
         try:
             return await call_next(context)
         except (NotFoundError, DisabledError):
