@@ -77,6 +77,17 @@ def url_column_for(database: str, table: str) -> str | None:
     return config.URL_COLUMNS.get(f"{database}.{table}")
 
 
+def public_fields(database: str, table: str) -> frozenset[str]:
+    """Declared fields of `database.table` minus withheld identifiers: the
+    most any output for that table (row, preview, citation) may read. Pure
+    config — upstream presence narrows this further in `public_surface`.
+    Empty for an undeclared table."""
+    decl = config.CATALOG.table(database, table)
+    if decl is None:
+        return frozenset()
+    return frozenset(decl.fields) - hidden_columns_for(database, table)
+
+
 # ---------------------------------------------------------------------------
 # PUB-1 — the public surface resolver (declared ∩ upstream-visible)
 # ---------------------------------------------------------------------------
