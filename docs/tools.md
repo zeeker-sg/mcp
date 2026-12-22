@@ -387,8 +387,12 @@ instructions.
 | Name | Type | Required | Default | Constraints | Description |
 |------|------|----------|---------|-------------|-------------|
 | `query` | string | yes | — | Non-empty | Full-text query. Terms are AND-ed (all must appear, any order); wrap the whole query in double quotes for an exact adjacent phrase. FTS5 operators are escaped server-side and matched literally |
-| `databases` | array | no | `null` | — | Optional subset of databases to search. Defaults to all configured databases. |
+| `databases` | array | no | `null` | — | Optional subset of databases to search. Omitted searches the default core scope (`zeeker-judgements`, `sglawwatch`, `sg-law-cookies`); `pdpc`, `sg-gov-newsrooms` and `sg-parliament` are searched only when listed. |
 | `limit` | integer | no | `20` | 1–100 | Max rows to return |
+
+`pagination.failed_tables` counts search targets that failed or timed out. When it is
+greater than 0 the results are incomplete — clients (including older ones that ignore
+other fields) should treat them as such and retry with a narrower `databases` scope.
 
 ### Example call
 
