@@ -304,9 +304,14 @@ async def test_license_is_index_scope_and_conflict_is_surfaced(no_upstream_clien
     news = rows["newsrooms"]
     assert news["index_license_status"] == "conflicting"
     assert any("conflict" in s.lower() for s in news["limitations"])
-    assert (
-        news["text_policy"] == "unconfirmed"
-    )  # an index licence is never a grant over source text
+    # EVID-1: conflicting terms. The directory shows the same non-granting
+    # licence that newsroom rows are served with, never the configured index
+    # licence, and the feeds' reviewed text policy.
+    assert news["index_license"] == config.LICENSES["sg-gov-newsrooms"][0]
+    assert news["index_license"] == config.LICENSE_UNCONFIRMED[0]
+    assert "CC-BY" not in news["index_license"]
+    assert news["index_license_url"] is None
+    assert news["text_policy"] == "process-only"
     assert rows["judgments"]["index_license"] == "CC-BY-4.0"
     assert rows["judgments"]["text_policy"] == "process-only"
     assert rows["hansard"]["index_license_url"] == "https://www.parliament.gov.sg/terms-of-use"

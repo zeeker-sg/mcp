@@ -28,7 +28,10 @@ Catalog revision `2026-12-23.1`.
 - **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
   conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
   rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
-  policy is `process-only` and its summaries are withheld by default.
+  policy is `process-only` and its summaries are withheld by default. The collection
+  directory (`list_databases(view="collections")`) shows the same non-granting wording in
+  `index_license` for the `newsrooms` collection, with `index_license_url: null` and
+  `index_license_status: "conflicting"`, so the directory and the rows agree.
 
 #### Migration notes
 
