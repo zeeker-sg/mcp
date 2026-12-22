@@ -54,7 +54,13 @@ from pydantic import BeforeValidator, Field
 
 from mcp_zeeker import config
 from mcp_zeeker.core import fragment_join  # Phase 5 / D5-01 — sole delegation point
-from mcp_zeeker.core.citation import placeholder_columns, synthesize_citation
+from mcp_zeeker.core.citation import (
+    citation_input_columns,
+    citation_locator_column,
+    citation_locator_missing,
+    placeholder_columns,
+    synthesize_citation,
+)
 from mcp_zeeker.core.config_lookup import url_column_for
 from mcp_zeeker.core.cursor import (
     canonical_shape_str,
@@ -65,6 +71,7 @@ from mcp_zeeker.core.cursor import (
 )
 from mcp_zeeker.core.datasette_client import DatasetteClient, UpstreamCallFailed
 from mcp_zeeker.core.envelope import Envelope, Pagination
+from mcp_zeeker.core.errors import raise_upstream_unavailable
 from mcp_zeeker.core.filter_compiler import Filter, compile_filters
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
@@ -359,15 +366,17 @@ async def query_table(
     # for every currently-templated table (verified by tests/test_citation_synthesis.py).
     # Belt-and-suspenders: intersect with `visible` so a template referencing a
     # hidden or unknown column cannot smuggle it into the upstream `_col=`.
-    template_for_aug = config.CITATION_TEMPLATES.get(
-        (database, table), config.DEFAULT_CITATION_TEMPLATE
-    )
-    placeholder_cols = placeholder_columns(template_for_aug)
+    # EVID-1: citation inputs include the declared locator column
+    # (config.CITATION_LOCATOR_COLUMNS), fetched even on the default path.
+    placeholder_cols = citation_input_columns(database, table)
     if columns is not None:
         caller_cols = set(light_to_emit) | set(heavy_to_emit)
         added_columns: set[str] = (placeholder_cols - caller_cols) & visible
     else:
         added_columns = set()
+        locator_col = citation_locator_column(database, table)
+        if locator_col is not None and locator_col in visible and locator_col not in light_to_emit:
+            added_columns.add(locator_col)
 
     # Step 8: build sort param (D3-08, Datasette _sort / _sort_desc mapping)
     #
@@ -543,8 +552,15 @@ async def query_table(
     #     reshape so every row in this response shares the same instant
     #     (D6-09 single-timestamp-per-tool-call).
     retrieved_at_for_call = get_tool_started_at()
+    upstream_rows = result.get("rows", []) or []
+    # EVID-1: a row that cannot be cited fails the whole call explicitly —
+    # never a timestamp-only citation, never a silently dropped row. Fixed
+    # literal; the log binds identifiers only (INJ-05).
+    if any(citation_locator_missing(database, table, r) for r in upstream_rows):
+        log.warning("query_table_uncitable_row", database=database, table=table)
+        raise_upstream_unavailable()
     reshaped: list[dict] = []
-    for upstream_row in result.get("rows", []) or []:
+    for upstream_row in upstream_rows:
         row: dict = {c: upstream_row[c] for c in light_to_emit if c in upstream_row}
         if heavy_to_emit:
             retrieved = {c: upstream_row[c] for c in heavy_to_emit if c in upstream_row}

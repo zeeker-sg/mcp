@@ -70,7 +70,43 @@ def synthesize_citation(database: str, table: str, row: dict, retrieved_at: date
         row.get("paragraph_number") or ""
     ).strip():
         template = template.replace(" at [{paragraph_number}]", "")
+    for field, segment in config.CITATION_OPTIONAL_SEGMENTS.get((database, table), {}).items():
+        if _is_blank(row.get(field)):
+            template = template.replace(segment, "")
     return template.format_map(_SafeDict(row, retrieved_at))
+
+
+def _is_blank(value: object) -> bool:
+    return value is None or not str(value).strip()
+
+
+def citation_locator_column(database: str, table: str) -> str | None:
+    """The column a row of `database.table` must carry to be citable, or None.
+
+    EVID-1: sole reader of `config.CITATION_LOCATOR_COLUMNS`. Tables without a
+    declaration keep their existing behaviour.
+    """
+    return config.CITATION_LOCATOR_COLUMNS.get((database, table))
+
+
+def citation_locator_missing(database: str, table: str, row: dict) -> bool:
+    """True when `row` lacks the declared source locator (blank, whitespace or
+    NULL), so no safe citation can be built for it. Callers fail the retrieval
+    call or the search target explicitly instead of emitting the row."""
+    locator = citation_locator_column(database, table)
+    return locator is not None and _is_blank(row.get(locator))
+
+
+def citation_input_columns(database: str, table: str) -> set[str]:
+    """Upstream columns a `_citation` for `database.table` needs: the
+    template's placeholders plus the declared locator column. Callers fetch
+    these internally and strip any the caller did not request."""
+    template = config.CITATION_TEMPLATES.get((database, table), config.DEFAULT_CITATION_TEMPLATE)
+    columns = placeholder_columns(template)
+    locator = citation_locator_column(database, table)
+    if locator is not None:
+        columns.add(locator)
+    return columns
 
 
 def placeholder_columns(template: str) -> set[str]:

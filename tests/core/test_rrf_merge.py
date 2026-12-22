@@ -272,3 +272,34 @@ async def test_flag_bm25_keeps_round_robin_merge(
     assert [r["title"] for r in rows] == ["A1", "XB", "XA", "B1"]
     for r in rows:
         assert "_fused_score" not in r
+
+
+def test_rrf_never_merges_rows_within_one_list() -> None:
+    """EVID-1: two records of ONE table sharing a url are distinct records —
+    both survive fusion. Fusion across lists (passage → parent) still
+    collapses the shared url into one row."""
+
+    def _r(title: str, url: str, table: str) -> dict:
+        return {"title": title, "url": url, "database": "pdpc", "table": table}
+
+    shared = "https://p.test/shared"
+    merged = _rrf_merge(
+        {
+            ("pdpc", "guidance_by_topic"): [
+                _r("first", shared, "guidance_by_topic"),
+                _r("second", shared, "guidance_by_topic"),
+            ],
+        },
+        limit=10,
+    )
+    assert sorted(r["title"] for r in merged) == ["first", "second"]
+
+    fused = _rrf_merge(
+        {
+            ("dbA", "t1"): [_r("parent", shared, "t1")],
+            ("dbA", "t1_fragments→t1"): [_r("passage", shared, "t1")],
+        },
+        limit=10,
+    )
+    assert [r["title"] for r in fused] == ["parent"]
+    assert fused[0]["_fused_score"] == pytest.approx(2 / 61)

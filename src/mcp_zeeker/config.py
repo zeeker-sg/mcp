@@ -205,6 +205,11 @@ LIGHT_COLUMNS: dict[str, list[str]] = {
         "content_type",
         "char_count",
     ],
+    # PDPC guidance (EVID-1). Metadata only: `summary` has no reviewed text
+    # policy yet, so it stays out of the default projection and search preview
+    # (still reachable with an explicit columns=["summary"], as before).
+    "pdpc.guidance_by_topic": ["title", "topic", "published_date", "page_url", "pdf_url"],
+    "pdpc.regulatory_guidance": ["title", "topic", "published_date", "page_url", "pdf_url"],
     # sg-gov-newsrooms tables (uniform schema)
     "sg-gov-newsrooms.acra_news": ["title", "published_date", "category", "source_url", "summary"],
     "sg-gov-newsrooms.agc_news": ["title", "published_date", "category", "source_url", "summary"],
@@ -300,6 +305,18 @@ TABLE_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "enforcement_decisions_fragments": (
             "Paragraph-level fragments of PDPC enforcement decision documents."
         ),
+        "guidance_by_topic": (
+            "PDPC guidance by topic: publications, templates and checklists "
+            "(for example the Deemed Consent Checklist). Recommendations, not "
+            "enforcement findings. Cite page_url; pdf_url is often empty. For a "
+            "known document use query_table with an exact filter on title."
+        ),
+        "regulatory_guidance": (
+            "PDPC regulatory guidance: advisory guidelines, practical guidance and "
+            "industry-led guidelines. Recommendations, not enforcement findings. "
+            "Cite page_url. For a known document use query_table with an exact "
+            "filter on title."
+        ),
     },
     "zeeker-judgements": {
         "judgments_fragments": "Paragraph-level fragments of Singapore court judgment documents.",
@@ -363,7 +380,21 @@ COLUMN_DESCRIPTIONS: dict[str, dict[str, dict[str, str]]] = {
             "decision_url": "URL to the full decision on PDPC website",
             "penalty_amount": "Financial penalty amount in SGD (null if no financial penalty)",
             "summary": "Brief summary of the enforcement action",
-        }
+        },
+        "guidance_by_topic": {
+            "title": "Title of the guidance document, as PDPC publishes it",
+            "topic": "PDPC's grouping (e.g. Publications, Templates)",
+            "published_date": "Date PDPC published the guidance (YYYY-MM-DD)",
+            "page_url": "The guidance on PDPC's website — the link to cite",
+            "pdf_url": "PDF of the guidance, when PDPC links one (often empty)",
+        },
+        "regulatory_guidance": {
+            "title": "Title of the guidance document, as PDPC publishes it",
+            "topic": "Kind of guidance (e.g. Practical Guidance, Industry-led Guidelines)",
+            "published_date": "Date PDPC published the guidance (YYYY-MM-DD)",
+            "page_url": "The guidance on PDPC's website — the link to cite",
+            "pdf_url": "PDF of the guidance, when PDPC links one (may be empty)",
+        },
     },
     "sg-law-cookies": {
         "cookies": {
@@ -653,6 +684,11 @@ CITATION_TEMPLATES: dict[tuple[str, str], str] = {
     ("pdpc", "enforcement_decisions"): (
         "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}"
     ),
+    # EVID-1: page_url is the locator; pdf_url is often empty and never needed.
+    ("pdpc", "guidance_by_topic"): "PDPC guidance: {title} ({published_date}) — {page_url}",
+    ("pdpc", "regulatory_guidance"): (
+        "PDPC regulatory guidance: {title} ({published_date}) — {page_url}"
+    ),
     ("sg-gov-newsrooms", "acra_news"): ("{title} ({category}, {published_date}) — {source_url}"),
     ("sg-gov-newsrooms", "agc_news"): ("{title} ({category}, {published_date}) — {source_url}"),
     ("sg-gov-newsrooms", "ccs_news"): ("{title} ({category}, {published_date}) — {source_url}"),
@@ -669,6 +705,24 @@ CITATION_TEMPLATES: dict[tuple[str, str], str] = {
     ("sg-law-cookies", "cookies"): "{headline} ({date}) — {source_url}",
     ("sg-law-cookies", "judgment_issues"): "{citation} — {question} ({date}) — {source_url}",
     ("sg-law-cookies", "judgments"): "{case_name} {citation} ({court}, {date}) — {source_url}",
+}
+
+# Template segments dropped when their field is blank, so a missing date never
+# renders as "()". Keyed like CITATION_TEMPLATES → {field: exact segment}.
+CITATION_OPTIONAL_SEGMENTS: dict[tuple[str, str], dict[str, str]] = {
+    ("pdpc", "guidance_by_topic"): {"published_date": " ({published_date})"},
+    ("pdpc", "regulatory_guidance"): {"published_date": " ({published_date})"},
+}
+
+# EVID-1: tables whose rows cannot be cited without a source locator. A row
+# whose locator column is blank or NULL fails the query_table call, or counts
+# its search target as failed — never a timestamp-only or locator-less
+# citation, never a silently dropped row. The locator column is fetched
+# internally even under a narrow projection. Only the two guidance tables are
+# declared so far; other tables keep their current behaviour pending review.
+CITATION_LOCATOR_COLUMNS: dict[tuple[str, str], str] = {
+    ("pdpc", "guidance_by_topic"): "page_url",
+    ("pdpc", "regulatory_guidance"): "page_url",
 }
 
 # ---------------------------------------------------------------------------
@@ -907,7 +961,32 @@ SEARCH_PREVIEW_OVERRIDES: dict[str, dict[str, str | None]] = {
     "zeeker-judgements.citation_principles": {
         "title": None,
     },
+    # pdpc guidance (EVID-1) — page_url is not a default URL candidate, so
+    # without these entries both tables dropped out of search before dispatch.
+    # Mapped per table on purpose: adding page_url to SEARCH_PREVIEW_DEFAULTS
+    # would silently change resolution for every table. summary is suppressed
+    # until the guidance text policy is reviewed.
+    "pdpc.guidance_by_topic": {
+        "date": "published_date",
+        "summary": None,
+        "url": "page_url",
+    },
+    "pdpc.regulatory_guidance": {
+        "date": "published_date",
+        "summary": None,
+        "url": "page_url",
+    },
 }
+
+# Searchable tables whose `match_context` extract is suppressed (always null)
+# because their text policy has not been reviewed. The snippet is not even
+# computed upstream for these tables. Keyed "<db>.<table>".
+SEARCH_SNIPPET_SUPPRESSED: frozenset[str] = frozenset(
+    {
+        "pdpc.guidance_by_topic",
+        "pdpc.regulatory_guidance",
+    }
+)
 
 # D4-06: wall-clock budget (seconds) for the whole per-search upstream
 # fan-out. Targets that have not answered when it expires are cancelled;
@@ -1059,16 +1138,12 @@ SEARCH_FRAGMENT_SOURCES: dict[str, dict[str, str]] = {
         "parent_link": "parent_id",
         "parent_key": "id",
     },
-    "pdpc.guidance_by_topic_fragments": {
-        "parent_table": "guidance_by_topic",
-        "parent_link": "parent_id",
-        "parent_key": "id",
-    },
-    "pdpc.regulatory_guidance_fragments": {
-        "parent_table": "regulatory_guidance",
-        "parent_link": "parent_id",
-        "parent_key": "id",
-    },
+    # pdpc.guidance_by_topic_fragments and pdpc.regulatory_guidance_fragments
+    # (link column `parent_id` → parent `id`) are deliberately NOT listed.
+    # Their passage routes were inert only because the parents had no
+    # resolvable preview; EVID-1 forbids activating a new passage path until
+    # the guidance text policy and parent joins pass data-steward review.
+    # Re-add them here once that review is recorded.
     "sglawwatch.about_singapore_law_fragments": {
         "parent_table": "about_singapore_law",
         "parent_link": "item_id",

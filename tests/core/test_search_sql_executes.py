@@ -486,6 +486,11 @@ def test_bm25_sql_snippet_quotes_the_match(key: str) -> None:
     )
     rows = _rows(con, sql, params)
 
+    if key in config.SEARCH_SNIPPET_SUPPRESSED:
+        # No reviewed text policy: the extract is not computed upstream.
+        assert rows and rows[0]["_snippet"] is None
+        assert "snippet(" not in sql
+        return
     assert rows and _MATCHING_TERM in rows[0]["_snippet"]
 
 
