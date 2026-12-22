@@ -1433,8 +1433,13 @@ def _rrf_merge(
 
     Document identity ACROSS lists is the row's `url` value when non-null —
     the same document can surface from multiple lists (critical once Phase 3
-    adds fragment lists), and a doc appearing in several sources accumulates
-    contributions from each, ranking it higher. Rows with a null `url` are
+    adds fragment lists), and a doc appearing in several lists accumulates
+    contributions from each, ranking it higher. EVID-1: with
+    config.SEARCH_RRF_SEPARATE_SOURCES on (default) the identity is
+    (fusion group, url) — the group is the row's own table unless the catalog
+    declares otherwise — so a passage fuses into its parent record while
+    different tables (a summary and the judgment it links to) never fuse;
+    off restores the URL-only identity exactly. Rows with a null `url` are
     their own identity (keyed by object id — an int, so it can never collide
     with a str url key) and NEVER merge with anything. Within ONE list, only
     the first row with a given url takes part in fusion for tables listed in
@@ -1458,6 +1463,13 @@ def _rrf_merge(
     # identity → {"row": best-ranked row, "score": running RRF sum,
     #             "best_rank": best (lowest) rank seen for this doc}
     fused: dict[object, dict] = {}
+    # EVID-1 / SRCH-1: with the switch on (default) a URL identifies a record
+    # only within its fusion group (config.SEARCH_RRF_FUSION_KEYS — by
+    # default the row's own table, so a passage still fuses into its parent
+    # record but a summary never fuses into the judgment it links to). Off =
+    # the 3171d2f URL-only identity, exactly.
+    separate = config.SEARCH_RRF_SEPARATE_SOURCES
+    groups = config.SEARCH_RRF_FUSION_KEYS
     for (list_db, list_table), rows in rows_by_table.items():
         distinct = f"{list_db}.{list_table}" in config.SEARCH_RRF_DISTINCT_WITHIN_LIST
         seen_in_list: set[str] = set()
@@ -1471,7 +1483,11 @@ def _rrf_merge(
             if url is None or (distinct and url in seen_in_list):
                 identity: object = id(row)
             else:
-                identity = url
+                if separate:
+                    key = f"{row.get('database')}.{row.get('table')}"
+                    identity = (groups.get(key, key), url)
+                else:
+                    identity = url
                 seen_in_list.add(url)
             contribution = 1.0 / (k + rank)
             entry = fused.get(identity)
@@ -1482,15 +1498,31 @@ def _rrf_merge(
                 if rank < entry["best_rank"]:
                     entry["row"] = row
                     entry["best_rank"] = rank
-    ordered = sorted(
-        fused.values(),
-        key=lambda e: (
-            -e["score"],
-            e["row"].get("url") or "",
-            e["row"].get("database") or "",
-            e["row"].get("table") or "",
-        ),
-    )
+    if separate:
+        # Same order as below, except that an exact score tie at one URL
+        # lists the primary record (a court's, regulator's, agency's or
+        # Parliament's own) before rows written about it (SRCH-1).
+        primary = config.SEARCH_PRIMARY_SOURCE_TABLES
+        ordered = sorted(
+            fused.values(),
+            key=lambda e: (
+                -e["score"],
+                e["row"].get("url") or "",
+                f"{e['row'].get('database')}.{e['row'].get('table')}" not in primary,
+                e["row"].get("database") or "",
+                e["row"].get("table") or "",
+            ),
+        )
+    else:
+        ordered = sorted(
+            fused.values(),
+            key=lambda e: (
+                -e["score"],
+                e["row"].get("url") or "",
+                e["row"].get("database") or "",
+                e["row"].get("table") or "",
+            ),
+        )
     out: list[dict] = []
     for entry in ordered[:limit]:
         row = entry["row"]
