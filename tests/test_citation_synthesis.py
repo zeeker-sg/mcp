@@ -473,3 +473,111 @@ async def test_citation_populated_under_narrow_columns_projection(
         f"retrieved_content.content_text missing or wrong: {rc!r}"
     )
     assert "_policy" in rc, f"_policy missing from retrieved_content: {rc!r}"
+
+@pytest.mark.parametrize("paragraph_number", [None, "", " "])
+def test_principle_citation_omits_empty_pinpoint(paragraph_number) -> None:
+    url = "https://elit.example.test/citing-case"
+    row = {
+        "cited_case": "Foo v Bar",
+        "citing_citation": "[2026] SGCA 1",
+        "paragraph_number": paragraph_number,
+        "source_url": url,
+    }
+    assert synthesize_citation(
+        "zeeker-judgements", "citation_principles", row, _FROZEN
+    ) == (f"Foo v Bar as cited in [2026] SGCA 1 — {url}")
+    row["paragraph_number"] = "17"
+    assert "at [17]" in synthesize_citation(
+        "zeeker-judgements", "citation_principles", row, _FROZEN
+    )
+
+
+@pytest.mark.parametrize(
+    "columns", [None, ["key_principle"], ["key_principle", "source", "caution"]]
+)
+async def test_principle_warning_survives_projection(
+    mcp_client,
+    bound_datasette_client_for_citation,
+    bound_metadata_cache,
+    httpx_mock,
+    passthrough_retrieved_at_middleware,
+    columns,
+) -> None:
+    db, table = "zeeker-judgements", "citation_principles"
+    await bound_metadata_cache.force_refresh()
+    stub = {
+        "cited_case": "Foo v Bar",
+        "citing_citation": "[2026] SGCA 1",
+        "paragraph_number": None,
+        "source_url": "https://elit.example.test/citing-case",
+        "source": "sg-legalcite",
+        "caution": "Unverified benchmark annotation.",
+        "key_principle": "Synthetic annotation.",
+    }
+    httpx_mock.add_response(
+        url=_db_url(db),
+        json={
+            "tables": [
+                {
+                    "name": table,
+                    "hidden": False,
+                    "count": 1,
+                    "columns": list(stub),
+                    "primary_keys": [],
+                    "fts_table": None,
+                }
+            ]
+        },
+        is_reusable=True,
+    )
+    httpx_mock.add_response(
+        url=_zeeker_schemas_url(db),
+        json={
+            "columns": [
+                "resource_name",
+                "schema_version",
+                "schema_hash",
+                "column_definitions",
+                "created_at",
+                "updated_at",
+            ],
+            "rows": [],
+        },
+        is_reusable=True,
+    )
+
+    def project(request):
+        selected = request.url.params.get_list("_col")
+        assert len(selected) == len(set(selected))
+        if columns is not None:
+            assert {"key_principle", "source", "caution"} <= set(selected)
+        return httpx.Response(
+            200,
+            json={
+                "rows": [{col: stub[col] for col in selected}],
+                "columns": selected,
+                "next": None,
+                "truncated": False,
+            },
+        )
+
+    httpx_mock.add_callback(project, url=_table_url_re(db, table))
+    args = {"database": db, "table": table, "limit": 1}
+    if columns is not None:
+        args["columns"] = columns
+    result = await mcp_client.call_tool("query_table", args)
+    assert not result.is_error, result.content
+    row = result.structured_content["data"][0]
+    assert row["source"] == stub["source"]
+    assert row["caution"] == stub["caution"]
+    assert any(
+        stub["caution"] in getattr(block, "text", "") for block in result.content
+    )
+    assert "at []" not in row["_citation"]
+    assert stub["source_url"] in row["_citation"]
+    assert "key_principle" not in row
+    if columns is None:
+        assert "retrieved_content" not in row
+    else:
+        assert row["retrieved_content"]["key_principle"] == stub["key_principle"]
+        assert row["retrieved_content"]["_policy"]["redistribution"] == "process-only"

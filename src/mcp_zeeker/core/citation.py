@@ -66,6 +66,10 @@ def synthesize_citation(database: str, table: str, row: dict, retrieved_at: date
     query, so per-fragment citation is not load-bearing).
     """
     template = config.CITATION_TEMPLATES.get((database, table), config.DEFAULT_CITATION_TEMPLATE)
+    if (database, table) == ("zeeker-judgements", "citation_principles") and not str(
+        row.get("paragraph_number") or ""
+    ).strip():
+        template = template.replace(" at [{paragraph_number}]", "")
     return template.format_map(_SafeDict(row, retrieved_at))
 
 

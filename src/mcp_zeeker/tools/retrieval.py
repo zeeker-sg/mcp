@@ -335,6 +335,17 @@ async def query_table(
         light_to_emit = [c for c in columns if c not in config.HEAVY_COLUMNS]
         heavy_to_emit = [c for c in columns if c in config.HEAVY_COLUMNS]
 
+    # Keep the stored provenance and warning beside any requested principle,
+    # including narrow projections. Never bypass column visibility.
+    if (database, table) == ("zeeker-judgements", "citation_principles") and (
+        "key_principle" in heavy_to_emit
+    ):
+        light_to_emit.extend(
+            col
+            for col in ("source", "caution")
+            if col in visible and col not in light_to_emit
+        )
+
     # Step 7.7 (D6.1-02 / Finding #2): transparent citation-column augmentation.
     # When the caller narrows `columns=` past a template-referenced placeholder
     # column, the synthesized `_citation` rendered as e.g. `"  (, ) — "` because
