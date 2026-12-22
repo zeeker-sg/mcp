@@ -46,7 +46,20 @@ def virtual_now() -> float:
     return asyncio.get_running_loop().time()
 
 
-def run_virtual(make: Callable[[], Awaitable[T]]) -> T:
-    """Run `make()` to completion on a fresh virtual-time loop."""
+# Virtual seconds after which a scenario is declared hung. A task that waits
+# for something that never happens (a regression in a deadline, a leaked
+# permit) leaves the loop with no timer: without this bound it would spin
+# forever; with it, virtual time jumps here at once and the test fails.
+VIRTUAL_LIMIT_S: float = 7 * 24 * 3600.0
+
+
+def run_virtual(make: Callable[[], Awaitable[T]], *, limit_s: float = VIRTUAL_LIMIT_S) -> T:
+    """Run `make()` to completion on a fresh virtual-time loop; raise
+    TimeoutError if it has not finished after `limit_s` virtual seconds."""
+
+    async def bounded() -> T:
+        async with asyncio.timeout(limit_s):
+            return await make()
+
     with asyncio.Runner(loop_factory=VirtualClockLoop) as runner:
-        return runner.run(make())  # type: ignore[arg-type]
+        return runner.run(bounded())
