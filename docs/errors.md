@@ -19,7 +19,7 @@ rate-limit middleware **before** any tool is called — it is never a ToolError.
 | `not_found` | `core/visibility.py:raise_not_found` | `fetch` called with a URL that matches no row | No record was found at the given URL |
 | `query_timeout` | `core/errors.py:raise_query_timeout` (raised by `core/middleware/deadline.py`) | A `list_tables`, `describe_table`, `query_table` or `fetch` call ran past its request deadline (see [Deadlines and busy search capacity](#deadlines-and-busy-search-capacity)) | The call did not finish within the server's time budget |
 | `rate_limited` | `core/middleware/rate_limit.py` (ASGI 429 body only — **never a ToolError**) | Request count exceeds burst, sustained, or daily limit | See [Rate Limits](rate-limits.md) for retry semantics |
-| `upstream_unavailable` | `core/errors.py:raise_upstream_unavailable`, `core/errors.py:raise_search_unavailable`, `core/errors.py:raise_search_shed`, `core/errors.py:raise_search_deadline`, `tools/retrieval.py:263,493,716` | Upstream Datasette returned 5xx, timed out or failed after retry; no planned `search` target completed (see [Search with no completed target](#search-with-no-completed-target)); or a `search` could not be started or finished in time (see [Deadlines and busy search capacity](#deadlines-and-busy-search-capacity)) | The upstream data source is temporarily unavailable, or the server is too busy to run the search right now |
+| `upstream_unavailable` | `core/errors.py:raise_upstream_unavailable`, `core/errors.py:raise_search_unavailable`, `core/errors.py:raise_search_shed`, `core/errors.py:raise_search_deadline`, `core/middleware/error_enrichment.py` (an upstream failure that escapes a tool) | Upstream Datasette returned 5xx, timed out or failed after retry; no planned `search` target completed (see [Search with no completed target](#search-with-no-completed-target)); or a `search` could not be started or finished in time (see [Deadlines and busy search capacity](#deadlines-and-busy-search-capacity)) | The upstream data source is temporarily unavailable, or the server is too busy to run the search right now |
 
 ## Error Response Shape
 
@@ -63,6 +63,26 @@ Every message is a fixed literal. The ones a client is most likely to see:
 
 `not_found` and `unsupported_table_for_fetch` name the `database.table` the caller asked
 for; they are raised only after both names have been validated as public.
+
+The other literals, by tool:
+
+| Text (before the request-ID suffix) | When |
+|-------------------------------------|------|
+| `invalid_cursor: cursor does not match current request shape` | A `query_table` or directory cursor used with a different table, filter, sort, `limit`, `q`, view or catalog revision |
+| `invalid_cursor: keyset cursor is malformed` | A fragment-join (`*_fragments`) cursor that does not decode |
+| `invalid_filter_op: filter operator not in supported set` | Defense in depth behind schema validation of `op` |
+| `invalid_filter_op: value required for this operator` | A comparison operator without a `value` |
+| `invalid_filter_op: in/notin value must be a flat list of str/int/float` | `in` / `notin` with a non-list or nested value |
+| `invalid_filter_op: value not coercible for operator` | A numeric or date comparison whose value cannot be converted |
+| `invalid_filter_op: limit must be between 1 and 200` | `query_table` `limit` out of range |
+| `invalid_filter_op: limit exceeds fragment-join cap of 100` | `query_table` on a `*_fragments` table with `limit` over 100 |
+| `invalid_query: view must be 'databases' or 'collections'` | `list_databases` with another `view` |
+| `invalid_query: q must be 1 to 100 characters after trimming` | `list_databases(view="collections")` with an empty or over-long `q` |
+| `invalid_query: limit must be an integer from 1 to 20` | `list_databases(view="collections")` with `limit` out of range |
+| `invalid_query: q, limit and cursor apply only to view='collections', not to the live databases view` | A directory option with the default live view |
+| `upstream_unavailable: Database catalog not returned. Failed: <databases>. Responded: <databases>.` | `list_databases` (live view) when any database probe failed; names only configured databases |
+| `not_found: No row found in <database>.<table> for the given URL` | `fetch` with a URL that matches no row |
+| `unsupported_table_for_fetch: Table <database>.<table> has no URL column` | `fetch` on a table without a URL key |
 
 ## Search scope errors
 
@@ -188,8 +208,10 @@ none echoes the request.
 - **Retry guidance.** `upstream_unavailable` and `Tool call failed` may succeed on retry;
   `rate_limited` succeeds after `Retry-After` seconds; every other code is a caller error and
   will fail again with the same input.
-- **Success payloads are unchanged.** Structured content and the text block of successful
-  calls keep the 3171d2f shape (no new keys, no new nulls); new tool arguments are optional.
+- **Success payloads are unchanged** except the corrections in the CHANGELOG migration notes
+  (for example the newsroom licence, `license_url: null` and withheld summaries, and the
+  widened `failed_tables`). Structured content and the text block of successful calls
+  otherwise keep the 3171d2f shape (no new keys, no new nulls); new tool arguments are optional.
 
 ## Security Note
 

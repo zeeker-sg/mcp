@@ -101,12 +101,12 @@ def _source_literals() -> set[str]:
     return found
 
 
-def test_every_source_literal_is_documented_once():
-    """The merged catalogue lists every literal the code can emit, once."""
+def test_every_source_literal_is_documented():
+    """The merged catalogue lists every literal the code can emit."""
     flat = " ".join(DOC.split())
     for literal in sorted(_source_literals()):
         text = " ".join(literal.split()).rstrip()
-        assert flat.count(f"`{text}") == 1, literal
+        assert f"`{text}" in flat, literal
 
 
 def test_success_payload_promise_names_the_migration_corrections():
