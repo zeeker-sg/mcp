@@ -319,7 +319,9 @@ async def test_live_metadata_parseable(database: str):
         ("sg-gov-newsrooms", "mlaw_news", "All rights reserved"),
         ("sg-gov-newsrooms", "mlaw_news", "CC-BY-4.0"),
         ("sg-gov-newsrooms", "mlaw_news", None),
-        ("pdpc", "enforcement_decisions_fragments", "Drifted random text"),
+        # EVID-1: fragment tables are queryable only through their parent's
+        # URL, so the non-conflicting drift case uses a record table.
+        ("sglawwatch", "commentaries", "Drifted random text"),
     ],
 )
 async def test_policy_license_unaffected_by_upstream_drift(
@@ -359,7 +361,7 @@ async def test_policy_license_unaffected_by_upstream_drift(
     # tests/test_content_policy_emission.py for these two entries.
     heavy_col_per_table = {
         ("sg-gov-newsrooms", "mlaw_news"): "content_text",
-        ("pdpc", "enforcement_decisions_fragments"): "text",
+        ("sglawwatch", "commentaries"): "full_text",
     }
     heavy_col = heavy_col_per_table[(database, table)]
 
@@ -443,7 +445,11 @@ async def test_policy_license_unaffected_by_upstream_drift(
             # (not cold-cache D6.1-01 fallback).
             await mc.force_refresh()
             warm_lic, _ = mc.license_for_sync(database)
-            if upstream_license:
+            if database in config.LICENSE_UNCONFIRMED_DATABASES:
+                # EVID-1: conflicting terms — the non-granting fallback,
+                # whatever upstream says (warm or cold).
+                assert (warm_lic, _) == config.LICENSE_UNCONFIRMED
+            elif upstream_license:
                 # Warm cache reflects the drifted upstream value.
                 assert warm_lic == upstream_license, (
                     f"warm cache failed to observe drifted upstream license: "

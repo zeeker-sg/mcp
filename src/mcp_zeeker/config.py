@@ -10,6 +10,7 @@ config change path (CFG-02).
 import os
 
 from mcp_zeeker.core.catalog import (
+    PRIMARY_SOURCE_TYPES,
     Catalog,
     Citation,
     CollectionDecl,
@@ -96,6 +97,16 @@ HIDDEN_COLUMNS: dict[str, set[str]] = {
 
 LICENSE_MIXED: str = "mixed"
 
+# EVID-1 licence fallback: what is served as the licence of a database whose
+# licence metadata conflicts (`LicenseStatus.CONFLICTING`), cold or warm
+# cache alike — never the configured index licence, never upstream's claim.
+# It grants nothing. Wording drafted by engineering; awaiting data-steward
+# review (open gate).
+LICENSE_UNCONFIRMED: tuple[str, str] = (
+    "Reuse terms unconfirmed (conflicting licence metadata); no reuse rights are granted",
+    "",
+)
+
 # Phase 6 (D6-02 / D6-16) — default URL for CC-BY-4.0 fallback values.
 LICENSE_DEFAULT_URL: str = "https://creativecommons.org/licenses/by/4.0/"
 
@@ -137,7 +148,7 @@ _SODL_NAME: str = "Singapore Open Data Licence v1.0"
 # CHANGING ANY DECLARATION REQUIRES a CATALOG_REVISION bump and a new pin in
 # tests/fixtures/catalog/revision_pins.json (tests/test_catalog.py).
 
-CATALOG_REVISION: str = "2026-12-22.1"
+CATALOG_REVISION: str = "2026-12-23.1"
 
 _PENDING_GUIDANCE_SEARCH = Review(
     ReviewStatus.PENDING,
@@ -173,8 +184,10 @@ _CATALOG_DATABASES: tuple[DatabaseDecl, ...] = (
         license=("CC-BY-4.0", LICENSE_DEFAULT_URL),
         # Gap review (22 Dec 2026): live /-/metadata.json says "All rights
         # reserved" (MinLaw terms of use) while this config says CC-BY-4.0.
-        # Unresolved; a later PR decides what text to withhold. Responses are
-        # unchanged in this revision.
+        # Unresolved. EVID-1 safe position (revision 2026-12-23.1): the
+        # served licence is LICENSE_UNCONFIRMED (no grant, cold or warm), the
+        # feeds' text policy is process-only, and their summaries are not
+        # shown by default.
         license_status=LicenseStatus.CONFLICTING,
         license_note=(
             "Upstream metadata reports 'All rights reserved' (MinLaw terms of use); "
@@ -264,10 +277,14 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         if judiciary
         else ("source_url", "category", "title", "published_date")
     ) + ("content_text", "summary", "created_at")
+    # EVID-1: the feeds' licence terms conflict (see the sg-gov-newsrooms
+    # DatabaseDecl), so their text is withheld by default: no summary in the
+    # default projection or the search preview, no match_context. Titles,
+    # dates and links (metadata) stay.
     light = (
-        ("title", "published_date", "content_type", "courts", "source_url", "summary")
+        ("title", "published_date", "content_type", "courts", "source_url")
         if judiciary
-        else ("title", "published_date", "category", "source_url", "summary")
+        else ("title", "published_date", "category", "source_url")
     )
     return TableDecl(
         database="sg-gov-newsrooms",
@@ -283,11 +300,22 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         fields=fields,
         light=light,
         date=DateSemantics("published_date", "Date the agency published the release"),
-        citation=Citation(f"{{title}} ({{{kind}}}, {{published_date}}) — {{source_url}}"),
-        content_policy=_sodl(source),
+        citation=Citation(
+            f"{{title}} ({{{kind}}}, {{published_date}}) — {{source_url}}", locator="source_url"
+        ),
+        # EVID-1: terms conflict → no permissive claim on the body text.
+        content_policy=ContentPolicy(
+            source=source,
+            license=LICENSE_UNCONFIRMED[0],
+            license_url=LICENSE_UNCONFIRMED[1],
+            redistribution="process-only",
+        ),
         url_column="source_url",
         record_search=RecordSearch(
-            fields=("title", "summary"), weights={"title": 10.0, "summary": 5.0}
+            fields=("title", "summary"),
+            weights={"title": 10.0, "summary": 5.0},
+            preview={"summary": None},
+            snippet=False,
         ),
     )
 
@@ -337,9 +365,13 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "summary",
         ),
         date=DateSemantics("decision_date", "Date of the court's decision"),
-        citation=Citation("{case_name} {citation} ({court}, {decision_date}) — {source_url}"),
+        citation=Citation(
+            "{case_name} {citation} ({court}, {decision_date}) — {source_url}",
+            locator="source_url",
+        ),
         content_policy=_CROWN,
         url_column="source_url",
+        unique_url=True,
         # fts columns: [case_name, summary, court_summary]
         record_search=RecordSearch(
             fields=("case_name", "summary", "court_summary"),
@@ -381,6 +413,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             parent_pk="id",
             order_by="ordinal",
             parent_match_order_by="created_at",
+            pinpoint="paragraph_number",
         ),
     ),
     TableDecl(
@@ -430,7 +463,8 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "source_url",
         ),
         citation=Citation(
-            "{cited_case} as cited in {citing_citation} at [{paragraph_number}] — {source_url}"
+            "{cited_case} as cited in {citing_citation} at [{paragraph_number}] — {source_url}",
+            locator="source_url",
         ),
         # key_principle is model-written but mostly quotes the judgment (86% of
         # sampled SG-LegalCite principles more than half copied word for word,
@@ -472,9 +506,11 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         date=DateSemantics("decision_date", "Date the PDPC issued the decision"),
         citation=Citation(
-            "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}"
+            "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}",
+            locator="decision_url",
         ),
         url_column="decision_url",
+        unique_url=True,
         # fts columns: [title, organisation, decision_type, summary]
         record_search=RecordSearch(
             fields=("title", "organisation", "decision_type", "summary"),
@@ -597,7 +633,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         attribution="Singapore Academy of Law — About Singapore Law",
         fields=("item_url", "title", "section", "home_page", "last_scraped", "content_length"),
         light=("item_url", "title", "section", "home_page"),
-        citation=Citation("{title} ({section}) — {item_url}"),
+        citation=Citation("{title} ({section}) — {item_url}", locator="item_url"),
         url_column="item_url",
         # fts columns: [title]
         record_search=RecordSearch(fields=("title",), weights={"title": 10.0}),
@@ -650,7 +686,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         light=("title", "author", "pub_date", "link", "content_type", "description"),
         date=DateSemantics("pub_date", "Publication date of the commentary"),
-        citation=Citation("{title} — {author} ({pub_date}) — {link}"),
+        citation=Citation("{title} — {author} ({pub_date}) — {link}", locator="link"),
         content_policy=ContentPolicy(
             source="Singapore Academy of Law / individual academics",
             license="Third-party academic copyright",
@@ -686,7 +722,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         light=("category", "title", "source_link", "author", "date", "summary"),
         date=DateSemantics("date", "Date of the news report"),
-        citation=Citation("{title} — {author} ({date}) — {source_link}"),
+        citation=Citation("{title} — {author} ({date}) — {source_link}", locator="source_link"),
         content_policy=ContentPolicy(
             source="Various Singapore news publishers (Business Times, Straits Times, etc.)",
             license="Third-party publisher copyright",
@@ -737,7 +773,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "source_title",
         ),
         date=DateSemantics("date", "Date of the judgment or development"),
-        citation=Citation("{headline} ({date}) — {source_url}"),
+        citation=Citation("{headline} ({date}) — {source_url}", locator="source_url"),
         content_policy=ContentPolicy(
             source="Zeeker — curated Singapore legal cookies",
             license="CC-BY-4.0",
@@ -776,7 +812,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         light=("citation", "court", "issue_index", "question", "date", "source_url"),
         date=DateSemantics("date", "Date of the judgment"),
-        citation=Citation("{citation} — {question} ({date}) — {source_url}"),
+        citation=Citation("{citation} — {question} ({date}) — {source_url}", locator="source_url"),
         content_policy=ContentPolicy(
             source="Singapore courts — extracted judgment issues via Zeeker",
             license="Crown Copyright Singapore",
@@ -816,7 +852,9 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         light=("citation", "case_name", "court", "date", "source_url"),
         date=DateSemantics("date", "Date of the judgment"),
-        citation=Citation("{case_name} {citation} ({court}, {date}) — {source_url}"),
+        citation=Citation(
+            "{case_name} {citation} ({court}, {date}) — {source_url}", locator="source_url"
+        ),
         url_column="source_url",
         # fts columns: [case_name, orders]
         record_search=RecordSearch(
@@ -885,7 +923,8 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         citation=Citation(
             "{title} ({report_type}, Parliament of Singapore, sitting of {sitting_date})"
-            " — {source_url}"
+            " — {source_url}",
+            locator="source_url",
         ),
         # The report text (content_text) is Parliament's, whose terms restrict
         # reproduction; Open Hansard publishes no database for that reason.
@@ -897,6 +936,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         # One row per report, so source_url (the report's page on Open Hansard) is unique.
         url_column="source_url",
+        unique_url=True,
         # fts columns: [title, subtitle, zeeker_summary, speakers, bill_title, content_text]
         record_search=RecordSearch(
             fields=(
@@ -1099,7 +1139,10 @@ _CATALOG_COLLECTIONS: tuple[CollectionDecl, ...] = (
         tables=tuple(table for table, _, _ in _NEWSROOM_FEEDS),
         default_search=False,
         aliases=("press release", "media release", "ministry", "agency", "announcement"),
-        limitations=("License metadata conflicts upstream; reuse terms are unconfirmed.",),
+        limitations=(
+            "License metadata conflicts upstream; reuse terms are unconfirmed, so "
+            "summaries are not shown by default and the text is process-only.",
+        ),
         lookups=(Lookup("query_table", "For one agency, query its feed table (e.g. mlaw_news)."),),
     ),
     CollectionDecl(
@@ -1168,7 +1211,16 @@ DATABASE_DESCRIPTIONS: dict[str, str] = {d.name: d.description for d in CATALOG.
 # Phase 6 (D6-02 / D6-16) — (license_text, license_url) per database. Read by
 # MetadataCache.license_for[/_sync] under the D6-04 fallback chain:
 # upstream non-empty (/-/metadata.json) → these config values → ("", "").
-LICENSES: dict[str, tuple[str, str]] = {d.name: d.license for d in CATALOG.databases}
+# EVID-1: a database whose licence metadata conflicts serves the
+# non-granting LICENSE_UNCONFIRMED instead of its configured index licence,
+# and MetadataCache ignores upstream's value for it (cold and warm alike).
+LICENSE_UNCONFIRMED_DATABASES: frozenset[str] = frozenset(
+    d.name for d in CATALOG.databases if d.license_status is LicenseStatus.CONFLICTING
+)
+LICENSES: dict[str, tuple[str, str]] = {
+    d.name: (LICENSE_UNCONFIRMED if d.name in LICENSE_UNCONFIRMED_DATABASES else d.license)
+    for d in CATALOG.databases
+}
 
 # fetch key per table; describe_table reads keys for the url_keyed bool.
 URL_COLUMNS: dict[str, str] = {t.key: t.url_column for t in _PUBLIC_TABLES if t.url_column}
@@ -1214,14 +1266,24 @@ CITATION_OPTIONAL_SEGMENTS: dict[tuple[str, str], dict[str, str]] = {
     if t.citation is not None and t.citation.optional_segments
 }
 
-# EVID-1: tables whose rows cannot be cited without a source locator. A row
-# whose locator column is blank or NULL fails the query_table call, or counts
-# its search target as failed. Only the two guidance tables declare one so
-# far; other tables keep their current behaviour pending review.
+# EVID-1: the source locator column of every public table with a citation.
+# A row whose locator is blank or NULL is never emitted as evidence: it fails
+# the query_table / fetch call, or fails its search target
+# (`uncitable_record`). Fragment tables are cited through their parent
+# (FRAGMENT_PINPOINTS / core.citation.fragment_citation).
 CITATION_LOCATOR_COLUMNS: dict[tuple[str, str], str] = {
     (t.database, t.table): t.citation.locator
     for t in _PUBLIC_TABLES
     if t.citation is not None and t.citation.locator is not None
+}
+
+# EVID-1: fragment table -> its pinpoint column (None = no citable pinpoint).
+# A fragment row is cited as "<parent locator> at [<pinpoint>]"; it can be
+# cited only when its parent is known (the parent-URL join).
+FRAGMENT_PINPOINTS: dict[tuple[str, str], str | None] = {
+    (t.database, t.table): t.fragment_of.pinpoint
+    for t in _PUBLIC_TABLES
+    if t.fragment_of is not None
 }
 
 # ---------------------------------------------------------------------------
@@ -1630,6 +1692,33 @@ SEARCH_RRF_DISTINCT_WITHIN_LIST: frozenset[str] = frozenset(
     t.key
     for t in _PUBLIC_TABLES
     if t.record_search is not None and t.record_search.distinct_within_list
+)
+
+# EVID-1 / SRCH-1 — fusion identity (bm25_rrf). With the switch ON (default)
+# a row fuses only with rows of the same fusion group — by default its own
+# table, i.e. its record list and its own passage list — that share its URL:
+# a passage hit still fuses into its parent record, but a derived summary, an
+# extracted issue, a commentary and the judgment they all link to stay
+# separate rows, each with its own citation and snippet. An exact score tie
+# at one URL lists the primary record first. Env SEARCH_RRF_SEPARATE_SOURCES
+# ("0"/"false"/"no"/"off") is the rollback switch: it restores the 3171d2f
+# URL-only fusion and tie-break exactly.
+_RRF_SEPARATE_RAW: str = os.getenv("SEARCH_RRF_SEPARATE_SOURCES", "").strip().lower()
+SEARCH_RRF_SEPARATE_SOURCES: bool = _RRF_SEPARATE_RAW not in ("0", "false", "no", "off")
+
+# "<db>.<table>" -> fusion group (Catalog.fusion_key). DERIVED; only the
+# tables that can produce search rows are listed — any other key is its own
+# group.
+SEARCH_RRF_FUSION_KEYS: dict[str, str] = {
+    t.key: CATALOG.fusion_key(t.database, t.table)
+    for t in _PUBLIC_TABLES
+    if t.record_search is not None or t.passage_search is not None
+}
+
+# "<db>.<table>" of tables holding primary records (catalog
+# PRIMARY_SOURCE_TYPES) — the exact-tie preference above. DERIVED.
+SEARCH_PRIMARY_SOURCE_TABLES: frozenset[str] = frozenset(
+    t.key for t in _PUBLIC_TABLES if t.source_type in PRIMARY_SOURCE_TYPES
 )
 
 # SRCH-1: the most public table/channel pairs one search may plan. A request
