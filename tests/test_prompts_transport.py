@@ -217,3 +217,29 @@ def test_prompt_errors_are_fixed_and_carry_request_id(
     else:
         assert message == f"{prefix} [request_id: {rid}]"
     assert httpx_mock.get_requests() == []
+
+
+@pytest.mark.parametrize("version", ALL_VERSIONS)
+def test_renderer_failure_is_redacted_on_the_wire(
+    live_server, httpx_mock, upstream_baseline, monkeypatch, version
+):
+    """A handler fault carrying a secret, the query and the instructions reaches the
+    client as the fixed render-failure literal plus the request ID, on both paths."""
+    from mcp_zeeker import prompts as prompts_module
+
+    def boom(instructions: str, q: str) -> str:
+        raise RuntimeError(f"{SECRET} {q} {instructions[:40]}")
+
+    monkeypatch.setattr(prompts_module, "render_prompt_text", boom)
+    name = "search_cookies"
+    query = f"QUERY_{SECRET}"
+    resp, msg = _rpc(
+        live_server, version, "prompts/get", {"name": name, "arguments": {"query": query}}, name
+    )
+    rid = _assert_request_id(resp)
+    assert SECRET not in resp.text
+    assert "Traceback" not in resp.text and "RuntimeError" not in resp.text
+    assert "Find Singapore" not in resp.text
+    assert msg["error"]["code"] == -32603
+    assert msg["error"]["message"] == f"Prompt could not be rendered [request_id: {rid}]"
+    assert httpx_mock.get_requests() == []
