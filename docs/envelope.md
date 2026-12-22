@@ -254,7 +254,7 @@ none; the parent URL is the one the call's exact parent filter matched.
 publishers' terms say "All rights reserved"). Until a data steward resolves it, every
 response for that database — row `license`, `provenance.license`, `list_databases` and
 `_policy` — carries `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
-rights are granted"` with no licence URL, whatever the upstream metadata says, cold cache or
+rights are granted"` with `license_url: null` (never `""`), whatever the upstream metadata says, cold cache or
 warm. The text policy is `process-only`, and the feeds' summaries are not shown by default
 (not in the default `query_table` projection, `null` in the search preview, no
 `match_context`).

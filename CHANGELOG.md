@@ -57,8 +57,9 @@ Catalog revision `2026-12-23.1`.
    `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
    "summary": "ACRA has issued an urgent alert…"`. After: `"license": "Reuse terms unconfirmed
    (conflicting licence metadata); no reuse rights are granted", "license_url": null,
-   "summary": null` in search rows; the same licence in `list_databases`, `provenance` and
-   `_policy` (`redistribution: "process-only"`), and no `summary` in the default
+   "summary": null` in search rows; the same licence, with `license_url: null`, in
+   `list_databases`, `provenance` and `_policy` (`redistribution: "process-only"`; its
+   `license_url` was a URL before, never `""`), and no `summary` in the default
    `query_table` projection (request it with `columns=` if needed — open data-steward gate).
 4. **Fragment tables need their parent filter.** Before, `query_table` on a `*_fragments`
    table without the exact parent-URL filter returned arbitrary passages cited by
