@@ -453,6 +453,13 @@ async def test_newsroom_responses_claim_no_permissive_rights_and_withhold_summar
     assert policy["license"] == fallback and policy["redistribution"] == "process-only"
     for text in (found.content[0].text, listed.content[0].text, heavy.content[0].text):
         assert "CC-BY" not in text and "Open Data Licence" not in text
+    # COMPAT-1: one representation of "no licence URL" on every surface, and
+    # the one 3171d2f clients already accept (rows and provenance collapsed
+    # "" to null; so did the minimal `_policy` fallback) — never "".
+    assert all(r["license_url"] is None for r in rows)
+    assert listed.structured_content["provenance"]["license_url"] is None
+    assert heavy.structured_content["provenance"]["license_url"] is None
+    assert policy["license_url"] is None
 
 
 def test_only_conflicting_databases_use_the_fallback() -> None:

@@ -175,11 +175,13 @@ class ContentPolicy:
     license_url: str
     redistribution: str  # "allowed" | "process-only"
 
-    def as_dict(self) -> dict[str, str]:
+    def as_dict(self) -> dict[str, str | None]:
+        # An empty licence URL is served as null, as on rows and provenance
+        # (COMPAT-1: the representation 3171d2f clients already accept).
         return {
             "source": self.source,
             "license": self.license,
-            "license_url": self.license_url,
+            "license_url": self.license_url or None,
             "redistribution": self.redistribution,
         }
 
