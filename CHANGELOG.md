@@ -23,8 +23,11 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   target fails (counted in `failed_tables`). The mechanism
   (`config.CITATION_LOCATOR_COLUMNS`) is declared for the two guidance tables
   only.
-- `bm25_rrf` fusion no longer collapses two rows of the same table that share
-  a URL; fusion across lists (passage → parent) is unchanged.
+- `bm25_rrf` fusion no longer collapses two rows of the same guidance table
+  that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
+  table fuses exactly as before — e.g. several matching issues of one
+  judgment in `sg-law-cookies.judgment_issues` still collapse into one row —
+  and fusion across lists (passage → parent) is unchanged.
 - Not widened pending data-steward review of the guidance text policy:
   guidance `summary` is left out of the default projection and search
   preview (`summary: null`) but is NOT withheld — an explicit
