@@ -121,11 +121,11 @@ async def test_no_preview_columns_log_emitted(
         is_reusable=True,
     )
 
+    # No table was searchable: an explicit error, never an empty success (SRCH-2).
     with patch("mcp_zeeker.core.search.log.warning") as mock_warn:
-        envelope = await search(query="appeal", databases=["zeeker-judgements"])
-
-    # No table was searchable; envelope is empty.
-    assert envelope.data == []
+        with pytest.raises(ToolError) as exc_info:
+            await search(query="appeal", databases=["zeeker-judgements"])
+    assert str(exc_info.value) == "upstream_unavailable: all search targets failed"
     # Assert the structured warning fired with the expected event name and bindings.
     # Bindings expose database + table only — never the query (INJ-05).
     fired = False
@@ -192,10 +192,11 @@ async def test_operational_tables_never_searched(
             url=_db_url(database), json=_payload_with_searchable_operational(), is_reusable=True
         )
 
-    envelope = await search(query="x", databases=list(config.ALLOWED_DATABASES))
+    # Nothing declared is present upstream → an explicit error (SRCH-2).
+    with pytest.raises(ToolError) as exc_info:
+        await search(query="x", databases=list(config.ALLOWED_DATABASES))
+    assert str(exc_info.value) == "upstream_unavailable: all search targets failed"
 
-    assert envelope.data == []
-    assert envelope.pagination.upstream_total_hits == {}
     for request in httpx_mock.get_requests():
         for name in _OPERATIONAL:
             assert name not in str(request.url), f"operational table reached: {request.url}"

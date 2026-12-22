@@ -3,12 +3,14 @@ Search tool handler — cross-database FTS preview rows (D-01 / D4-15 / D4-19).
 
 D-01: Per-domain grouping. The single search handler lives here; plan
 construction (`core.search_plan.build_search_plan`), plan resolution
-(`core.search.resolve_plan`), the concurrent fan-out
-(`core.search.fan_out_search`) and the pure helpers live in `core/`.
+(`core.search.resolve_plan`), the concurrent executor
+(`core.search.execute_plan`), the coverage report
+(`core.search_coverage.build_coverage`) and the pure helpers live in `core/`.
 
-One dispatch path (SRCH-1):
+One dispatch path (SRCH-1 / SRCH-2):
 
-    validate → build plan → resolve against live metadata → dispatch → merge → envelope
+    validate → build plan → resolve against live metadata → dispatch
+             → one outcome per planned target → merge → envelope (+ coverage)
 
 Validation order (every rejection happens BEFORE any upstream call):
   1. empty-query gate (strip() check BEFORE escape — Pitfall 2 prevents the
@@ -21,7 +23,9 @@ Validation order (every rejection happens BEFORE any upstream call):
        unknown database                                 → unknown_database
        more than config.SEARCH_MAX_PLAN_TARGETS pairs   → invalid_query
 Then:
-  4. discovery: ONE database summary per database the plan touches
+  4. discovery: ONE database summary per database the plan touches. A
+     summary that cannot be read closes that database's targets
+     (`metadata_unavailable`); it does not fail the search.
   5. resolution: each planned target is executable or closed (per target)
   6. FTS5 escape (D4-08) — escape_user_query on the ranked modes (phrase-
      intent dispatch between escape_fts5 for quoted queries and
@@ -29,17 +33,21 @@ Then:
      escape_fts5 phrase wrap when SEARCH_RANKING="legacy" so the legacy
      flag reproduces the pre-#12 behavior byte-identically (the eval's A0
      baseline). Every FTS5 operator is neutralized on both paths.
-  7. fan_out_search dispatch (D4-05 / D4-06)
-  8. all-fail mapping (D4-09 case (c) — all-400 → invalid_query; otherwise
-     upstream_unavailable) + D4-13 defense-in-depth post-filter + envelope
+  7. execute_plan dispatch (D4-05 / D4-06): exactly one outcome per planned
+     target — completed, skipped (never dispatched) or failed.
+  8. no target completed → error, never an empty success (SRCH-2):
+       every dispatched target answered 400 → invalid_query (D4-09 (c))
+       anything else, including nothing dispatched → upstream_unavailable
+  9. D4-13 defense-in-depth post-filter + envelope. `pagination.coverage` is
+     attached for a collection search or `include_coverage=true`, and
+     omitted entirely otherwise.
 
 INJ-05 / D3-09 / D4-07: NO user query string, collection ID or filter value
 interpolates into any ToolError message, log line, or structlog binding
 emitted from this module. Every error routes through a sole-emission helper
 (`raise_invalid_query`, `raise_invalid_search_scope`,
-`raise_unknown_database`) with a FIXED literal message. The lone
-upstream-unavailable raise site uses a fixed literal string —
-"upstream_unavailable: all search targets failed".
+`raise_unknown_database`, `raise_search_unavailable`) with a FIXED literal
+message.
 
 SRCH-1: the scope is DECLARED. A table is searched only through a collection
 in config.CATALOG; a table upstream indexes but no collection lists is never
@@ -49,30 +57,33 @@ planned, so a new feed cannot join a search through index discovery.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
 from typing import Annotated
 
 import structlog
-from fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BeforeValidator, Field
 
 from mcp_zeeker import config
 from mcp_zeeker.core.config_lookup import public_surface
-from mcp_zeeker.core.envelope import Envelope
+from mcp_zeeker.core.datasette_client import DatabaseSummary, UpstreamCallFailed
+from mcp_zeeker.core.envelope import Envelope, SearchEnvelope
+from mcp_zeeker.core.errors import raise_search_unavailable
 from mcp_zeeker.core.fts_escape import escape_fts5, escape_user_query
 from mcp_zeeker.core.search import (
-    FragmentSource,
+    Hit,
+    SearchRun,
+    TargetStatus,
     dispatch_order,
-    fan_out_search,
+    execute_plan,
     log_closed_targets,
     resolve_plan,
 )
+from mcp_zeeker.core.search_coverage import build_coverage, outcome_counts
 from mcp_zeeker.core.search_plan import (
-    PlanTarget,
     ScopeProblem,
     ScopeRejected,
     SearchPlan,
+    Selector,
     UnknownDatabase,
     build_search_plan,
     query_only_collection_ids,
@@ -80,7 +91,6 @@ from mcp_zeeker.core.search_plan import (
 )
 from mcp_zeeker.core.visibility import (
     _get_database_summary,
-    _visible_tables,
     raise_invalid_query,
     raise_invalid_search_scope,
     raise_unknown_database,
@@ -187,31 +197,49 @@ _SEARCH_DESCRIPTION = (
     "When pagination.upstream_total_hits exceeds returned counts, narrow the query "
     "or follow up with query_table to drill into a specific table. "
     "When pagination.failed_tables > 0 the results are incomplete: some "
-    "sources failed or timed out, so retry with a narrower `databases` scope. "
+    "sources failed, timed out or could not be searched, so retry with a "
+    "narrower scope. pagination.coverage (returned with `collections` or "
+    "include_coverage=true) lists what was searched, what was not, and why. "
     "Default limit 20, max 100. "
     "Rate limits: 20/burst, 60/minute, 5000/day per IP. " + config.TOOL_TRAILER
 )
 
 
-@dataclass(frozen=True)
-class Hit:
-    """One merged search row and the plan target that produced it.
-
-    `row` is the dict that is served. `target` says which collection, public
-    table and channel the row came from (for a row fused from several lists,
-    the list where it ranked best — the row `_rrf_merge` kept). Row-level
-    evidence labels are attached from `target` in `_emit_rows`.
-    """
-
-    row: dict
-    target: PlanTarget
-
-
-def _emit_rows(hits: list[Hit], plan: SearchPlan) -> list[dict]:
+def _emit_rows(hits: list[Hit], plan: SearchPlan, *, coverage: bool) -> list[dict]:
     """The rows to serve, in merged order — THE place to attach per-row
-    labels derived from each hit's plan target. Legacy responses carry no
-    extra row key, so today this returns the rows unchanged."""
+    labels derived from each hit's plan target (`hit.target`: collection,
+    public table, channel). `coverage` is True when this response carries
+    `pagination.coverage` (a collection search or `include_coverage=true`);
+    a legacy response must not gain a row key. Today no label is attached,
+    so the rows are returned unchanged in both modes."""
     return [hit.row for hit in hits]
+
+
+async def _summary_or_none(database: str) -> DatabaseSummary | None:
+    """This database's summary, or None when it cannot be read right now.
+
+    A database whose metadata is unavailable does not fail the search: its
+    planned targets are skipped (`metadata_unavailable`) and the rest of the
+    plan runs. ValueError covers a response that is not the expected JSON.
+    The log binds the database and the error class only (INJ-05).
+    """
+    try:
+        return await _get_database_summary(database)
+    except (UpstreamCallFailed, ValueError) as exc:
+        log.warning(
+            "search_metadata_unavailable",
+            database=database,
+            error_class=type(exc).__name__,
+        )
+        return None
+
+
+def _log_outcomes(run: SearchRun) -> None:
+    """One aggregate `search_outcomes` event per search (SAFE-1): counts of
+    planned / completed / skipped / failed targets and of gaps per public
+    reason. Fields are locked in config.SEARCH_OUTCOMES_FIELDS; request_id
+    and ip_prefix come from the contextvars. Counts only."""
+    log.info("search_outcomes", tool="search", **outcome_counts(run))
 
 
 def _plan_for(databases: list[str] | None, collections: list[str] | None) -> SearchPlan:
@@ -288,8 +316,20 @@ async def search(
             description=_collections_field_description(),
         ),
     ] = None,
-) -> Envelope:
-    """Cross-database FTS search (SEARCH-01..06, D4-15 / D4-19, SRCH-1).
+    include_coverage: Annotated[
+        bool,
+        Field(
+            default=False,
+            description=(
+                "Set true to add pagination.coverage: one entry per searched "
+                "table and channel with its status (completed, skipped or "
+                "failed), hit count, and for a gap the reason and what to do "
+                "next. Always included when `collections` is passed."
+            ),
+        ),
+    ] = False,
+) -> SearchEnvelope:
+    """Cross-database FTS search (SEARCH-01..06, D4-15 / D4-19, SRCH-1, SRCH-2).
 
     See the module docstring for the validation order and the dispatch path.
     """
@@ -311,12 +351,18 @@ async def search(
     # reached by naming their database or collection.
     plan = _plan_for(databases, collections)
 
+    # SRCH-2: a collection search always reports coverage (even with an
+    # explicit include_coverage=false); a database or default search reports
+    # it only on request, so legacy responses keep their exact shape.
+    want_coverage = include_coverage or plan.selector is Selector.COLLECTIONS
+
     # Step 4: discovery — ONE summary per database the plan touches (#6b / #9
     # request-scoped memoization; a database outside the plan is never
     # contacted). The same snapshot feeds resolution and the Step 9
-    # post-filter.
+    # post-filter. A summary that cannot be read is None: that database's
+    # targets are skipped, the others still run.
     discovery_start = time.perf_counter()
-    summaries = {db: await _get_database_summary(db) for db in plan.databases}
+    summaries = {db: await _summary_or_none(db) for db in plan.databases}
 
     # Step 5: resolution (PUB-1) — each planned target is executable or closed.
     # Nothing is dropped: `resolved` has one entry per planned target.
@@ -325,46 +371,11 @@ async def search(
     # Legacy dispatch order (alphabetical DB, upstream table order, records
     # then passages) — deterministic round-robin slots on legacy/bm25 and RRF
     # tie-break stability on bm25_rrf (D4-05 / issue #12 Phase 2).
-    executable = dispatch_order(resolved, summaries)
-    target_tables: list[tuple[str, str, dict[str, str | None]]] = []
-    # Issue #12: per-table FTS discovery metadata for the BM25 SQL path.
-    fts_info: dict[tuple[str, str], tuple[str, list[str]]] = {}
-    # Issue #12 Phase 3: fragment passage-search sources (MaxP rollup — rows
-    # surface as PARENT rows). None exist in legacy mode.
-    fragment_sources: list[tuple[str, FragmentSource]] = []
-    # Which plan target each merge-input list belongs to.
-    list_targets: dict[tuple[str, str], PlanTarget] = {}
-    for r in executable:
-        db = r.target.database
-        if r.record is not None:
-            target_tables.append((db, r.record.table, r.record.preview))
-            fts_info[(db, r.record.table)] = (r.record.fts_table, list(r.record.fts_columns))
-            list_targets[(db, r.record.table)] = r.target
-        elif r.passage is not None:
-            fragment_sources.append((db, r.passage))
-            list_targets[(db, r.passage.merge_key)] = r.target
+    order = dispatch_order(resolved, summaries)
     discovery_ms = int((time.perf_counter() - discovery_start) * 1000)
 
-    # Empty-target short-circuit (D4-03 — multi-DB provenance applies): no
-    # planned target can run right now.
-    if not target_tables and not fragment_sources:
-        # #6a / #8: emit timing even on short-circuit so the event is always
-        # present for a search call (fan_out_ms and post_filter_ms are 0).
-        log.info(
-            "search_timing",
-            tool="search",
-            discovery_ms=discovery_ms,
-            fan_out_ms=0,
-            post_filter_ms=0,
-        )
-        return Envelope.for_search_results(
-            rows=[],
-            upstream_total_hits={},
-            failed_tables=0,
-        )
-
     # Step 6: FTS5 escape (D4-08 / issue #12). This is the SOLE escape
-    # call-site in the handler — the orchestrator passes the escaped string
+    # call-site in the handler — the executor passes the escaped string
     # through to upstream without re-wrapping.
     # - SEARCH_RANKING="legacy": escape_fts5 phrase wrap, byte-identical to
     #   the pre-#12 behavior (the flag is the rollback path and the eval's A0
@@ -380,72 +391,70 @@ async def search(
     else:
         escaped = escape_user_query(query)
 
-    # Step 7: concurrent fan-out (D4-05 / D4-06). Per-table fetch quota equals
-    # `limit` per D4-05. Issue #12: fts_info routes tables through the BM25
-    # SQL path when SEARCH_RANKING != "legacy"; Phase 3: fragment_sources adds
-    # MaxP passage lists to the same fan-out (same semaphore + fan-out budget
-    # — no extra latency budget). `origins` records which list each row came
-    # from so every merged row keeps its plan target.
+    # Step 7: concurrent dispatch (D4-05 / D4-06). Per-target fetch quota
+    # equals `limit` per D4-05; record and passage targets share one
+    # semaphore and one fan-out budget. `run.outcomes` has exactly one entry
+    # per planned target — completed, skipped or failed — and every merged
+    # row keeps its plan target.
     fan_out_start = time.perf_counter()
-    origins: dict[int, tuple[str, str]] = {}
-    rows, upstream_total_hits, failed_tables, failure_statuses = await fan_out_search(
-        escaped, target_tables, limit, fts_info, fragment_sources, origins=origins
-    )
-    fan_out_ms = int((time.perf_counter() - fan_out_start) * 1000)
+    run = await execute_plan(escaped, resolved, order, limit)
+    fan_out_ms = int((time.perf_counter() - fan_out_start) * 1000) if order else 0
+    _log_outcomes(run)
 
-    # Step 8: all-fail mapping (D4-09 case (c) / 04-RESEARCH §3.7). When every
-    # dispatched table failed, inspect the failure statuses:
-    #   - ALL 400  → invalid_query (defensive belt-and-suspenders against an
-    #     FTS5 syntax error that escape_fts5 somehow missed; expected unreachable
-    #     in production given the escape contract — RESEARCH §3.6).
-    #   - any other status (5xx, transport, mixed) → upstream_unavailable.
-    # The 400-only path uses the sole-emission helper to preserve counter-patch
-    # identity (D4-09 / D2-15). Issue #12 Phase 3: fragment sources are
-    # dispatch targets too, so "every dispatched target failed" counts them.
-    dispatched = len(target_tables) + len(fragment_sources)
-    if failed_tables == dispatched and failed_tables > 0:
-        if all(s == 400 for s in failure_statuses):
+    # Step 8: no target completed (SRCH-2) — an error, never a successful
+    # empty list (which would read as "no matches" when nothing was
+    # searched). D4-09 case (c): when every DISPATCHED target answered 400
+    # the query itself is at fault → invalid_query (defensive: escaping makes
+    # this unreachable in production). A timed-out or cancelled target has no
+    # status, so a timeout can never be promoted to invalid_query. Anything
+    # else — 5xx, transport, timeout, mixed, or nothing dispatched at all
+    # (every target skipped) → upstream_unavailable.
+    if not run.completed:
+        _log_timing(discovery_ms, fan_out_ms, 0)
+        dispatched = [o for o in run.outcomes if o.status is TargetStatus.FAILED]
+        if dispatched and all(o.http_status == 400 for o in dispatched):
             raise_invalid_query()
-        # Fixed-literal message — INJ-05; no query string echoed.
-        raise ToolError("upstream_unavailable: all search targets failed") from None
+        raise_search_unavailable()
 
     # Step 9: D4-13 defense-in-depth post-filter — re-check each returned row's
     # (db, table) against the public tables of the SAME discovery snapshot
     # (#6b / #9: no additional get_database calls).
     post_filter_start = time.perf_counter()
-    discovery_visible = {db: set(public_surface(db, summary)) for db, summary in summaries.items()}
-    hits: list[Hit] = []
-    for r in rows:
-        db_for_row = r["database"]
-        visible = discovery_visible.get(db_for_row)
-        if visible is None:
-            # A row from a database the plan did not touch cannot happen in
-            # normal operation; fall back to a live check rather than trust it.
-            visible = await _visible_tables(db_for_row)
-        if r["table"] in visible:
-            hits.append(Hit(row=r, target=list_targets[origins[id(r)]]))
+    discovery_visible = {
+        db: set(public_surface(db, summary))
+        for db, summary in summaries.items()
+        if summary is not None
+    }
+    hits = [
+        hit
+        for hit in run.hits
+        if hit.row["table"] in discovery_visible.get(hit.row["database"], ())
+    ]
     post_filter_ms = int((time.perf_counter() - post_filter_start) * 1000)
+    _log_timing(discovery_ms, fan_out_ms, post_filter_ms)
 
-    # #6a / #8: Emit search sub-timings as a separate event so the tool_call
-    # schema test stays independent (same pattern as SESSION_START_FIELDS).
-    # The request_id / ip_prefix are inherited from contextvars bound by
-    # RequestIdMiddleware; tool is bound here. INJ-05: no query string bound.
+    # Step 10: emit via the multi-DB provenance factory (D4-16). database=None,
+    # table=None, license=LICENSE_MIXED — set inside the factory.
+    # `failed_tables` counts every planned target that did not complete,
+    # skips included; `upstream_total_hits` holds completed, publicly named
+    # targets with a known count.
+    return Envelope.for_search_results(
+        rows=_emit_rows(hits[:limit], plan, coverage=want_coverage),
+        upstream_total_hits=run.upstream_total_hits,
+        failed_tables=len(run.gaps),
+        coverage=build_coverage(plan, run) if want_coverage else None,
+    )
+
+
+def _log_timing(discovery_ms: int, fan_out_ms: int, post_filter_ms: int) -> None:
+    """#6a / #8: search sub-timings as a separate event so the tool_call
+    schema test stays independent (same pattern as SESSION_START_FIELDS).
+    request_id / ip_prefix are inherited from contextvars bound by
+    RequestIdMiddleware. INJ-05: no query string bound."""
     log.info(
         "search_timing",
         tool="search",
         discovery_ms=discovery_ms,
         fan_out_ms=fan_out_ms,
         post_filter_ms=post_filter_ms,
-    )
-
-    # Step 10: slice to limit (belt-and-suspenders — fan_out_search already
-    # merged with per_table_limit=limit).
-    hits = hits[:limit]
-
-    # Step 11: emit via the multi-DB provenance factory (D4-16). database=None,
-    # table=None, license=LICENSE_MIXED — set inside the factory.
-    return Envelope.for_search_results(
-        rows=_emit_rows(hits, plan),
-        upstream_total_hits=upstream_total_hits,
-        failed_tables=failed_tables,
     )

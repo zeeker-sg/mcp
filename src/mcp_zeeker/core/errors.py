@@ -50,9 +50,10 @@ Where each catalog code is raised (file references):
                                      (raise site in core/datasette_client.py — Phase 7 plan 07-05)
     rate_limited                   → core/middleware/rate_limit.py (ASGI 429 body only)
     upstream_unavailable           → core/errors.py:raise_upstream_unavailable
+                                     core/errors.py:raise_search_unavailable (search: no
+                                     planned target completed — SRCH-2)
                                      (also raised inline via UpstreamCallFailed → ToolError
-                                     mapping in tools/retrieval.py:263, 493, 716 and
-                                     tools/search.py:209)
+                                     mapping in tools/retrieval.py:263, 493, 716)
 
 INJ-05 / T-03-01 carry-forward:
     Both new helpers below produce FIXED literal messages. No `{variable}`
@@ -121,3 +122,16 @@ def raise_upstream_unavailable() -> NoReturn:
     Tested by `test_upstream_4xx_no_echo` in `tests/test_error_catalog.py`.
     """
     raise ToolError("upstream_unavailable: upstream call failed")
+
+
+def raise_search_unavailable() -> NoReturn:
+    """Single emission point for a search in which NO planned target
+    completed (SRCH-2): every dispatched target failed or timed out, or no
+    target could be dispatched at all (no index, table or metadata
+    available). Never a successful empty list — an empty list would read as
+    "no matches" when nothing was searched.
+
+    INJ-05: FIXED literal — no query, collection ID, table or upstream text.
+    The literal predates SRCH-2 (it was raised inline by tools/search.py).
+    """
+    raise ToolError("upstream_unavailable: all search targets failed")

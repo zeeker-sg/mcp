@@ -36,6 +36,17 @@ sorts definitions by name and sorts JSON keys to make changes easy to review.
   added). Captured in-process with the same `Client(mcp).list_tools()` call
   the boundary test uses, for the same reason as the previous refresh.
 
+- Refreshed for SRCH-2 (search coverage): again only the `search` tool
+  changed — its description (the `failed_tables` sentence now covers targets
+  that could not be searched and names `pagination.coverage`), one added
+  optional input property `include_coverage` (`boolean`, default `false`),
+  and one added optional output property `pagination.coverage`. The other
+  five tools are byte-identical: coverage lives on a search-only pagination
+  model, so their output schemas did not change (diff: `/5/description`
+  changed; `/5/input_schema/properties/include_coverage` and
+  `/5/output_schema/properties/pagination/anyOf/0/properties/coverage`
+  added). Same in-process capture.
+
 ## Refreshing
 
 Use the installed development virtual environment of the checkout being

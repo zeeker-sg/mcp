@@ -359,9 +359,10 @@ async def test_each_merged_row_keeps_its_plan_target(ranking, monkeypatch) -> No
     captured = []
     original = search_module._emit_rows
 
-    def spy(hits, plan):
+    def spy(hits, plan, *, coverage):
         captured.append((hits, plan))
-        return original(hits, plan)
+        assert coverage is True  # a collection search always reports coverage
+        return original(hits, plan, coverage=coverage)
 
     monkeypatch.setattr(search_module, "_emit_rows", spy)
     async with catalog_env() as env:

@@ -1475,6 +1475,33 @@ SEARCH_TIMING_FIELDS: tuple[str, ...] = (
     "post_filter_ms",
 )
 
+# Locked field set for the `search_outcomes` event (SRCH-2 / SAFE-1), emitted
+# once per search that reached planning — including a search that ends in an
+# error. Aggregate COUNTS of plan outcomes only: how many (collection, table,
+# channel) targets were planned, how many completed, were skipped before
+# dispatch or failed, and how many gaps there were per public reason (the
+# closed vocabulary of core.envelope.CoverageReason). Never a query, a
+# collection ID, a table or index name, or upstream text. Kept distinct from
+# LOG_FIELDS (the locked tool_call schema) — same pattern as
+# SEARCH_TIMING_FIELDS.
+SEARCH_OUTCOMES_FIELDS: tuple[str, ...] = (
+    "request_id",
+    "ip_prefix",
+    "tool",
+    "planned",
+    "completed",
+    "skipped",
+    "failed",
+    "index_missing",
+    "source_missing",
+    "metadata_unavailable",
+    "preview_unresolvable",
+    "timeout",
+    "deadline",
+    "upstream_error",
+    "uncitable_record",
+)
+
 # Locked field set for the `upstream_admission` event (PERF-1). Emitted by
 # UpstreamClassMiddleware at most ONCE per tool call, and only when at least
 # one of that call's upstream requests had to queue for a slot — so healthy

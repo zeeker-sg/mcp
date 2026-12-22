@@ -368,8 +368,13 @@ async def test_hiding_an_approved_field_upstream_closes_access_after_refresh(mon
         after_describe = await client.call_tool(
             "describe_table", {"database": "zeeker-judgements", "table": "judgments"}
         )
+        # The only planned search target may now be closed (its index is no
+        # longer confined to public fields); search then fails explicitly
+        # instead of returning an empty list (SRCH-2). Either way: no marker.
         after_search = await client.call_tool(
-            "search", {"query": "appeal", "databases": ["zeeker-judgements"]}
+            "search",
+            {"query": "appeal", "databases": ["zeeker-judgements"]},
+            raise_on_error=False,
         )
     assert after_cols.is_error
     assert after_cols.content[0].text.startswith(
@@ -377,6 +382,10 @@ async def test_hiding_an_approved_field_upstream_closes_access_after_refresh(mon
     )
     for res in (after_default, after_describe, after_search):
         assert "MRK-VALUE-Q7" not in _text(res)
+    if after_search.is_error:
+        assert after_search.content[0].text.startswith(
+            "upstream_unavailable: all search targets failed"
+        )
     rows = after_default.structured_content["data"]
     assert rows and all("summary" not in r for r in rows)
     schema = after_describe.structured_content["data"][0]
