@@ -311,7 +311,7 @@ def collection_row(
         index_license_url=license_url,
         index_license_status=license_status.value,
         text_policy=text_policy,
-        lookup=_lookup(decl),
+        lookup_hints=_lookup(decl),
         aliases=list(decl.aliases),
         catalog_revision=catalog.revision,
         availability=AVAILABILITY,

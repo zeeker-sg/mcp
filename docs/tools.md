@@ -46,14 +46,14 @@ applied only inside the collections view.
   (`config.CATALOG`) with **zero Datasette requests**, so it works when upstream is down. Every row
   says `availability: "unchecked"` and `basis: "declared"`: it states what the catalog declares,
   not that the source is up or fresh. Use it to choose a source (`operations`, `search_channels`,
-  `limitations`, `lookup`) before calling `search`, `query_table` or `fetch`. Do not use it to
+  `limitations`, `lookup_hints`) before calling `search`, `query_table` or `fetch`. Do not use it to
   check availability; there is no option for that.
 
 ### Collection row
 
 Keys, in order: `id`, `label`, `purpose`, `source_type`, `database`, `tables`, `operations`,
 `search_channels`, `in_default_search`, `limitations`, `attribution`, `index_license`,
-`index_license_url`, `index_license_status`, `text_policy`, `lookup`, `aliases`,
+`index_license_url`, `index_license_status`, `text_policy`, `lookup_hints`, `aliases`,
 `catalog_revision`, `availability`, `basis`, `evidence_date`, `source_freshness`, `_citation`.
 
 - `operations` — tool name → `"all"` (every table of the collection offers it) or the list of
@@ -65,7 +65,7 @@ Keys, in order: `id`, `label`, `purpose`, `source_type`, `database`, `tables`, `
   configured value (newsrooms). `text_policy` is the declared redistribution position of the
   body text (`allowed`, `process-only`, `unreviewed`, `mixed`), or `unconfirmed` when a conflicting
   license would otherwise read as allowed.
-- `lookup` — tool → approved direct-lookup use (e.g. `citing-cases` → `query_table` on a citation).
+- `lookup_hints` — tool → approved direct-lookup use (e.g. `citing-cases` → `query_table` on a citation).
 - Dates: `catalog_revision` is the directory revision; `evidence_date` is when the declaration was
   last checked against the upstream schema (the review, not the data); `source_freshness` is
   `"unknown"` — freshness is never guessed; the request time is `provenance.retrieved_at`.
@@ -143,7 +143,7 @@ With `"q": "second reading"` the same call returns only `hansard` (an alias matc
       "index_license_url": "https://creativecommons.org/licenses/by/4.0/",
       "index_license_status": "configured",
       "text_policy": "mixed",
-      "lookup": {},
+      "lookup_hints": {},
       "aliases": [
         "case summary",
         "case note",

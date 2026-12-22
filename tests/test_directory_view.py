@@ -254,7 +254,7 @@ async def test_rows_validate_and_match_the_catalog(no_upstream_clients):
         assert config.CATALOG.revision in raw["_citation"]
         assert raw["index_license"] and "license" not in raw
         for lk in decl.lookups:
-            assert lk.note in raw["lookup"][lk.tool]
+            assert lk.note in raw["lookup_hints"][lk.tool]
         for limitation in decl.limitations:
             assert limitation in row.limitations
         assert json.dumps(raw)  # JSON-friendly
