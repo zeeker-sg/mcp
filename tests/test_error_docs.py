@@ -84,3 +84,33 @@ def test_fixed_literals_are_documented():
         pe.INVALID_MESSAGE,
     ):
         assert f"`{literal}" in DOC, literal
+
+
+def _source_literals() -> set[str]:
+    """Every string constant in the server source that opens with a catalogue
+    code (for an f-string, its fixed leading part)."""
+    import ast
+
+    found: set[str] = set()
+    for path in SRC.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                code, sep, _ = node.value.partition(": ")
+                if sep and code in CATALOG and node.value[len(code) + 2 :][:1].isalpha():
+                    found.add(node.value)
+    return found
+
+
+def test_every_source_literal_is_documented_once():
+    """The merged catalogue lists every literal the code can emit, once."""
+    flat = " ".join(DOC.split())
+    for literal in sorted(_source_literals()):
+        text = " ".join(literal.split()).rstrip()
+        assert flat.count(f"`{text}") == 1, literal
+
+
+def test_success_payload_promise_names_the_migration_corrections():
+    """COMPAT-1 allows migration-noted corrections; the doc must not promise
+    "no new nulls" without pointing at them (newsroom licence and summary)."""
+    flat = " ".join(DOC.split())
+    assert "except the corrections in the CHANGELOG migration notes" in flat
