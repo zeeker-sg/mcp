@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Changed — Capacity evidence and less upstream work (PERF-1)
+
+- **`describe_table` and `query_table` read less upstream.** Both use the
+  database-summary cache for the table list and the schema document (column types), as one
+  single-flight, TTL-bound (300 s), limiter-governed read per database, in its own task so
+  a caller that gives up does not cancel it for the others. An expired decision is never
+  served: a failed refresh after expiry fails the call. Cold `describe_table` 4 → 3
+  upstream requests, warm 2 → 0; warm `query_table` 2 → 1 (cursor round trip 4 → 2).
+  Payloads are unchanged; `tests/fixtures/contract/expected_corrections.json` records the
+  14 lowered dispatch counts. `list_databases` (6 live requests) and `list_tables`
+  (1 summary read per call) are unchanged.
+- **New: `scripts/perf/load_report.py`**, the capacity report for the PRD section 6 gate:
+  every non-fragment tool class at concurrency 50 against a mock upstream, cold and warm
+  separately, on the reviewed catalog and a 10x catalog, with every answer verified (row
+  identity and count, citation on every row, no coverage gap) so fast failure cannot
+  pass; per-class PASS/FAIL, `--json`, exit code from the verdict. `--target-url` runs the
+  same workload over the real transport against a staging host (production refused, no
+  override, no bypass header, stops on the first 429, quota arithmetic first). Results:
+  `evidence/next/capacity-offline.md`. Offline numbers are not production evidence; the
+  30-minute staging soak is still open.
+
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 
 Until now only the search fan-out had a time budget (2.0 s). Search discovery, the

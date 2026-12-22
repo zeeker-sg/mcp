@@ -206,6 +206,38 @@ One `request_budget` event is logged per tool call that waited for admission (`q
 was refused (`shed`) or ran out of time (`expired`); a call that did none of these logs
 nothing extra. It carries durations and counts only.
 
+### Capacity evidence and less upstream work
+
+`describe_table` used to fetch `/{db}.json` twice on a cold call and re-read
+`/{db}/_zeeker_schemas.json` on every call; `query_table` re-read the schema document on
+every call. Both now go through the database-summary cache (one single-flight read per
+database per 300 s, in its own task, bounded, through the same limiter). An expired entry
+is never served: with the upstream down, the next call fails instead of answering from a
+stale visibility decision. A warm `describe_table` makes no upstream request, a warm
+`query_table` makes one (the rows), and neither depends on how many unrelated collections
+the catalog holds. `list_databases` still makes its six live requests per call, by design.
+
+`scripts/perf/load_report.py` measures this against the gate in the PRD (p50 < 300 ms,
+p95 < 1.5 s, at least 99.5% complete **and correct** answers per tool class, zero pool
+timeouts, 50 concurrent requests, RSS < 256 MB):
+
+```sh
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
+uv run python scripts/perf/load_report.py --virtual --latencies-ms 20,100,200 --json capacity.json   # deterministic
+uv run python scripts/perf/load_report.py --latencies-ms 20,100 --catalog-sizes 1,10                 # real time, includes this machine's CPU
+uv run python scripts/perf/load_report.py --target-url https://<staging-host> --dry-run               # quota arithmetic only
+```
+
+In-process it drives the real tools against a mock upstream at concurrency 50, per tool
+class, cold and warm, with the reviewed catalog and with ten times as many unrelated
+entries, and checks every answer (rows, citation on every row, no coverage gap) so a fast
+failure cannot pass. The exit code is the verdict. **Offline numbers are not production
+evidence**: see [evidence/next/capacity-offline.md](evidence/next/capacity-offline.md) for
+the results, what they do not show, and the operator's sizing procedure.
+`--target-url` runs the same workload over the real transport against a **staging** host
+only (production is refused, there is no override); see
+[docs/rate-limits.md](docs/rate-limits.md#capacity-testing).
+
 ## Testing
 
 Mocked unit and smoke suite (default — fast, no network):
