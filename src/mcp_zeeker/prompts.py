@@ -83,8 +83,9 @@ COOKIES_INSTRUCTIONS = (
     "`judgments`.\n\n"
     "These are derived summaries written for the dataset. They are not the "
     "court's own words and are not a substitute for the judgment: for the "
-    "court's reasons, follow the `source_url` to the judgment itself, or use "
-    "the `zeeker-judgements.judgments` table.\n\n"
+    "court's reasons, follow the row's `source_url` to the underlying source "
+    "(for a judgment, the judgment itself), or use the "
+    "`zeeker-judgements.judgments` table.\n\n"
     "Strategy:\n"
     "1. Call `search()` with `databases=['sg-law-cookies']` for topical "
     "queries. This searches cookie headlines and summaries and judgment-issue "
@@ -96,8 +97,10 @@ COOKIES_INSTRUCTIONS = (
     "specific legal questions from a judgment, filtering by citation or "
     "court.\n"
     "4. Call `fetch()` on `sg-law-cookies.cookies` or "
-    "`sg-law-cookies.judgments` with a `source_url` to retrieve the full row. "
-    "Cite the row's `source_url`.\n\n"
+    "`sg-law-cookies.judgments` with a `source_url` to retrieve that row's "
+    "standard fields. Longer text such as `why_it_matters` is not included; "
+    "request it from `query_table()` by naming it in `columns`. Cite the "
+    "row's `source_url`.\n\n"
 )
 
 

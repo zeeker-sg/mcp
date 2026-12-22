@@ -453,7 +453,7 @@ instructions).
 | Prompt | Argument | Routes to |
 |--------|----------|-----------|
 | `search_judgements` | `query` (required) | `zeeker-judgements.judgments`: an exact neutral citation goes first to `query_table` (`exact` filter on `citation`); a `contains` match is only a candidate to inspect; metadata and `source_url` first, `content_text` only as an explicit, process-only opt-in |
-| `search_cookies` | `query` (required) | `sg-law-cookies` (derived summaries, not the court's words; follow `source_url` to the judgment) |
+| `search_cookies` | `query` (required) | `sg-law-cookies` (derived summaries, not the court's words; follow `source_url` to the underlying source) |
 
 Prompt failures never echo the prompt name, the query or the rendered text. They
 return a fixed message with the request ID: `invalid_query: Missing or invalid prompt
