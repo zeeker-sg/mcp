@@ -197,15 +197,15 @@ async def test_duplicates_and_order_canonicalise(ranking) -> None:
     assert again.structured_content == once.structured_content
 
 
-async def test_empty_databases_with_collections_is_a_collection_search(ranking) -> None:
-    """An empty `databases` has always meant "not specified": together with
-    `collections` it is a collection search, not a conflict."""
+@pytest.mark.parametrize("empty", [[], "[]"])
+async def test_empty_databases_with_collections_is_both_selectors(ranking, empty) -> None:
+    """PRD SRCH-1 (review comment 13): any non-null `databases` together with
+    `collections` is two selectors — including `[]` and its JSON-string
+    encoding `"[]"`. Rejected with the fixed literal, zero dispatch."""
     async with catalog_env() as env:
-        alone = await _search(env, collections=["guidance"])
-        env.upstream.reset_records()
-        both = await _search(env, databases=[], collections=["guidance"])
-        assert env.upstream.databases_contacted() == {"pdpc"}
-    assert both.structured_content == alone.structured_content
+        text = await _rejected(env, databases=empty, collections=["guidance"])
+    assert text == _INVALID_SCOPE_MESSAGES[ScopeProblem.BOTH_SELECTORS]
+    assert env.upstream.seen == [], "no upstream request before the scope is valid"
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +225,8 @@ REJECTIONS = [
     ({"collections": ["guidance"], "databases": ["pdpc"]}, ScopeProblem.BOTH_SELECTORS),
     ({"collections": ["guidance"], "databases": [MARKER]}, ScopeProblem.BOTH_SELECTORS),
     ({"collections": [MARKER], "databases": ["pdpc"]}, ScopeProblem.BOTH_SELECTORS),
+    ({"collections": ["guidance"], "databases": []}, ScopeProblem.BOTH_SELECTORS),
+    ({"collections": ["guidance"], "databases": "[]"}, ScopeProblem.BOTH_SELECTORS),
 ]
 
 

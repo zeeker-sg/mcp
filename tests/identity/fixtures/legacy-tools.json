@@ -1036,7 +1036,7 @@
             }
           ],
           "default": null,
-          "description": "Optional list of 1-9 collection IDs to search by kind of evidence, instead of `databases`: judgments, case-notes, commentary, headlines, enforcement, guidance, newsrooms, hansard. Pass one selector, not both (an empty `databases` list counts as omitted). Duplicates are ignored. citing-cases is query-only: use query_table."
+          "description": "Optional list of 1-9 collection IDs to search by kind of evidence, instead of `databases`: judgments, case-notes, commentary, headlines, enforcement, guidance, newsrooms, hansard. Pass one selector, not both: with `collections`, omit `databases` or pass null. Duplicates are ignored. citing-cases is query-only: use query_table."
         },
         "databases": {
           "anyOf": [
