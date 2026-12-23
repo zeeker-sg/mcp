@@ -1,0 +1,36 @@
+[
+  {
+    "arguments": {
+      "database": "zeeker-judgements"
+    },
+    "is_error": false,
+    "structured_content": {
+      "data": [
+        {
+          "description": "Singapore court judgments with summary, parties, and citation.",
+          "name": "judgments",
+          "row_count": null
+        },
+        {
+          "description": "Paragraph-level fragments of Singapore court judgment documents.",
+          "name": "judgments_fragments",
+          "row_count": null
+        }
+      ],
+      "pagination": null,
+      "provenance": {
+        "attribution": "Zeeker (zeeker.sg) — curated Singapore legal datasets",
+        "database": "zeeker-judgements",
+        "license": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "retrieved_at": "2026-01-01T00:00:00Z",
+        "source": "data.zeeker.sg",
+        "table": null
+      }
+    },
+    "text_blocks": [
+      "{\"data\":[{\"name\":\"judgments\",\"row_count\":null,\"description\":\"Singapore court judgments with summary, parties, and citation.\"},{\"name\":\"judgments_fragments\",\"row_count\":null,\"description\":\"Paragraph-level fragments of Singapore court judgment documents.\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":\"zeeker-judgements\",\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":null}"
+    ],
+    "tool": "list_tables"
+  }
+]
