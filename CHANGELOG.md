@@ -242,6 +242,18 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   returned an empty page, `fetch` returned `not_found`, and the parent join
   answered (and cached for the TTL) "no such parent". `{"rows": []}` is still
   an empty page / `not_found`.
+- An empty answer that contradicts itself is an upstream failure on the
+  fragment parent join and on `fetch` (third review): zero rows together with
+  a positive `filtered_table_rows_count`, a continuation token (`next`), the
+  truncation flag, or a count that is not a non-negative integer or null is
+  `upstream_unavailable: upstream call failed`. Before, the parent join
+  cached "no such parent" for the TTL and `fetch` returned `not_found`, so a
+  recovered upstream was not read again and a caller was told the record does
+  not exist. Zero rows with a zero, null or absent count, no token and no
+  truncation is still a genuine miss (a null count is Datasette's own count
+  query timing out). `query_table` is unchanged: it passes the token and the
+  truncation flag to the caller, and on a continuation page zero rows with a
+  positive count is an ordinary last page.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one

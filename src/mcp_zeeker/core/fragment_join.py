@@ -68,7 +68,7 @@ from mcp_zeeker.core.datasette_client import (
     UpstreamCallFailed,  # noqa: F401 — re-exported for handler-side except-bubble symmetry
 )
 from mcp_zeeker.core.filter_compiler import Filter
-from mcp_zeeker.core.upstream_answer import answer_rows
+from mcp_zeeker.core.upstream_answer import answer_rows, answer_shows_more
 
 log = structlog.get_logger()
 
@@ -398,6 +398,20 @@ async def compile_filter(
                 raise UpstreamCallFailed("unexpected upstream shape")
 
             if not rows:
+                # Third review: zero rows is "no such parent" only when the
+                # same answer does not say otherwise. A positive count, a
+                # continuation token or the truncation flag on an empty page
+                # is an upstream failure: nothing is cached, so the next call
+                # reads the parent again. A null count (Datasette's count
+                # query timed out) says nothing and stays a genuine miss.
+                # INJ-05: config-sourced identifiers only.
+                if answer_shows_more(resp, 0):
+                    log.warning(
+                        "fragment_parent_row_invalid",
+                        database=database,
+                        parent_table=parent_table,
+                    )
+                    raise UpstreamCallFailed("inconsistent parent answer")
                 # Negative cache (inline set — lock held). Repeat queries with
                 # the same URL inside the TTL re-use the negative entry and
                 # never re-hit upstream (D5-04). R01: keyed by the EXACT
