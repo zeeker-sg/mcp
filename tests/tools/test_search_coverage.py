@@ -930,6 +930,26 @@ def _dispatched_reason(mode: int | str) -> str:
     return "upstream_error"
 
 
+def _logged_table(key: tuple[str, str, str]) -> tuple[str, str]:
+    """The (database, table) a target's `search_table_failed` event names: the
+    table for a record target, the fragment table for a passage target."""
+    db, table, channel = key
+    if channel == PASSAGE:
+        decl = config.CATALOG.table(db, table)
+        assert decl is not None and decl.passage_search is not None, key
+        return db, decl.passage_search.fragment_table
+    return db, table
+
+
+def _logged_reason(error_class: str) -> str:
+    """The public reason of a logged failure class (core/search `_failure_reason`)."""
+    if error_class == "UncitableRecord":
+        return "uncitable_record"
+    if error_class == "QueryTimeoutError":
+        return "timeout"
+    return "upstream_error"
+
+
 async def check_random_scenario(seed: int, *, prepare=None, settle_s: float = 0.0) -> str:
     """Run one random scenario and assert the SRCH-2 invariants. Returns how
     the call ended ("complete" / "partial" / "unavailable" / "invalid").
@@ -996,6 +1016,20 @@ async def check_random_scenario(seed: int, *, prepare=None, settle_s: float = 0.
     lost = {k: want_counts[k] - event[k] for k in _ANSWERED}
     assert all(v >= 0 for v in lost.values()), (seed, lost)
     assert sum(lost.values()) == late, (seed, lost, late)
+    # Per target, on every attempt (an error response has no coverage block,
+    # so the counts alone cannot tell two swapped outcomes apart): a target
+    # that answered with a failure logs its class; one that should complete,
+    # hang, or was cut off by the budget logs none.
+    logged: dict[tuple[str, str], list[str]] = {}
+    for e in logs:
+        if e.get("event") == "search_table_failed":
+            logged.setdefault((e["database"], e["table"]), []).append(e["error_class"])
+    for key, (status, reason) in want.items():
+        if status == "skipped" or (status == "failed" and reason is None):
+            continue
+        got = [_logged_reason(c) for c in logged.get(_logged_table(key), [])]
+        allowed = ([], [reason]) if reason in _ANSWERED else ([],)
+        assert got in allowed, (seed, key, got, (status, reason))
 
     if result.is_error:
         assert result.structured_content is None, seed
@@ -1282,6 +1316,32 @@ async def test_replay_never_forgives_a_leak(ranking, _budget, monkeypatch) -> No
     assert log == [0], "no replay"
 
 
+async def test_replay_never_forgives_wrong_hits_beside_a_deadline_miss(
+    ranking, _budget, monkeypatch
+) -> None:
+    """(e) Invariant (R16): the per-target checks (outcome and hits of every
+    target that did NOT miss the budget, the coverage block) run on the same
+    attempt as a real deadline miss, before `DeadlineMiss` is raised. One
+    healthy target is slow (a real miss) and another reports the wrong hits:
+    the first attempt fails on the hits; there is no replay. (A check that
+    raised `DeadlineMiss` as soon as any target was late would replay this
+    and pass.)"""
+    seed = _seed_with(
+        lambda e: sum(1 for k in _completed(e) if k[2] == RECORD) >= 3 and len(_completed(e)) >= 3,
+        7500,
+    )
+    keys = [k for k in _completed(_expected(seed)) if k[2] == RECORD]
+    slow_key, wrong_key = keys[0], keys[1]
+
+    def after(upstream, _result) -> None:
+        upstream._hits[wrong_key] = (1, 987)
+
+    log = _perturb(monkeypatch, before=_slow([slow_key], 1.0), after=after)
+    with pytest.raises(AssertionError):
+        await run_with_timing_replay(seed, monkeypatch)
+    assert log == [0], "no replay"
+
+
 async def test_a_deadline_miss_on_the_replay_fails(ranking, _budget, monkeypatch) -> None:
     """(e) A miss that persists with the generous budget is a failure."""
     seed = _seed_with(lambda e: len(_completed(e)) >= 2, 7500)
@@ -1407,3 +1467,42 @@ async def test_tool_help_tells_older_clients_how_to_read_failed_tables() -> None
     assert "narrower scope" in description
     assert "pagination.coverage" in description
     assert description.endswith(config.TOOL_TRAILER)
+
+
+def _error_beside_a_deadline(seed: int) -> tuple | None:
+    """A no-completion scenario with a dispatched 500/400 failure and a
+    dispatched timeout: (upstream_error key, its mode, timeout key)."""
+    _scope, _sel, _plan, upstream, expected = random_scenario(random.Random(seed))
+    if _completed(expected):
+        return None
+    failed = [k for k, v in expected.items() if v == "failed"]
+    errors = [k for k in failed if upstream._fail.get(k) in (500, 400)]
+    timeouts = [k for k in failed if upstream._fail.get(k) in ("timeout", "sql_interrupted")]
+    if not errors or not timeouts:
+        return None
+    return errors[0], upstream._fail[errors[0]], timeouts[0]
+
+
+async def test_replay_never_forgives_a_wrong_reason_beside_a_deadline_miss(
+    ranking, _budget, monkeypatch
+) -> None:
+    """(f) Invariant (R16): on an error response (no target completed) each
+    answered failure's class is still checked per target, on the same
+    attempt as a real deadline miss. Here one target fails as a timeout
+    instead of an upstream error while another misses the budget: the
+    totals cancel out (one upstream_error lost, one deadline gained), so a
+    count-only check would forgive it."""
+    seed = next(s for s in range(8000, 12000) if _error_beside_a_deadline(s))
+    wrong_key, mode, slow_key = _error_beside_a_deadline(seed)
+
+    def before(upstream) -> None:
+        upstream._fail[wrong_key] = "timeout"  # the wrong class of failure
+        upstream._slow[slow_key] = 1.0  # a real deadline miss beside it
+
+    def after(upstream, _result) -> None:
+        upstream._fail[wrong_key] = mode  # the expectation reads the declared fault
+
+    log = _perturb(monkeypatch, before=before, after=after)
+    with pytest.raises(AssertionError):
+        await run_with_timing_replay(seed, monkeypatch)
+    assert log == [0], "no replay"
