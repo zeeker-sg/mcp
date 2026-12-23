@@ -45,6 +45,16 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   `summary: null` in every ranking mode (before: the holding text). The
   issue is still searched and cited (`title` = `question`, `url` =
   `source_url`); no other route changes.
+- **Search citation inputs follow them too (second review, R10).** Search
+  names a column upstream (a SQL select list or a table-API `_col`) only
+  if it is one of the table's resolved public columns. A citation input
+  that is hidden or absent upstream is left out of the request and of the
+  citation; before, it was still requested (and dropped from the response),
+  so a column disappearing upstream failed the whole target. A declared
+  citation locator that is not public closes the table's search channels
+  before dispatch. Record, passage and index-warmer queries, all three
+  ranking modes; hidden and nonexistent send the same requests. Responses
+  are unchanged while every citation input is public.
 - **Operations follow upstream.** If upstream hides or drops a declared
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
