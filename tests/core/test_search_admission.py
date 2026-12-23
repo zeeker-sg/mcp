@@ -470,6 +470,49 @@ def test_cancelled_while_waiting_holds_nothing_and_unblocks_the_queue() -> None:
     run_virtual(main)
 
 
+def test_freed_permits_go_to_the_next_search_when_a_cancellation_leaves_a_hopeless_head() -> None:
+    """Review comment 9, third path (verifier V2): a waiter leaving by
+    cancellation. Width 4, three permits held by a hung target; the pace is
+    0.9 s. Queue: w1 (2), big (3, budget 10 s), small (1). At 10.2 s w1 is
+    cancelled: big is now the head, does not fit, and can no longer finish
+    inside its budget (10.2 + 0.9 >= 11). It must be refused there and then, so
+    small starts at once in the idle permit, not when big's own wait runs out
+    at 10.75 s. (max_wait = budget - 0.25 s, as tools/search.py passes them.)"""
+
+    async def main():
+        admission = SearchAdmission(4)
+        log: list = []
+        hung = asyncio.ensure_future(_hold(admission, 3, 100.0, log, "hung"))
+        pace = asyncio.ensure_future(_hold(admission, 1, 1.8, log, "pace", early=1))
+        await asyncio.sleep(1.0)
+        assert admission.quick_s == pytest.approx(0.9) and admission.in_use == 3
+        w1 = asyncio.ensure_future(
+            _hold(admission, 2, 1.0, log, "w1", max_wait_s=99.75, run_within_s=100.0)
+        )
+        await asyncio.sleep(0)
+        big = asyncio.ensure_future(
+            _hold(admission, 3, 1.0, log, "big", max_wait_s=9.75, run_within_s=10.0)
+        )
+        await asyncio.sleep(0)
+        small = asyncio.ensure_future(
+            _hold(admission, 1, 1.0, log, "small", max_wait_s=19.75, run_within_s=20.0)
+        )
+        await asyncio.sleep(9.2)
+        assert admission.waiting == 3
+        w1.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await w1
+        await asyncio.sleep(0)
+        assert ("big", "shed", pytest.approx(10.2)) in log, log
+        assert ("small", "start", pytest.approx(10.2)) in log, log
+        assert _head_blocks_or_queue_empty(admission)
+        hung.cancel()
+        await asyncio.gather(hung, pace, big, small, return_exceptions=True)
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
 def test_cancelled_in_the_same_instant_it_is_granted_gives_the_permits_back() -> None:
     async def main():
         admission = SearchAdmission(4)

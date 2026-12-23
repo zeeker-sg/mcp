@@ -703,8 +703,8 @@ Python return value, so they never saw it.
 - `search_cookies` no longer tells the caller to `fetch` a cookie or judgment by
   `source_url`: neither table declares the URL unique and `fetch` returns only the
   first match. It now says to use the search hit's `lookup` when it has one, else an
-  `exact` `query_table` filter on `source_url`, and to compare `headline` / `citation`
-  before relying on a row.
+  `exact` `query_table` filter on `source_url`, and on either route (a cookie's `lookup`
+  is itself that filter) to compare `headline` / `citation` before relying on a row.
 - Prompt errors are fixed literals plus `[request_id: ...]`
   (`ErrorEnrichmentMiddleware.on_get_prompt`): `invalid_query: Missing or invalid
   prompt arguments`, `invalid_query: Unknown prompt`, and `Prompt could not be
