@@ -28,7 +28,26 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   whitespace. A placeholder (`unavailable`), a relative link, a host-less
   value or a non-string fails the call or the search target exactly as a
   blank locator does. Path, query and fragment are not inspected (a space in
-  the path is accepted) and the value is emitted as stored.
+  the path is accepted) and the value is emitted as stored. The authority
+  must also be well formed (review 2, R18): when a `:` follows the host the
+  port must be digits in 1–65535, so `:99999`, `:abc`, an empty `:` and `:0`
+  are unusable, as is a malformed host (`exa..mple`, a bad IPv6 literal).
+  Upper-case schemes, userinfo, IPv6 literals with a port and spaces in the
+  path stay usable.
+- The fragment parent join trusts a parent row only when it has a usable
+  stored ID (a non-blank string or an integer) and a usable stored locator
+  that is the URL requested (review 2, R01). A parent row with a missing,
+  blank or wrong-type ID, or a NULL, unusable or different URL, now fails
+  with `upstream_unavailable: upstream call failed` and is not cached, so a
+  corrected upstream is read on the next call; before, a missing ID was
+  cached as "no such parent" for the TTL. A negative answer is cached only
+  for the exact string looked up (a variant spelling that matched nothing no
+  longer hides the stored parent), and a parent URL that matched no parent
+  returns an empty page instead of reading the fragment table unfiltered.
+- `query_table` on `citation_principles` never returns a `key_principle`
+  without both its `source` and its `caution` (review 2, R07): if either
+  column is not public, or a returned row has it missing or blank, the call
+  fails with `upstream_unavailable: upstream call failed`.
 - An HTTP 200 that is not a table answer — an upstream error payload
   (`"ok": false` or an `error`), or a missing, null or wrong-shaped `rows` —
   is an upstream failure on `query_table`, `fetch` and the fragment parent
