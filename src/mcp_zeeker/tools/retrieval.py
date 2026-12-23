@@ -119,7 +119,8 @@ def _principle_context_columns(database: str, table: str, heavy: list[str]) -> t
 
 
 def _blank(value: object) -> bool:
-    return value is None or not str(value).strip()
+    """True unless `value` is a non-blank string (R07: a companion is text)."""
+    return not isinstance(value, str) or not value.strip()
 
 
 # D3-16: Tool description text. MUST end with config.TOOL_TRAILER (INJ-01 /

@@ -717,7 +717,7 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   returns an empty page instead of reading the fragment table unfiltered.
 - `query_table` on `citation_principles` never returns a `key_principle`
   without both its `source` and its `caution` (review 2, R07): if either
-  column is not public, or a returned row has it missing or blank, the call
+  column is not public, or a returned row has it missing, blank or not text, the call
   fails with `upstream_unavailable: upstream call failed`.
 - An HTTP 200 that is not a table answer — an upstream error payload
   (`"ok": false` or an `error`), or a missing, null or wrong-shaped `rows` —
