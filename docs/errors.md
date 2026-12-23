@@ -93,7 +93,7 @@ collection ID, database or query; each says what to do instead.
 | Message | When | Correction |
 |---------|------|------------|
 | `invalid_query: collections must list 1 to 9 collection IDs; omit it to search by database` | `collections` is an empty list or lists more than 9 IDs (counted before duplicates are removed) | Pass 1–9 IDs, or omit `collections` |
-| `invalid_query: pass either databases or collections, not both` | `collections` is given together with a non-empty `databases` | Pass one selector. An empty or null `databases` is not a selector and may accompany `collections` |
+| `invalid_query: pass either databases or collections, not both` | `collections` is given together with any non-null `databases`, including an empty list | Pass one selector: with `collections`, omit `databases` or pass null |
 | `invalid_query: unknown collection ID; list valid IDs with list_databases(view="collections")` | An ID is not a collection. IDs match exactly: no case folding, trimming, aliases or database names | Read the IDs from the collection directory |
 | `invalid_query: a selected collection cannot be searched; citing-cases is structured-query only, use query_table` | A selected collection has no search channel (today only `citing-cases`) | Use `query_table` with an exact filter |
 | `invalid_query: search scope too broad; select fewer collections or databases` | The plan would exceed 32 table/channel pairs. The plan is never truncated | Select fewer collections or databases |

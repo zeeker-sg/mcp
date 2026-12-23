@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import httpx
+import structlog
 
 from mcp_zeeker import config
 from mcp_zeeker.core.upstream_limiter import (
@@ -11,6 +12,8 @@ from mcp_zeeker.core.upstream_limiter import (
     current_work_class,
     record_admission,
 )
+
+logger = structlog.get_logger()
 
 
 class LimitedAsyncClient(httpx.AsyncClient):
@@ -32,15 +35,40 @@ class LimitedAsyncClient(httpx.AsyncClient):
     def __init__(self, *, upstream_limiter: UpstreamLimiter, **kwargs) -> None:
         super().__init__(**kwargs)
         self.upstream_limiter = upstream_limiter
+        # PERF-1 capacity gate ("zero pool timeouts"): upstream connection-pool
+        # acquisition timeouts of this process-lifetime client, counted HERE,
+        # before any caller translates the exception (DatasetteClient maps every
+        # httpx timeout to `query_timeout`; MetadataCache lets it propagate).
+        # Monotonic; read by the in-process capacity harness and carried in
+        # the `upstream_pool_timeout` event for operators.
+        self.pool_timeouts = 0
 
     async def send(self, request: httpx.Request, *, stream: bool = False, **kwargs):
         if stream:
             # A streamed response outlives send(); the slot would be released
             # before the body is read. This connector reads JSON eagerly.
             raise RuntimeError("streaming upstream responses is not supported")
-        async with self.upstream_limiter.slot(current_work_class()) as admission:
+        work_class = current_work_class()
+        async with self.upstream_limiter.slot(work_class) as admission:
             record_admission(admission)
-            return await super().send(request, stream=False, **kwargs)
+            try:
+                return await super().send(request, stream=False, **kwargs)
+            except httpx.PoolTimeout:
+                self.pool_timeouts += 1
+                emit_upstream_pool_timeout(work_class, self.pool_timeouts)
+                raise
+
+
+def emit_upstream_pool_timeout(work_class: str, total: int) -> None:
+    """One `upstream_pool_timeout` event per pool-acquisition timeout (fields
+    locked in `config.UPSTREAM_POOL_TIMEOUT_FIELDS`; request_id and ip_prefix
+    come from the contextvars). A fixed work-class label and a count only —
+    never the URL, its query, or anything else the caller sent."""
+    logger.warning(
+        "upstream_pool_timeout",
+        work_class=work_class,
+        pool_timeouts_total=total,
+    )
 
 
 def build_headers() -> dict[str, str]:

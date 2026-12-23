@@ -13,7 +13,11 @@ What this module will never do:
 * evade a rate limit. It sends no `X-Forwarded-For`, no `X-Soak-Bypass`, no
   rotating identity, and never retries. A 429 stops the run and the run is
   reported INVALID (the server throttled the harness, so it measured the
-  limiter, not capacity).
+  limiter, not capacity). It reads nothing from the server but `tools/call`
+  answers: what only the server knows (its upstream pool timeouts, its RSS)
+  is supplied by the operator (`ServerFigures`) or reported unknown.
+* call an incomplete, partial or unverifiable run a PASS. See `Findings` and
+  VERDICTS: only a complete gate-shaped run with every criterion known passes.
 * start a run its declared quota cannot carry. `plan_quota` does the
   arithmetic first; a plan beyond the declared limits is refused.
 
@@ -52,10 +56,11 @@ from tests.perf.capacity import (
     Raw,
     Reference,
     ToolClass,
+    _mix_members,
     classify,
     gate_row,
     make_reference,
-    mixed_sequence,
+    mixed_stream,
     tool_classes,
 )
 
@@ -174,7 +179,7 @@ class QuotaPlan:
             out.append(
                 f"burst of {self.burst_requests} exceeds the declared burst limit {self.limits.burst}"  # noqa: E501
             )
-        if self.steady_per_minute > self.limits.per_minute:
+        if self.duration_s > 0 and self.steady_per_minute > self.limits.per_minute:
             out.append(
                 f"steady rate {self.steady_per_minute:,.0f}/min exceeds the declared "
                 f"{self.limits.per_minute:,}/min"
@@ -329,6 +334,153 @@ class Pacer:
             await self._sleep(slot - now)
 
 
+# -- the gate's scope and the server's own figures --------------------------------------
+
+# PRD section 6: "a 30-minute steady-state run per catalog size in staging, plus cold-start
+# samples and a search-heavy burst", 50 concurrent requests in one worker.
+GATE_DURATION_S = 1800.0
+
+# Verdicts, strongest first, and the exit code of each. Only a gate PASS exits 0.
+#   INVALID          the run is not a measurement (stopped early, throttled, nothing sent,
+#                    a requested phase or class missing, the harness itself failed)
+#   DIAGNOSTIC       the run did what was asked, but what was asked is less than the gate
+#                    (cold-only, short, fewer workers, paced, capped, a class subset)
+#   FAIL             a measured criterion fails
+#   NOT_ESTABLISHED  every measured criterion passes, but one the harness cannot see is
+#                    unknown (server-side pool timeouts, server RSS, a declared cold start)
+#   PASS             the gate run is complete and every criterion is known and passes
+VERDICTS = ("INVALID", "DIAGNOSTIC", "FAIL", "NOT_ESTABLISHED", "PASS")
+EXIT_CODES = {"PASS": 0, "FAIL": 1, "INVALID": 3, "DIAGNOSTIC": 4, "NOT_ESTABLISHED": 5}
+EXIT_REFUSED = 2  # refused target, plan or input; bad usage
+
+SERVER_FIGURE_KEYS = ("pool_timeouts", "peak_rss_mb")
+
+
+class BadServerFigures(ValueError):
+    """The operator-supplied server figures are not usable."""
+
+
+@dataclass(frozen=True)
+class ServerFigures:
+    """What only the server can know, for --target-url runs (operator-supplied).
+
+    pool_timeouts  number of `upstream_pool_timeout` events the staging server logged
+                   during the run (or the delta of their `pool_timeouts_total`)
+    peak_rss_mb    the server process's peak resident set during the run, in MB
+    None = not supplied = unknown: the criterion is not established.
+    """
+
+    pool_timeouts: int | None = None
+    peak_rss_mb: float | None = None
+
+    @classmethod
+    def parse(cls, data: object) -> ServerFigures:
+        if not isinstance(data, dict):
+            raise BadServerFigures("server figures must be a JSON object")
+        unknown = set(data) - set(SERVER_FIGURE_KEYS)
+        if unknown:
+            raise BadServerFigures(
+                "server figures accept only the keys " + ", ".join(SERVER_FIGURE_KEYS)
+            )
+        pool = data.get("pool_timeouts")
+        rss = data.get("peak_rss_mb")
+        if pool is not None and (type(pool) is not int or pool < 0):
+            raise BadServerFigures("pool_timeouts must be a whole number >= 0")
+        if rss is not None and (
+            type(rss) not in (int, float) or not math.isfinite(rss) or rss <= 0
+        ):
+            raise BadServerFigures("peak_rss_mb must be a number > 0")
+        return cls(pool, None if rss is None else float(rss))
+
+    @classmethod
+    def load(cls, path: str) -> ServerFigures:
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as exc:
+            raise BadServerFigures(
+                f"cannot read the server figures file ({type(exc).__name__})"
+            ) from None
+        return cls.parse(data)
+
+    def to_dict(self) -> dict:
+        return {"pool_timeouts": self.pool_timeouts, "peak_rss_mb": self.peak_rss_mb}
+
+
+@dataclass(frozen=True)
+class Findings:
+    """Everything that decides a verdict, by kind (see VERDICTS)."""
+
+    invalid: tuple[str, ...] = ()
+    diagnostic: tuple[str, ...] = ()
+    failed: tuple[str, ...] = ()
+    unknown: tuple[str, ...] = ()
+
+    def __add__(self, other: Findings) -> Findings:
+        return Findings(
+            self.invalid + other.invalid,
+            self.diagnostic + other.diagnostic,
+            self.failed + other.failed,
+            self.unknown + other.unknown,
+        )
+
+    @property
+    def status(self) -> str:
+        if self.invalid:
+            return "INVALID"
+        if self.diagnostic:
+            return "DIAGNOSTIC"
+        if self.failed:
+            return "FAIL"
+        if self.unknown:
+            return "NOT_ESTABLISHED"
+        return "PASS"
+
+    def reasons(self) -> list[str]:
+        return (
+            [f"invalid: {r}" for r in self.invalid]
+            + [f"diagnostic only: {r}" for r in self.diagnostic]
+            + [f"fails: {r}" for r in self.failed]
+            + [f"unknown: {r}" for r in self.unknown]
+        )
+
+    def to_dict(self) -> dict:
+        return {k: list(getattr(self, k)) for k in ("invalid", "diagnostic", "failed", "unknown")}
+
+    @classmethod
+    def from_dict(cls, data: object) -> Findings:
+        keys = ("invalid", "diagnostic", "failed", "unknown")
+        if not isinstance(data, dict) or set(data) != set(keys):
+            raise BadServerFigures("the run file has no recorded run findings")
+        for k in keys:
+            if not isinstance(data[k], list) or not all(isinstance(v, str) for v in data[k]):
+                raise BadServerFigures("the run file has no recorded run findings")
+        return cls(*(tuple(data[k]) for k in keys))
+
+
+def server_findings(server: ServerFigures) -> Findings:
+    """The criteria only the server can answer: zero upstream pool timeouts and
+    RSS below the gate. Missing = unknown, never assumed to pass."""
+    failed, unknown = [], []
+    if server.pool_timeouts is None:
+        unknown.append(
+            "server-side upstream pool timeouts not supplied (count the server's "
+            "`upstream_pool_timeout` events over the run; --server-metrics)"
+        )
+    elif server.pool_timeouts:
+        failed.append(f"server logged {server.pool_timeouts} upstream pool timeouts (gate: zero)")
+    if server.peak_rss_mb is None:
+        unknown.append("server peak RSS not supplied (--server-metrics peak_rss_mb)")
+    elif server.peak_rss_mb >= GATE_RSS_MB:
+        failed.append(f"server peak RSS {server.peak_rss_mb:.0f} MB >= {GATE_RSS_MB:.0f} MB")
+    return Findings(failed=tuple(failed), unknown=tuple(unknown))
+
+
+def combine_verdict(run: Findings, server: ServerFigures) -> tuple[str, list[str]]:
+    findings = run + server_findings(server)
+    return findings.status, findings.reasons()
+
+
 # -- the run ----------------------------------------------------------------------------
 
 
@@ -345,7 +497,17 @@ class HttpReport:
     requests_sent: int = 0
     throttled: bool = False
     stopped_for: str | None = None
-    server_rss_kb: list[int] = field(default_factory=list)
+    # What was REQUESTED, so a short or partial run is labelled, never read as the gate.
+    requested_classes: tuple[str, ...] = ()
+    custom_classes: bool = False
+    max_requests: int | None = None
+    # What actually ran.
+    steady_ran: bool = False
+    steady_elapsed_s: float = 0.0
+    steady_required: tuple[str, ...] = ()
+    burst_sent: int = 0
+    harness_error: str | None = None
+    server: ServerFigures = field(default_factory=ServerFigures)
 
     def gate_rows(self) -> list[GateRow]:
         rows = []
@@ -365,22 +527,90 @@ class HttpReport:
                 )
         return rows
 
-    def verdict(self) -> tuple[str, list[str]]:
-        """PASS, FAIL or INVALID (the run itself was not a capacity measurement)."""
+    def run_findings(self) -> Findings:
+        """Everything this run can decide by itself (the server figures are separate)."""
+        plan = self.plan
+        invalid: list[str] = []
         if self.throttled:
-            return "INVALID", [
+            invalid.append(
                 "the server returned HTTP 429: it throttled the harness, so this measured "
                 "the rate limiter, not capacity. Isolate the runner from the anonymous quotas "
                 "(PRD section 6) and run again. Nothing was retried."
-            ]
-        reasons = [
+            )
+        if self.harness_error:
+            invalid.append(
+                f"the harness failed mid-run ({self.harness_error}); nothing after it ran"
+            )
+        if self.stopped_for and not self.throttled and not self.harness_error:
+            invalid.append(f"the run stopped early: {self.stopped_for}")
+        if self.requests_sent == 0:
+            invalid.append("no request was sent")
+        missing = [n for n in self.requested_classes if not (self.cold.get(n) and self.cold[n].n)]
+        if missing:
+            invalid.append("no cold sample for " + ", ".join(missing))
+        if plan.duration_s > 0:
+            if not self.steady_ran:
+                invalid.append(
+                    "the steady-state phase did not run (no class produced a valid reference "
+                    "answer to verify against)"
+                )
+            else:
+                if self.steady_elapsed_s < plan.duration_s:
+                    invalid.append(
+                        f"the steady state ran {self.steady_elapsed_s:,.0f} s of the "
+                        f"{plan.duration_s:,.0f} s requested"
+                    )
+        if plan.burst_requests > 0 and self.burst_sent < plan.burst_requests:
+            invalid.append(
+                f"{self.burst_sent} of the {plan.burst_requests} burst requests were sent"
+                + ("" if self.burst else " (no search class had a valid reference)")
+            )
+
+        diagnostic: list[str] = []
+        if plan.duration_s < GATE_DURATION_S:
+            diagnostic.append(
+                f"steady state of {plan.duration_s:g} s requested (the gate: {GATE_DURATION_S:g} s)"
+            )
+        if plan.concurrency < CONCURRENCY:
+            diagnostic.append(f"{plan.concurrency} workers requested (the gate: {CONCURRENCY})")
+        if plan.burst_requests <= 0:
+            diagnostic.append("no search-heavy burst requested")
+        if plan.rate_per_minute is not None:
+            diagnostic.append(
+                "a paced steady state was requested (the gate is closed-loop at full speed)"
+            )
+        if self.max_requests is not None:
+            diagnostic.append("a hard request cap (--max-requests) was set")
+        if self.custom_classes:
+            diagnostic.append("a subset of the tool classes was requested")
+
+        # A mix class that drew no steady sample: in a gate-shaped run the
+        # measurement is incomplete; in a run already short by request it is what
+        # a short sample does (a 4% class can miss ten draws), so it stays diagnostic.
+        empty = [n for n in self.steady_required if not (self.steady.get(n) and self.steady[n].n)]
+        if self.steady_ran and empty:
+            (diagnostic if diagnostic else invalid).append(
+                "no steady-state sample for " + ", ".join(empty)
+            )
+
+        failed = [
             f"{r.cls}/{r.phase}: " + "; ".join(r.reasons) for r in self.gate_rows() if not r.passed
         ]
-        if self.server_rss_kb and max(self.server_rss_kb) / 1024 >= GATE_RSS_MB:
-            reasons.append(
-                f"server RSS {max(self.server_rss_kb) / 1024:.0f} MB >= {GATE_RSS_MB:.0f}"
+        unknown = []
+        if not self.fresh_server_declared:
+            unknown.append(
+                "the server was not declared freshly restarted (--fresh-server): the cold rows "
+                "are first calls, not cold starts"
             )
-        return ("FAIL" if reasons else "PASS"), reasons
+        return Findings(tuple(invalid), tuple(diagnostic), tuple(failed), tuple(unknown))
+
+    def findings(self) -> Findings:
+        return self.run_findings() + server_findings(self.server)
+
+    def verdict(self) -> tuple[str, list[str]]:
+        """One of VERDICTS and the reasons (see EXIT_CODES)."""
+        f = self.findings()
+        return f.status, f.reasons()
 
 
 async def _post(
@@ -409,13 +639,13 @@ async def run_http(
     max_requests: int | None = None,
     clock: Callable[[], float] = time.perf_counter,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-    rss_probe: Callable[[], Awaitable[int | None]] | None = None,
-    rss_interval_s: float = 60.0,
     query: str = "retention",
+    seed: int = 0,
 ) -> HttpReport:
     """Cold samples, then a steady mixed run, then a search burst. Stops at the
-    first HTTP 429 or at `max_requests`; never retries."""
-    report = HttpReport(target.base_url, plan, fresh_server)
+    first HTTP 429, at `max_requests` (default: the declared per-day limit) or at a
+    harness error; never retries. Every way it stops is recorded for the verdict."""
+    report = HttpReport(target.base_url, plan, fresh_server, max_requests=max_requests)
     budget = max_requests if max_requests is not None else plan.limits.per_day
     counter = {"n": 0, "id": 0}
     stop = asyncio.Event()
@@ -423,6 +653,11 @@ async def run_http(
     def next_id() -> int:
         counter["id"] += 1
         return counter["id"]
+
+    def failed(exc: BaseException) -> None:
+        report.harness_error = report.harness_error or type(exc).__name__
+        report.stopped_for = report.stopped_for or "harness error"
+        stop.set()
 
     async def one(cls: ToolClass, into: dict[str, PhaseStats]) -> Outcome | None:
         if stop.is_set() or counter["n"] >= budget:
@@ -445,78 +680,87 @@ async def run_http(
     #    only if the operator restarted the server just before (fresh_server).
     queue = list(classes or tool_classes(rankings=("legacy",), query=query, fetch_url=None))
     derive_fetch = classes is None  # the fetch URL is read from the first query_table answer
+    report.custom_classes = classes is not None
+    report.requested_classes = tuple(c.name for c in queue) + (
+        ("fetch",) if derive_fetch and not any(c.name == "fetch" for c in queue) else ()
+    )
     done: list[ToolClass] = []
     i = 0
-    while i < len(queue) and not stop.is_set() and counter["n"] < budget:
-        cls = queue[i]
-        i += 1
-        counter["n"] += 1
-        started = clock()
-        raw = await _post(client, target, cls, next_id())
-        ms = (clock() - started) * 1000
-        ref, problems = (
-            make_reference(cls, raw)
-            if isinstance(raw, Raw) and not raw.transport_error
-            else (None, ["transport failure"])
-        )
-        report.references[cls.name] = ref
-        report.reference_problems[cls.name] = problems
-        report.cold.setdefault(cls.name, PhaseStats()).add(classify(cls, raw, ref, ms))
-        done.append(cls)
-        if isinstance(raw, Raw) and raw.transport_error == "rate_limited":
-            report.throttled = True
-            report.stopped_for = "HTTP 429 from the server"
-            stop.set()
-        elif derive_fetch and cls.name == "query_table" and ref is not None:
-            url = _first_url(raw, cls)
-            if url:
-                queue.extend(
-                    c for c in tool_classes(rankings=(), fetch_url=url) if c.name == "fetch"
-                )
+    try:
+        while i < len(queue) and not stop.is_set() and counter["n"] < budget:
+            cls = queue[i]
+            i += 1
+            counter["n"] += 1
+            started = clock()
+            raw = await _post(client, target, cls, next_id())
+            ms = (clock() - started) * 1000
+            ref, problems = (
+                make_reference(cls, raw)
+                if isinstance(raw, Raw) and not raw.transport_error
+                else (None, ["transport failure"])
+            )
+            report.references[cls.name] = ref
+            report.reference_problems[cls.name] = problems
+            report.cold.setdefault(cls.name, PhaseStats()).add(classify(cls, raw, ref, ms))
+            done.append(cls)
+            if isinstance(raw, Raw) and raw.transport_error == "rate_limited":
+                report.throttled = True
+                report.stopped_for = "HTTP 429 from the server"
+                stop.set()
+            elif derive_fetch and cls.name == "query_table" and ref is not None:
+                url = _first_url(raw, cls)
+                if url:
+                    queue.extend(
+                        c for c in tool_classes(rankings=(), fetch_url=url) if c.name == "fetch"
+                    )
+    except Exception as exc:  # noqa: BLE001 — reported as INVALID, never as a verdict
+        failed(exc)
     if counter["n"] >= budget and i < len(queue):
         report.stopped_for = report.stopped_for or "request budget reached"
         stop.set()
-    classes_run = done
 
-    # 2. steady state: `concurrency` closed-loop workers over a weighted mix.
-    runnable = [c for c in classes_run if report.references.get(c.name) is not None]
-    if runnable and not stop.is_set():
+    # 2. steady state: `concurrency` closed-loop workers over a weighted mix drawn
+    #    from one seeded, unbounded stream (any duration, the same mix, O(1) memory).
+    runnable = [c for c in done if report.references.get(c.name) is not None]
+    mix = mixed_stream(runnable, seed)
+    report.steady_required = tuple(c.name for c in _mix_classes(runnable))
+    if report.steady_required and plan.duration_s > 0 and not stop.is_set():
         pacer = Pacer(plan.rate_per_minute, clock=clock, sleep=sleep)
-        end = clock() + plan.duration_s
-        seq = mixed_sequence(runnable, 100_000)
-        cursor = iter(seq)
+        started = clock()
+        end = started + plan.duration_s
+        report.steady_ran = True
 
         async def worker() -> None:
-            while clock() < end and not stop.is_set():
-                await pacer.wait()
-                cls = next(cursor)
-                await one(cls, report.steady)
+            try:
+                while clock() < end and not stop.is_set():
+                    await pacer.wait()
+                    await one(next(mix), report.steady)
+            except Exception as exc:  # noqa: BLE001 — reported as INVALID
+                failed(exc)
 
-        async def rss_loop() -> None:
-            while clock() < end and not stop.is_set():
-                kb = await rss_probe() if rss_probe else None
-                if kb is not None:
-                    report.server_rss_kb.append(kb)
-                await sleep(rss_interval_s)
-
-        tasks = [asyncio.ensure_future(worker()) for _ in range(plan.concurrency)]
-        if rss_probe is not None:
-            tasks.append(asyncio.ensure_future(rss_loop()))
-        try:
-            await asyncio.gather(*tasks[: plan.concurrency])
-        finally:
-            for t in tasks[plan.concurrency :]:
-                t.cancel()
-            await asyncio.gather(*tasks[plan.concurrency :], return_exceptions=True)
+        await asyncio.gather(*(worker() for _ in range(plan.concurrency)))
+        report.steady_elapsed_s = clock() - started
 
     # 3. burst: search-heavy, all at once, reported on its own.
     searches = [c for c in runnable if c.kind == "search"]
     if searches and plan.burst_requests and not stop.is_set():
         burst_calls = [searches[i % len(searches)] for i in range(plan.burst_requests)]
-        await asyncio.gather(*(one(c, report.burst) for c in burst_calls))
+        results = await asyncio.gather(
+            *(one(c, report.burst) for c in burst_calls), return_exceptions=True
+        )
+        for res in results:
+            if isinstance(res, Exception):
+                failed(res)
+        report.burst_sent = sum(s.n for s in report.burst.values())
 
     report.requests_sent = counter["n"]
     return report
+
+
+def _mix_classes(runnable: Sequence[ToolClass]) -> list[ToolClass]:
+    """The classes the steady-state mix draws from (each must get samples)."""
+    by_base, names = _mix_members(runnable)
+    return [by_base[n] for n in names]
 
 
 def _first_url(raw: Raw, cls: ToolClass) -> str | None:
@@ -528,24 +772,56 @@ def _first_url(raw: Raw, cls: ToolClass) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+VERDICT_MEANING = {
+    "PASS": "PASS: the gate run is complete and every criterion is known and passes "
+    "(for this catalog size; the gate needs one run per catalog size)",
+    "FAIL": "FAIL: a measured criterion fails the gate",
+    "INVALID": "INVALID: this run is not a capacity measurement; it says nothing about the gate",
+    "DIAGNOSTIC": "DIAGNOSTIC ONLY, NOT THE GATE: the run did what was asked, which is less "
+    "than the gate",
+    "NOT_ESTABLISHED": "NOT ESTABLISHED: every measured criterion passes, but at least one is "
+    "unknown; the gate is not passed",
+}
+
+
 def render_http_markdown(report: HttpReport) -> str:
     status, reasons = report.verdict()
+    plan = report.plan
     lines = [
         "**LIVE-TRANSPORT RUN against a staging host. Numbers are only as good as the staging "
         "instance and the isolation of this runner from the anonymous quotas.**",
         "",
         f"- target {report.target}; {report.requests_sent:,} requests sent; "
-        f"stopped for: {report.stopped_for or 'duration elapsed'}",
+        f"stopped for: {report.stopped_for or 'nothing (ran as requested)'}",
+        f"- requested: cold samples of {len(report.requested_classes)} classes, "
+        f"{plan.concurrency} workers for {plan.duration_s:g} s"
+        + (f" paced at {plan.rate_per_minute:g}/min" if plan.rate_per_minute is not None else "")
+        + f", a burst of {plan.burst_requests}"
+        + (
+            f", capped at {report.max_requests} requests" if report.max_requests is not None else ""
+        ),
+        f"- ran: steady state {report.steady_elapsed_s:,.0f} s"
+        + ("" if report.steady_ran else " (did not run)")
+        + f", burst {report.burst_sent} of {plan.burst_requests}",
         f"- gate: p50 < {GATE_P50_MS:.0f} ms, p95 < {GATE_P95_MS:.0f} ms, >= "
-        f"{GATE_COMPLETE_RATE:.1%} complete and correct per class, zero pool timeouts",
+        f"{GATE_COMPLETE_RATE:.1%} complete and correct per class, zero pool timeouts "
+        f"(client and server), server RSS < {GATE_RSS_MB:.0f} MB",
         "- cold rows are cold only if the server was restarted just before the run"
         + (
             " (declared)"
             if report.fresh_server_declared
             else " (NOT declared: treat as first-call)"
         ),
+        "- server-side figures (operator-supplied): upstream pool timeouts "
+        + ("unknown" if report.server.pool_timeouts is None else f"{report.server.pool_timeouts}")
+        + ", peak RSS "
+        + (
+            "unknown"
+            if report.server.peak_rss_mb is None
+            else f"{report.server.peak_rss_mb:.0f} MB"
+        ),
         "",
-        "| class | phase | n | complete | incorrect | partial | refused | errored | p50 / p95 / max ms | pool timeouts | verdict |",  # noqa: E501
+        "| class | phase | n | complete | incorrect | partial | refused | errored | p50 / p95 / max ms | client pool timeouts | verdict |",  # noqa: E501
         "|---|---|---:|---:|---:|---:|---:|---|---|---:|---|",
     ]
     rows = {(r.cls, r.phase): r for r in report.gate_rows()}
@@ -558,13 +834,8 @@ def render_http_markdown(report: HttpReport) -> str:
                 f"{s.refused} | {errs} | {s.p50_ms:.0f} / {s.p95_ms:.0f} / {s.max_ms:.0f} | "
                 f"{s.pool_timeouts} | {'PASS' if g and g.passed else 'FAIL'} |"
             )
-    if report.server_rss_kb:
-        lines += [
-            "",
-            f"- server RSS (via /admin/metrics): min {min(report.server_rss_kb) / 1024:.0f} MB, "
-            f"max {max(report.server_rss_kb) / 1024:.0f} MB over {len(report.server_rss_kb)} samples",  # noqa: E501
-        ]
-    lines += ["", f"## Verdict: {status}"] + [f"- {r}" for r in reasons]
+    lines += ["", f"## Verdict: {status}", f"- {VERDICT_MEANING[status]}"]
+    lines += [f"- {r}" for r in reasons]
     return "\n".join(lines)
 
 

@@ -261,18 +261,37 @@ MIXED_WEIGHTS = {
 SCOPE_CAPPED_AT_GROWTH = "search_all_databases"
 
 
-def mixed_sequence(classes: Sequence[ToolClass], n: int, seed: int = 0) -> list[ToolClass]:
-    """A deterministic weighted draw of `n` calls (same seed, same sequence)."""
+def _mix_members(classes: Sequence[ToolClass]) -> tuple[dict[str, ToolClass], list[str]]:
     ranking = next((c.ranking for c in classes if c.ranking), None)
     by_base: dict[str, ToolClass] = {}
     for c in classes:
         base = c.name.split("@")[0]
         if base in MIXED_WEIGHTS and (c.ranking in (None, ranking)):
             by_base[base] = c
-    names = sorted(by_base)
+    return by_base, sorted(by_base)
+
+
+def mixed_sequence(classes: Sequence[ToolClass], n: int, seed: int = 0) -> list[ToolClass]:
+    """A deterministic weighted draw of `n` calls (same seed, same sequence)."""
+    by_base, names = _mix_members(classes)
     weights = [MIXED_WEIGHTS[b] for b in names]
     rng = random.Random(seed)
     return [by_base[b] for b in rng.choices(names, weights=weights, k=n)]
+
+
+def mixed_stream(classes: Sequence[ToolClass], seed: int = 0) -> Iterator[ToolClass]:
+    """The same weighted draw as `mixed_sequence`, without end and without a
+    list: one call at a time from one seeded generator, so a soak of any
+    length keeps the documented mix and holds O(1) memory. Its first `n`
+    draws ARE `mixed_sequence(classes, n, seed)` (one `random()` per draw)."""
+    by_base, names = _mix_members(classes)
+    if not names:
+        return
+    weights = [MIXED_WEIGHTS[b] for b in names]
+    rng = random.Random(seed)
+    while True:
+        (name,) = rng.choices(names, weights=weights, k=1)
+        yield by_base[name]
 
 
 def schema_supports(tool_schemas: dict[str, dict], tool: str, argument: str) -> bool:
@@ -436,7 +455,11 @@ class PhaseStats:
     peak_in_flight: int = 0
     peak_queued_sampled: int = 0
     peak_admission_waiting_sampled: int = 0
-    pool_timeouts: int = 0
+    pool_timeouts: int = 0  # seen by the load generator's own HTTP client (--target-url)
+    # Seen by the SERVER's upstream client, before exception translation
+    # (`LimitedAsyncClient.pool_timeouts`): known in-process, where the harness
+    # can read the server's counter; supplied by the operator for --target-url.
+    server_pool_timeouts: int = 0
     upstream_cancelled: int = 0  # upstream requests cancelled mid-flight (cancel probe)
     drained: bool = True
     first_problems: list[str] = field(default_factory=list)
@@ -554,6 +577,8 @@ def gate_row(
         reasons.append(f"complete-correct {s.complete_rate:.1%} < {GATE_COMPLETE_RATE:.1%}")
     if s.pool_timeouts:
         reasons.append(f"{s.pool_timeouts} pool timeouts")
+    if s.server_pool_timeouts:
+        reasons.append(f"{s.server_pool_timeouts} upstream pool timeouts (server side)")
     if not s.drained:
         reasons.append("limiter/admission not drained")
     return GateRow(
@@ -565,7 +590,7 @@ def gate_row(
         round(s.p95_ms, 1),
         round(s.complete_rate, 4),
         s.n,
-        s.pool_timeouts,
+        s.pool_timeouts + s.server_pool_timeouts,
         s.drained,
         not reasons,
         tuple(reasons),
@@ -715,6 +740,12 @@ def limiter_drained(env: Any) -> bool:
     )
 
 
+def server_pool_timeouts(env: Any) -> int:
+    """The server's own count of upstream pool-acquisition timeouts so far
+    (counted before any exception translation; see core/http_client.py)."""
+    return env.http.pool_timeouts
+
+
 async def call_once(env: Any, cls: ToolClass, ref: Reference | None, clock: Clock) -> Outcome:
     t0 = clock()
     try:
@@ -739,6 +770,7 @@ async def fire(
     """Run `calls` with at most `concurrency` in flight; add each outcome to
     its class's stats; then sample the limiter and upstream."""
     env.upstream.reset_records()
+    pool_before = server_pool_timeouts(env)
     sem = asyncio.Semaphore(concurrency)
 
     async def one(cls: ToolClass) -> None:
@@ -747,6 +779,7 @@ async def fire(
         stats[cls.name].add(outcome)
 
     await asyncio.gather(*(one(c) for c in calls))
+    pool_delta = server_pool_timeouts(env) - pool_before
     # Upstream and limiter figures belong to the whole fired batch: attribute
     # them to every class in it (exact for a single-class batch).
     for name in {c.name for c in calls}:
@@ -758,6 +791,7 @@ async def fire(
             s.peak_admission_waiting_sampled, env.upstream.peak_waiting
         )
         s.drained = s.drained and limiter_drained(env)
+        s.server_pool_timeouts += pool_delta
 
 
 async def reference_stage(

@@ -62,6 +62,7 @@ from mcp_zeeker.core.citation import (
     fragment_citation,
     fragment_pinpoint_column,
     is_fragment_route,
+    locator_url_usable,
     placeholder_columns,
     synthesize_citation,
 )
@@ -87,6 +88,7 @@ from mcp_zeeker.core.visibility import (
     raise_not_found,
     raise_uncitable_fragment_query,
     raise_unknown_column,
+    raise_unknown_table,
     raise_unsupported_table_for_fetch,
 )
 from mcp_zeeker.server import mcp
@@ -231,13 +233,17 @@ async def query_table(
 
     # Step 2: table-existence gate (D3-08 — single emission via raise_unknown_table)
     await _resolve_table(database, table)
+    # PUB-1: the resolver's view of this table (same cached summary — no
+    # extra upstream request) supplies the declared light projection and the
+    # currently-open operations. A table public only through another
+    # operation (e.g. search-only) has no structured-query grant: it fails
+    # here exactly like a nonexistent table, before any schema or row work.
+    pt = await _public_view(database, table)
+    if pt is None or not pt.permits(Operation.STRUCTURED_QUERY):
+        raise_unknown_table(database, table)
 
     # Step 3: column visibility (single source of truth, mirrors _visible_tables)
     visible = await _visible_columns(database, table)
-    # PUB-1: the resolver's view of this table (same cached summary — no
-    # extra upstream request) supplies the declared light projection and the
-    # currently-open operations.
-    pt = await _public_view(database, table)
 
     # Phase 5 (D5-02 / 05-RESEARCH §4.6 / Pitfall 4) — fragment-join visibility
     # exemption. When (db, table) is a fragment table in FRAGMENT_PARENTS, the
@@ -549,11 +555,12 @@ async def query_table(
                 rows=[],
                 pagination=Pagination(next_cursor=None, truncated=False),
             )
-        if fragment_join_active and not (fragment_parent_locator or "").strip():
-            # Joined, but the parent's locator is unknown: fail closed.
+        if fragment_join_active and not locator_url_usable(fragment_parent_locator):
+            # Joined, but the parent's locator is unknown or not a usable
+            # link (the same check as a record row's own locator): fail closed.
             log.warning("query_table_uncitable_fragment", database=database, table=table)
             raise_upstream_unavailable()
-        if not (fragment_parent_locator or "").strip():
+        if not locator_url_usable(fragment_parent_locator):
             log.warning("query_table_uncitable_fragment", database=database, table=table)
             raise_uncitable_fragment_query()
 

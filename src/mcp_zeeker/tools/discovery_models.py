@@ -105,7 +105,7 @@ class CollectionRow(BaseModel):
     tables: list[str]
     # tool -> "all" (every table in the collection) or the tables that offer it
     operations: dict[str, str | list[str]]
-    search_channels: list[str]  # configured channels: "record", "passage"
+    search_channels: list[str]  # usable channels: "record", "passage" (ranking-mode aware)
     in_default_search: bool
     limitations: list[str]
     attribution: str

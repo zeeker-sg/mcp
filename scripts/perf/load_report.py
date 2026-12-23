@@ -25,14 +25,46 @@ counts as `incorrect`, never as success.
 
 --target-url refuses production and any host that is not recognisably staging
 or loopback. There is no override. It sends no X-Forwarded-For and no
-X-Soak-Bypass, never retries, and stops on the first HTTP 429 (the run is then
-INVALID: it measured the limiter). It prints the quota arithmetic first and
-refuses a plan the declared limits cannot carry. Isolate capacity from the
-anonymous per-IP quotas with a staging instance that gives this runner its own
-allowance (PRD: "independent test identities or a private load harness"), and
-declare that instance's limits with --limit-*.
+X-Soak-Bypass (to any path), never retries, and stops on the first HTTP 429 (the
+run is then INVALID: it measured the limiter). It prints the quota arithmetic
+first and refuses a plan the declared limits cannot carry. Isolate capacity from
+the anonymous per-IP quotas with a staging instance that gives this runner its
+own allowance (PRD: "independent test identities or a private load harness"),
+and declare that instance's limits with --limit-* (give --limit-per-day
+headroom: a closed loop can send more than the estimate, and reaching the
+declared limit stops the run, which makes it INVALID).
 
-Exit code: 0 PASS, 1 FAIL, 2 refused / bad usage, 3 INVALID (throttled).
+What only the server knows is an operator input, never guessed:
+  --server-metrics FILE   JSON {"pool_timeouts": <int>, "peak_rss_mb": <number>}
+    pool_timeouts  the number of `upstream_pool_timeout` events the staging server
+                   logged during the run window (each is one upstream connection-pool
+                   acquisition timeout, counted before it became `query_timeout`; or
+                   the last minus the first `pool_timeouts_total` if one process ran
+                   throughout), e.g.  grep -c '"event": "upstream_pool_timeout"' server.log
+    peak_rss_mb    the server process's peak resident set during the run, sampled on
+                   the staging host (e.g. every 10 s: ps -o rss= -p <pid>, in KiB; or the
+                   container's memory metric), in MB
+  The file is read after the run. Without it those criteria are unknown and the
+  verdict is NOT_ESTABLISHED, never PASS. To add the figures after the run:
+    load_report.py --from-run run.json --server-metrics server.json [--json final.json]
+
+Verdicts and exit codes (only a complete gate run with every criterion known
+and passing exits 0; --dry-run sends nothing, prints no verdict and exits 0 when
+the plan fits, 2 when it does not; --from-run recomputes the verdict of a saved
+run file, which it trusts as written):
+  0 PASS             --target-url: cold + 1800 s x 50 workers + burst, all classes,
+                     every criterion passes, server figures supplied and passing
+                     in-process: every evaluated row passes (OFFLINE MOCK, not the gate)
+  1 FAIL             a measured criterion fails
+  2                  refused target, plan or input; bad usage
+  3 INVALID          not a measurement: stopped early (request budget, HTTP 429,
+                     harness error), nothing sent, a requested phase or class missing,
+                     the steady state shorter than requested
+  4 DIAGNOSTIC       ran as asked, but asked for less than the gate (--cold-only, a
+                     shorter --duration, fewer than 50 workers, --rate-per-minute,
+                     --max-requests, no burst)
+  5 NOT_ESTABLISHED  everything measured passes; a criterion only the server or the
+                     operator knows (pool timeouts, RSS, --fresh-server) is unknown
 OFFLINE NUMBERS ARE NOT PRODUCTION EVIDENCE (see evidence/next/capacity-offline.md).
 """
 
@@ -86,10 +118,7 @@ def run_in_process(a: argparse.Namespace) -> int:
     print(capacity_report.render_markdown(suite, up_to_ms=a.gate_up_to_ms))
     ok, _ = capacity_report.verdict(suite, up_to_ms=a.gate_up_to_ms)
     if a.json:
-        Path(a.json).write_text(
-            json.dumps(capacity_report.suite_to_json(suite, up_to_ms=a.gate_up_to_ms), indent=2)
-            + "\n"
-        )
+        _write_json(a.json, capacity_report.suite_to_json(suite, up_to_ms=a.gate_up_to_ms))
     return 0 if ok else 1
 
 
@@ -101,7 +130,7 @@ def run_target(a: argparse.Namespace) -> int:
         target = ch.check_target(a.target_url)
     except ch.TargetRefused as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
-        return 2
+        return ch.EXIT_REFUSED
     anonymous = ch.Limits.anonymous()
     limits = ch.Limits(
         a.limit_burst or anonymous.burst,
@@ -120,52 +149,90 @@ def run_target(a: argparse.Namespace) -> int:
     )
     print(plan.text(), file=sys.stderr)
     if plan.problems():
-        return 2
+        return ch.EXIT_REFUSED
     if a.dry_run:
         return 0
 
     async def go() -> ch.HttpReport:
         timeout = httpx.Timeout(connect=5.0, read=30.0, write=5.0, pool=5.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
-            probe = None
-            token = os.environ.get("SOAK_BYPASS_TOKEN") if a.rss_from_admin_metrics else None
-            if token:
-                from scripts.soak.rss_sampler import rss_kb_from_remote
-
-                async def probe():  # noqa: ANN202 — only ever sent to /admin/metrics
-                    return await rss_kb_from_remote(client, target.base_url, token)
-
             return await ch.run_http(
                 client,
                 target,
                 plan,
                 fresh_server=a.fresh_server,
                 max_requests=a.max_requests,
-                rss_probe=probe,
                 query=a.query,
             )
 
     report = asyncio.run(go())
+    if a.server_metrics:
+        try:
+            report.server = ch.ServerFigures.load(a.server_metrics)
+        except ch.BadServerFigures as exc:
+            print(f"REFUSED: {exc}; the run's own findings follow", file=sys.stderr)
     print(ch.render_http_markdown(report))
     status, reasons = report.verdict()
     if a.json:
-        Path(a.json).write_text(
-            json.dumps(
-                {
-                    "target": report.target,
-                    "verdict": status,
-                    "reasons": reasons,
-                    "requests_sent": report.requests_sent,
-                    "stopped_for": report.stopped_for,
-                    "gate_rows": [
-                        g.__dict__ | {"reasons": list(g.reasons)} for g in report.gate_rows()
-                    ],
+        _write_json(
+            a.json,
+            {
+                "target": report.target,
+                "verdict": status,
+                "reasons": reasons,
+                "run_findings": report.run_findings().to_dict(),
+                "server_figures": report.server.to_dict(),
+                "requested": {
+                    "classes": list(report.requested_classes),
+                    "concurrency": plan.concurrency,
+                    "duration_s": plan.duration_s,
+                    "burst_requests": plan.burst_requests,
+                    "rate_per_minute": plan.rate_per_minute,
+                    "max_requests": report.max_requests,
+                    "fresh_server": report.fresh_server_declared,
                 },
-                indent=2,
-            )
-            + "\n"
+                "ran": {
+                    "steady_ran": report.steady_ran,
+                    "steady_elapsed_s": round(report.steady_elapsed_s, 1),
+                    "burst_sent": report.burst_sent,
+                    "harness_error": report.harness_error,
+                },
+                "requests_sent": report.requests_sent,
+                "stopped_for": report.stopped_for,
+                "gate_rows": [
+                    g.__dict__ | {"reasons": list(g.reasons)} for g in report.gate_rows()
+                ],
+            },
         )
-    return {"PASS": 0, "FAIL": 1, "INVALID": 3}[status]
+    return ch.EXIT_CODES[status]
+
+
+def run_from_file(a: argparse.Namespace) -> int:
+    """Add the operator's server figures to a finished --target-url run."""
+    from tests.perf import capacity_http as ch
+
+    try:
+        with open(a.from_run, encoding="utf-8") as f:
+            saved = json.load(f)
+        run = ch.Findings.from_dict(saved.get("run_findings") if isinstance(saved, dict) else None)
+        server = ch.ServerFigures.load(a.server_metrics) if a.server_metrics else ch.ServerFigures()
+    except (OSError, ValueError) as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return ch.EXIT_REFUSED
+    status, reasons = ch.combine_verdict(run, server)
+    print(f"## Verdict: {status}")
+    print(f"- {ch.VERDICT_MEANING[status]}")
+    print("\n".join(f"- {r}" for r in reasons))
+    if a.json:
+        _write_json(
+            a.json,
+            saved | {"verdict": status, "reasons": reasons, "server_figures": server.to_dict()},
+        )
+    return ch.EXIT_CODES[status]
+
+
+def _write_json(path: str, data: dict) -> None:
+    Path(path).write_text(json.dumps(data, indent=2) + "\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -226,15 +293,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     t.add_argument("--dry-run", action="store_true", help="print the quota arithmetic and exit")
     t.add_argument(
-        "--rss-from-admin-metrics",
-        action="store_true",
-        help="poll /admin/metrics with $SOAK_BYPASS_TOKEN (read-out only)",
+        "--server-metrics",
+        metavar="FILE",
+        help='the server\'s own figures for the run: {"pool_timeouts": N, "peak_rss_mb": M} '
+        "(see above; read after the run; without it the verdict is NOT_ESTABLISHED)",
+    )
+    t.add_argument(
+        "--from-run",
+        metavar="RUN_JSON",
+        help="no new run: combine a saved --target-url --json report with --server-metrics",
     )
     return p
 
 
 def main() -> None:
-    a = build_parser().parse_args()
+    p = build_parser()
+    a = p.parse_args()
+    if a.from_run is not None:
+        sys.exit(run_from_file(a))
+    if a.target_url is None and a.server_metrics:
+        p.error("--server-metrics is for --target-url runs (in-process reads the server directly)")
     sys.exit(run_target(a) if a.target_url is not None else run_in_process(a))
 
 

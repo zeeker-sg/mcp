@@ -288,6 +288,72 @@ async def test_query_table_fails_explicitly_on_missing_page_url(
     assert "UNCITABLE_CANARY" not in caplog.text
 
 
+# Review comment 6: a non-blank value that is not an absolute http(s) URL with
+# a host is not a source locator either.
+_UNUSABLE_LOCATORS = [
+    pytest.param("unavailable", id="placeholder"),
+    pytest.param("/organisations/resources/guidance-by-topic/x", id="relative"),
+    pytest.param("www.pdpc.gov.sg/x", id="no-scheme"),
+    pytest.param(12345, id="non-string"),
+    pytest.param("http://", id="no-host"),
+    pytest.param("https://www.pdpc .gov.sg/x", id="space-in-host"),
+    pytest.param("ftp://www.pdpc.gov.sg/x", id="other-scheme"),
+]
+_USABLE_LOCATORS = [
+    pytest.param("https://www.pdpc.gov.sg/a", id="plain"),
+    pytest.param("https://www.pdpc.gov.sg/files/annex b (1 feb).pdf", id="space-in-path"),
+    pytest.param("HTTPS://Www.Pdpc.gov.sg/x", id="upper-case-scheme"),
+]
+
+
+@pytest.mark.parametrize("table", _GUIDANCE_TABLES)
+@pytest.mark.parametrize("unusable", _UNUSABLE_LOCATORS)
+async def test_query_table_fails_explicitly_on_unusable_page_url(
+    datasette_client,
+    metadata_cache,
+    httpx_mock: pytest_httpx.HTTPXMock,
+    caplog: pytest.LogCaptureFixture,
+    table: str,
+    unusable: object,
+) -> None:
+    """A placeholder, relative link or non-string in page_url is not a source
+    locator: the call fails exactly like a blank one — same fixed literal, no
+    row content in the log."""
+    from mcp_zeeker.tools.retrieval import query_table
+
+    good = {**_checklist_row(), "page_url": "https://www.pdpc.gov.sg/a"}
+    bad = {**_checklist_row(), "title": "UNCITABLE_CANARY", "page_url": unusable}
+    _stub_query_table(httpx_mock, table, [good, bad])
+
+    with pytest.raises(ToolError) as exc_info:
+        await query_table("pdpc", table, columns=["title"])
+
+    assert str(exc_info.value) == "upstream_unavailable: upstream call failed"
+    assert "UNCITABLE_CANARY" not in caplog.text
+    assert str(unusable) not in caplog.text
+
+
+@pytest.mark.parametrize("table", _GUIDANCE_TABLES)
+@pytest.mark.parametrize("usable", _USABLE_LOCATORS)
+async def test_query_table_emits_usable_page_url_as_stored(
+    datasette_client,
+    metadata_cache,
+    httpx_mock: pytest_httpx.HTTPXMock,
+    table: str,
+    usable: str,
+) -> None:
+    """A real publisher link stays citable even with a space in its path or an
+    upper-case scheme, and is emitted exactly as stored (no normalising)."""
+    from mcp_zeeker.tools.retrieval import query_table
+
+    _stub_query_table(httpx_mock, table, [{**_checklist_row(), "page_url": usable}])
+
+    envelope = await query_table("pdpc", table, columns=["title", "page_url"])
+
+    assert envelope.data[0]["page_url"] == usable
+    assert envelope.data[0]["_citation"].endswith(f"— {usable}")
+
+
 @pytest.mark.parametrize("table", _GUIDANCE_TABLES)
 async def test_duplicate_page_url_rows_are_both_returned(
     datasette_client, metadata_cache, httpx_mock: pytest_httpx.HTTPXMock, table: str
@@ -572,6 +638,93 @@ async def test_uncitable_guidance_target_fails_explicitly(
     assert [r["table"] for r in envelope.data] == ["enforcement_decisions"]
     assert "pdpc.guidance_by_topic" not in envelope.pagination.upstream_total_hits
     assert envelope.pagination.failed_tables == 1
+
+
+@pytest.mark.parametrize("mode", ["legacy", "bm25", "bm25_rrf"])
+@pytest.mark.parametrize("unusable", _UNUSABLE_LOCATORS)
+async def test_unusable_guidance_locator_fails_its_search_target(
+    datasette_client,
+    httpx_mock: pytest_httpx.HTTPXMock,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    unusable: object,
+) -> None:
+    """Review comment 6: a guidance hit whose page_url is a placeholder, a
+    relative link or a non-string fails its target like a blank one — no row,
+    no citation ending in the placeholder, no lookup pointing back at it."""
+    monkeypatch.setattr(config, "SEARCH_RANKING", mode)
+    httpx_mock.add_response(url=_db_url("pdpc"), json=_pdpc_summary(), is_reusable=True)
+    bad = {**_checklist_row(), "page_url": unusable}
+    if mode == "legacy":
+        _install_legacy_tables(
+            httpx_mock,
+            {"guidance_by_topic": [bad], "enforcement_decisions": [_ENFORCEMENT_ROW]},
+        )
+    else:
+        _install_sql_callback(
+            httpx_mock,
+            {
+                "guidance_by_topic_fts": [_sql_row(bad)],
+                "enforcement_decisions_fts": [_sql_row(_ENFORCEMENT_ROW)],
+            },
+        )
+
+    envelope = await _search_checklist()
+
+    assert [r["table"] for r in envelope.data] == ["enforcement_decisions"]
+    assert "pdpc.guidance_by_topic" not in envelope.pagination.upstream_total_hits
+    assert envelope.pagination.failed_tables == 1
+    assert str(unusable) not in envelope.model_dump_json()
+
+
+@pytest.mark.parametrize("mode", ["legacy", "bm25", "bm25_rrf"])
+@pytest.mark.parametrize("usable", _USABLE_LOCATORS)
+async def test_usable_guidance_locator_is_searchable_as_stored(
+    datasette_client,
+    httpx_mock: pytest_httpx.HTTPXMock,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    usable: str,
+) -> None:
+    """A link with a space in its path (real publisher data) or an upper-case
+    scheme still completes its target; the value is emitted as stored."""
+    monkeypatch.setattr(config, "SEARCH_RANKING", mode)
+    httpx_mock.add_response(url=_db_url("pdpc"), json=_pdpc_summary(), is_reusable=True)
+    row = {**_checklist_row(), "page_url": usable}
+    if mode == "legacy":
+        _install_legacy_tables(httpx_mock, {"guidance_by_topic": [row]})
+    else:
+        _install_sql_callback(httpx_mock, {"guidance_by_topic_fts": [_sql_row(row)]})
+
+    envelope = await _search_checklist()
+
+    hits = [r for r in envelope.data if r["table"] == "guidance_by_topic"]
+    assert len(hits) == 1
+    assert hits[0]["url"] == usable
+    assert hits[0]["_citation"].endswith(f"— {usable}")
+    assert envelope.pagination.failed_tables == 0
+
+
+@pytest.mark.parametrize("unusable", ["unavailable", "/relative/link", 12345])
+async def test_all_targets_unusable_locator_is_upstream_unavailable(
+    datasette_client,
+    httpx_mock: pytest_httpx.HTTPXMock,
+    monkeypatch: pytest.MonkeyPatch,
+    unusable: object,
+) -> None:
+    """When the only planned target has an unusable locator, search raises
+    upstream_unavailable — never a successful list citing a placeholder."""
+    monkeypatch.setattr(config, "SEARCH_RANKING", "legacy")
+    summary = _pdpc_summary(drop_fts_for={"regulatory_guidance", "enforcement_decisions"})
+    httpx_mock.add_response(url=_db_url("pdpc"), json=summary, is_reusable=True)
+    _install_legacy_tables(
+        httpx_mock, {"guidance_by_topic": [{**_checklist_row(), "page_url": unusable}]}
+    )
+
+    with pytest.raises(ToolError) as exc_info:
+        await _search_checklist()
+
+    assert str(exc_info.value) == "upstream_unavailable: all search targets failed"
 
 
 async def test_all_targets_uncitable_is_upstream_unavailable(

@@ -330,6 +330,124 @@ def test_the_pace_of_a_past_busy_period_is_forgotten_once_idle() -> None:
     run_virtual(main)
 
 
+def _head_blocks_or_queue_empty(admission: SearchAdmission) -> bool:
+    """The settled-state invariant: between calls, either nobody waits or
+    the head waiter does not fit (otherwise a free permit sits idle)."""
+    return (
+        not admission._waiters or admission.in_use + admission._waiters[0].weight > admission.width
+    )
+
+
+def test_freed_permits_go_to_the_next_search_when_a_permit_return_sheds_the_head() -> None:
+    """Review comment 9, permit-return path. Width 3, all three held; a
+    three-permit search is queued ahead of a one-permit search. One permit
+    comes back at 0.1 s (the first evidence of the pace, 0.1 s): the head
+    still does not fit, and is refused because it cannot finish in its
+    0.15 s budget. The one-permit search now fits and must start AT ONCE —
+    the other two permits stay held until 10 s, long past its own 1 s wait."""
+
+    async def main():
+        admission = SearchAdmission(3)
+        log: list = []
+
+        async def holder():
+            async with admission.admit(3) as grant:
+                await asyncio.sleep(0.1)
+                admission.target_done(grant.token)
+                await asyncio.sleep(9.9)
+
+        async def big():
+            await asyncio.sleep(0.01)
+            await _hold(admission, 3, 1.0, log, "big", max_wait_s=0.14, run_within_s=0.15)
+
+        async def small():
+            await asyncio.sleep(0.02)
+            await _hold(admission, 1, 0.5, log, "small", max_wait_s=1.0, run_within_s=1.5)
+
+        async def watch():
+            await asyncio.sleep(0.1)
+            await asyncio.sleep(0)
+            assert _head_blocks_or_queue_empty(admission), "a permit sits idle"
+
+        await asyncio.gather(holder(), big(), small(), watch())
+        assert ("big", "shed", pytest.approx(0.1)) in log
+        assert ("small", "start", pytest.approx(0.1)) in log, log
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_freed_permits_go_to_the_next_search_when_an_arrival_sheds_the_head() -> None:
+    """Review comment 9, arrival path. Two of three permits are held until
+    10 s; one is free. A three-permit search waits at the head with a 0.2 s
+    budget. When a one-permit search arrives at 0.25 s the head can no
+    longer finish in time and is refused — and the newcomer, which fits,
+    must be admitted on arrival, not left to wait out its 1 s."""
+
+    async def main():
+        admission = SearchAdmission(3)
+        log: list = []
+
+        async def quick():  # sets the pace: 0.1 s to a first answer
+            async with admission.admit(1):
+                await asyncio.sleep(0.1)
+
+        async def long_holder():
+            async with admission.admit(2):
+                await asyncio.sleep(10.0)
+
+        async def big():
+            await asyncio.sleep(0.12)
+            await _hold(admission, 3, 1.0, log, "big", max_wait_s=1.0, run_within_s=0.2)
+
+        async def small():
+            await asyncio.sleep(0.25)
+            return await _hold(admission, 1, 0.5, log, "small", max_wait_s=1.0, run_within_s=1.5)
+
+        results = await asyncio.gather(quick(), long_holder(), big(), small())
+        assert ("big", "shed", pytest.approx(0.25)) in log
+        assert ("small", "start", pytest.approx(0.25)) in log, log
+        assert results[3].waited is False and results[3].wait_ms == 0.0, "it never waited"
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
+def test_a_head_that_can_still_be_served_is_not_overtaken() -> None:
+    """The fairness rule the grant pass keeps: strict arrival order. Same
+    queue as above, but the three-permit head has budget to spare, so it is
+    NOT refused: the one-permit search behind it waits although a permit is
+    free, and starts only after the head has started (no starvation of wide
+    searches by a stream of narrow ones)."""
+
+    async def main():
+        admission = SearchAdmission(3)
+        log: list = []
+
+        async def holder():
+            async with admission.admit(3) as grant:
+                await asyncio.sleep(0.1)
+                admission.target_done(grant.token)
+                await asyncio.sleep(0.9)
+
+        async def big():
+            await asyncio.sleep(0.01)
+            await _hold(admission, 3, 1.0, log, "big", max_wait_s=5.0, run_within_s=6.0)
+
+        async def small():
+            await asyncio.sleep(0.02)
+            await _hold(admission, 1, 0.5, log, "small", max_wait_s=5.0, run_within_s=6.0)
+
+        await asyncio.gather(holder(), big(), small())
+        starts = {name: t for name, what, t in log if what == "start"}
+        assert set(starts) == {"big", "small"}, log
+        assert starts["big"] == pytest.approx(1.0)
+        assert starts["small"] >= starts["big"]
+        assert _idle(admission)
+
+    run_virtual(main)
+
+
 def test_cancelled_while_waiting_holds_nothing_and_unblocks_the_queue() -> None:
     async def main():
         admission = SearchAdmission(10)
@@ -400,6 +518,7 @@ def test_random_cancellations_and_timeouts_never_leak_a_permit(seed) -> None:
                 asyncio.get_running_loop().call_later(rng.random() * 0.2, task.cancel)
             assert admission.in_use <= admission.width
             assert admission.in_use == sum(h.held for h in admission._holders.values())
+            assert _head_blocks_or_queue_empty(admission), "a free permit sits idle"
         # Bounded: a leaked permit leaves a waiter blocked forever; fail
         # instead of stalling CI (virtual seconds — the scenario needs < 10).
         await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=600)
