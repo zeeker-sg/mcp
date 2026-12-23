@@ -63,7 +63,9 @@ The frozen goldens are untouched; the four changed error goldens are listed in
   upstream requests, warm 2 → 0; warm `query_table` 2 → 1 (cursor round trip 4 → 2).
   Payloads are unchanged; `tests/fixtures/contract/expected_corrections.json` records the
   14 lowered dispatch counts. `list_databases` (6 live requests) and `list_tables`
-  (1 summary read per call) are unchanged.
+  (1 summary read per call) are unchanged. A schema document that is not a map
+  of column name to type string is never cached: the call takes the fallback
+  types and the next call reads it again (review R12).
 - **New: `scripts/perf/load_report.py`**, the capacity report for the PRD section 6 gate:
   every non-fragment tool class at concurrency 50 against a mock upstream, cold and warm
   separately, on the reviewed catalog and a 10x catalog, with every answer verified (row
@@ -81,6 +83,18 @@ The frozen goldens are untouched; the four changed error goldens are listed in
   unbounded stream (it ran out at call 100,001 before). `--rss-from-admin-metrics` is
   removed (it sent the soak bypass token); the server's pool-timeout count and peak RSS
   are operator inputs (`--server-metrics`, `--from-run`).
+- **Capacity harness, second review.** Both runners exempt only the over-cap scope
+  refusal of the all-databases search at a catalog size where the cap is exceeded; a blank
+  query or any refusal at 1x now fails its class (the blank-query run used to PASS).
+  `--target-url` runs require `--catalog-size 1|10`. A paced steady state never sends after
+  its window or more than its rate allows; `--rate-per-minute` and `--duration` must be
+  finite (rate > 0). `--server-log` counts `upstream_pool_timeout` events inside the run's
+  recorded window (no server record = unknown); "last minus first `pool_timeouts_total`"
+  is gone from the instructions (it read one timeout as zero). Rows sharing a URL are
+  duplicates only when every field but the score is equal. An in-process run that covers
+  less than the full offline grid (`--classes`, `--rankings`, `--catalog-sizes`,
+  `--latencies-ms`, ...) reports `DIAGNOSTIC` (exit 4) instead of `PASS`; a failing row
+  in it is still `FAIL`. Operator tooling only: no tool response changes.
 - **New log event `upstream_pool_timeout`** (`config.UPSTREAM_POOL_TIMEOUT_FIELDS`:
   `request_id`, `ip_prefix`, `work_class`, `pool_timeouts_total`; counts only). The upstream client logs one per
   connection-pool acquisition timeout, before the error is translated; the error a caller
@@ -108,6 +122,13 @@ route, below).
   URL lists the primary record (court, regulator, agency, Parliament) first.
   `SEARCH_RRF_SEPARATE_SOURCES=0` restores the previous fusion exactly (rollback switch,
   default on).
+  Second review (R02): "its own parent record" means the same declared parent key, not the
+  same URL. `bm25_rrf` fused a passage of one `about_singapore_law` chapter into the record
+  of another chapter published at the same URL (one row, credited with both matches). For
+  a table that declares a parent key, hits now fuse only on an equal key — read privately
+  on the record and passage paths, dropped before the response — and a hit without a
+  usable key is never fused. Tables without a declared parent key keep the (table, URL)
+  identity. The rollback switch still restores the URL-only fusion exactly.
 - **No uncitable evidence row on any table.** Every public table declares its source
   locator. A search target whose row lacks it fails with `uncitable_record`; `query_table`
   and now `fetch` fail with `upstream_unavailable`. A passage row is cited as
@@ -121,6 +142,12 @@ route, below).
   URL a passage is cited through. All 20 declared locators are URL columns (`source_url`,
   `decision_url`, `page_url`, `item_url`, `link`, `source_link`). There is no switch to
   relax it.
+  Second review (R04): search no longer points at a read that cannot be cited. When a
+  table's declared locator is not one of its public columns (hidden by the operator, or
+  missing upstream — the two look the same), its search targets are skipped as before, and
+  the coverage gap now says `"next": "retry_later"` where it said `"next": "query_table"`
+  (`preview_unresolvable` and `index_missing` gaps, record and passage, every ranking mode).
+  With the locator public the recommendation is unchanged.
 - **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
   conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
   rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
@@ -140,9 +167,15 @@ route, below).
   on the table API (`legacy` ranking) and a column-qualified `MATCH` on the ranked SQL paths
   (`bm25`, `bm25_rrf`), for hits, totals and the warm-up queries alike. The restriction is a
   reviewed declaration (`match_fields`); the caller's query is still only a bound parameter.
-  Ranking among title matches still uses the index's BM25 length normalisation, which counts
-  the tokens of the whole indexed row: the length of a summary, never its content, can move a
-  release up or down.
+  Ranking does not use it either (second review, R09): the index's BM25 normalises by the
+  token length of the whole indexed row, so the length of a withheld summary moved a title
+  match up or down — and changed its `_score` — whatever the column weights. A table that
+  declares withheld fields is therefore not ranked by BM25 at all. In `bm25` and `bm25_rrf`
+  its title matches are ordered on approved metadata: `published_date`, newest first
+  (undated last), then title, URL and the row's other public columns; `_score` is `null`,
+  and `_fused_score` reflects that position only. `legacy` is unchanged (the table API never
+  ranked by the index). Whether BM25's length normalisation over withheld text is acceptable
+  is a data steward's decision; until it is made the score is not computed. Migration note 11.
   If the index gains any column that is not declared, or loses the title, the feed's search
   channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 
@@ -168,6 +201,15 @@ route, below).
    de-duplicated by URL should de-duplicate by `(database, table, url)` or use the labels.
    Legacy and `bm25` ranking are unaffected. The `search` tool description no longer says
    that a document surfacing in multiple sources ranks higher.
+   Second review (R02): two records of a table with a declared parent key that share a URL
+   are two rows as well. Chapter A matching as a record and chapter B through a passage, one
+   shared URL — before: chapter A alone, `_fused_score` 2/61, `complete`, not `limited`;
+   after: chapter A and chapter B, 1/61 each.
+   Second review (R08): plain `bm25` applies the same exact-tie preference, before the
+   limit. Rows at the same rank of their lists that share a URL and have an equal score
+   list the primary record first; nothing else moves (different URLs, unequal scores and
+   `legacy` rows, which have no score, keep their order). A case note and its judgment
+   tied at rank 1, `limit=1` — before: the case note; after: the judgment.
 3. **Newsroom licence and summaries** (corrections in
    `tests/fixtures/contract/expected_corrections.json`, PR 8). Before:
    `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
@@ -249,6 +291,25 @@ route, below).
     parent at a different URL was accepted and cached. After, the join validates the parent
     row (see the PDPC guidance entry below) and the passage cites the URL the parent stores;
     the caller's spelling of it never appears.
+11. **Newsroom hits are ordered newest first in the ranked modes, with no `_score`** (second
+    review, R09). Applies to the same eight feeds, in `bm25` and `bm25_rrf` only.
+
+    ```text
+    search("law reform", databases=["sg-gov-newsrooms"]), bm25, two title matches in mlaw_news
+    before: ordered by BM25 (which moved with the length of each withheld summary)
+            {"title": "…", "date": "2025-03-02", "_score": -4.89, …}
+            {"title": "…", "date": "2026-01-05", "_score": -4.11, …}
+    after:  ordered by published_date, newest first, then title, then URL
+            {"title": "…", "date": "2026-01-05", "_score": null, …}
+            {"title": "…", "date": "2025-03-02", "_score": null, …}
+    ```
+
+    Which releases match, `total_hits` and per-target `hits` do not change. Callers that
+    sorted or thresholded on `_score` must treat `null` as "no relevance score" for these
+    rows; in `bm25_rrf` a feed's `_fused_score` is `1 / (60 + position)` in that date order.
+    When feeds are interleaved with other sources, a feed's first slot goes to its newest
+    title match rather than its best-scoring one. The `search` tool description still says
+    "BM25 scoring within each source table"; for these eight feeds that is no longer so.
 
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 
@@ -509,6 +570,22 @@ returns. Response shape is unchanged — no new key, no new null.
    after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
    ```
 
+   Second review (R06): the same holds when the answer contradicts its own
+   count. On the ranked (SQL) paths the count is repeated on every row and
+   is now checked on every row, not read from the first: rows that disagree,
+   or a row without a valid count, give an unknown count. And a non-empty
+   `next` continuation means more results exist: the search is `limited`,
+   and a count not larger than the rows returned is not reported.
+
+   ```text
+   ranked, two rows reporting 2 and 9:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   legacy, two rows, count 2, a continuation token:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   ```
+
 7. **Plain `bm25` returns a judgment once when both the judgment and one of
    its passages match.** The round-robin merge used to serve the record hit
    and the passage hit as two rows with the same URL (this was also the
@@ -525,6 +602,23 @@ returns. Response shape is unchanged — no new key, no new null.
    ```text
    before (bm25, limit=3): case note, judgment, judgment            (a second case note is cut off)
    after  (bm25, limit=3): case note, judgment, second case note
+   ```
+
+   Second review (R02): "its own parent record" is decided by the declared
+   parent key, not by the URL. Two records of one table can share a URL
+   (two `about_singapore_law` chapters on one page): when one matched as a
+   record and the other through a passage, the URL fold returned only the
+   first, as `complete` and not `limited`. The parent key is now read
+   privately on both paths (the record query selects it only where it is
+   read: in `bm25` while the table's passage channel is open, in `bm25_rrf`
+   while `SEARCH_RRF_SEPARATE_SOURCES` is on) and dropped before the response is
+   built; a hit without a usable key is never merged — there is no fallback
+   to the URL.
+
+   ```text
+   bm25, chapter A matches as a record, chapter B through a passage, one shared URL:
+   before: chapter A                       (coverage: complete, limited false)
+   after:  chapter A, chapter B            (coverage: complete, limited false)
    ```
 
 8. The `search` tool definition gains the optional input `include_coverage`
@@ -656,6 +750,16 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   `summary: null` in every ranking mode (before: the holding text). The
   issue is still searched and cited (`title` = `question`, `url` =
   `source_url`); no other route changes.
+- **Search citation inputs follow them too (second review, R10).** Search
+  names a column upstream (a SQL select list or a table-API `_col`) only
+  if it is one of the table's resolved public columns. A citation input
+  that is hidden or absent upstream is left out of the request and of the
+  citation; before, it was still requested (and dropped from the response),
+  so a column disappearing upstream failed the whole target. A declared
+  citation locator that is not public closes the table's search channels
+  before dispatch. Record, passage and index-warmer queries, all three
+  ranking modes; hidden and nonexistent send the same requests. Responses
+  are unchanged while every citation input is public.
 - **Operations follow upstream.** If upstream hides or drops a declared
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
@@ -682,12 +786,24 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
   never a name. A declared table (or a passage backing table) that
   upstream marks hidden counts as missing: access is already closed, and the
-  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
+  check says so. The internal join keys a route reads (the parent key and the
+  fragment link of every parent join and passage route) are checked too and
+  count under `missing_columns`: removing one closes passage search and the
+  parent join, and the check now says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
   per-kind counts and the fingerprint and exits non-zero on drift; the
   names are listed only with the local `--show-names` flag, which is
   refused when `GITHUB_ACTIONS` or `CI` is set (the job log is public).
   `.github/workflows/catalog-drift.yml` runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.
+- **Malformed column types take the fallback.** A `_zeeker_schemas.json`
+  body whose `column_definitions` is not a map of column name to type string
+  (for example the JSON text `[]`, a list of pairs, a non-string type, `null`
+  or a JSON string of JSON) is now a failed read: `describe_table` and
+  `query_table` answer with the fallback types (`config.COLUMN_TYPES`, else
+  `TEXT`) instead of an unmapped tool error. Likewise a `/-/metadata.json`
+  whose databases, tables, descriptions or licences have the wrong type is a
+  failed refresh (previous document, else the config descriptions and
+  licences) instead of being kept for the metadata TTL.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
   (public at 3171d2f), `pending` (only the PDPC guidance search opening,
   served in its metadata-only safe form) or `withdrawn`. No reviewer is

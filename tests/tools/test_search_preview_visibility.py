@@ -255,8 +255,10 @@ async def test_hidden_locator_target_is_reported_as_skipped(
     monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     """With coverage, a target whose locator override is not public is a
-    pre-dispatch skip (`preview_unresolvable`, next `query_table`) — never a
-    completed zero and never a silent omission. Hidden by configuration and
+    pre-dispatch skip (`preview_unresolvable`) — never a completed zero and
+    never a silent omission. Its `next` is `retry_later`: without a public
+    locator `query_table` cannot return a citable row either (second review,
+    R04 — tests/tools/test_search_r2_fallback.py). Hidden by configuration and
     absent upstream give the same block and the same upstream requests, and
     the locator values appear nowhere in the response."""
     from tests.perf.catalog_upstream import RECORD, CatalogUpstream, catalog_env
@@ -290,7 +292,7 @@ async def test_hidden_locator_target_is_reported_as_skipped(
         "channel": "record",
         "status": "skipped",
         "reason": "preview_unresolvable",
-        "next": "query_table",
+        "next": "retry_later",
     }
     assert coverage["query_status"] == "partial"
     assert pagination["failed_tables"] == 1
@@ -376,7 +378,7 @@ async def test_hidden_locator_never_reaches_a_lookup(
     assert (gap["status"], gap["reason"], gap["next"]) == (
         "skipped",
         "preview_unresolvable",
-        "query_table",
+        "retry_later",
     )
 
 

@@ -9,11 +9,15 @@ result limit. `bm25_rrf` already returned it once (fusion). This was the
 3171d2f behaviour of `bm25` too.
 
 A passage hit is now folded into its OWN parent record before the limit is
-applied: same database, same public table, same URL, one from the record
-list and one from that table's passage list. Nothing else is folded — a case
-note or a commentary that links to the same judgment is different evidence
-and stays its own row, and two rows of one list that share a URL are still
-two records.
+applied: same database, same public table, same parent key, one from the
+record list and one from that table's passage list. Nothing else is folded —
+a case note or a commentary that links to the same judgment is different
+evidence and stays its own row, and two rows of one list that share a URL are
+still two records.
+
+Second review (R02): the identity is the declared parent key, not the URL
+(tests/tools/test_search_r2_parent_identity.py). The rows here therefore
+carry a parent key per judgment, as real rows do: one URL, one `id`.
 """
 
 from __future__ import annotations
@@ -40,6 +44,8 @@ def _frozen(monkeypatch) -> None:
 def _row(upstream: CatalogUpstream, db: str, table: str, url_column: str, url: str) -> dict:
     row = {c: f"{table} {c}" for c in upstream._columns(db, table)}
     row[url_column] = url
+    # One record per URL in these scenarios: its parent key follows the URL.
+    row["id"] = f"id of {url}"
     for column in row:
         if "date" in column:
             row[column] = "2026-01-05"
@@ -179,7 +185,9 @@ async def test_passage_of_a_different_judgment_is_kept(monkeypatch) -> None:
 async def test_better_ranked_copy_is_the_one_kept(monkeypatch) -> None:
     """The copy that ranked better in its own list is kept, so folding never
     demotes the evidence: the judgment is 3rd in its record list and 1st in
-    its passage list, and is served in the passage list's first-round slot."""
+    its passage list, and is served in the first round. There it ties
+    exactly with the case note about it (same URL, same score), so the
+    judgment — the primary record — is listed first (second review, R08)."""
     monkeypatch.setattr(config, "SEARCH_RANKING", "bm25")
     upstream = _upstream(passage_urls=[JUDGMENT])
     third = "https://www.elitigation.sg/gd/s/2026_SGHC_12"
@@ -195,25 +203,26 @@ async def test_better_ranked_copy_is_the_one_kept(monkeypatch) -> None:
     async with catalog_env(upstream) as env:
         result = await _search(env, limit=20)
     assert _keys(result) == [
-        ("sg-law-cookies", "cookies", JUDGMENT),
+        ("zeeker-judgements", "judgments", JUDGMENT),
         ("sglawwatch", "headlines", HEADLINE),
         ("zeeker-judgements", "judgments", OTHER_JUDGMENT),
-        ("zeeker-judgements", "judgments", JUDGMENT),
+        ("sg-law-cookies", "cookies", JUDGMENT),
         ("zeeker-judgements", "judgments", third),
     ]
 
 
 async def test_rank_tie_keeps_the_primary_record(monkeypatch) -> None:
     """Record and passage both rank first: the record row is the one served
-    (its slot, its snippet), and the passage copy is dropped."""
+    (its snippet), and the passage copy is dropped. The record also ties
+    exactly with the case note about it, and is listed before it (R08)."""
     monkeypatch.setattr(config, "SEARCH_RANKING", "bm25")
     upstream = _upstream(passage_urls=[JUDGMENT, OTHER_JUDGMENT])
     async with catalog_env(upstream) as env:
         result = await _search(env, limit=20)
     assert _keys(result) == [
-        ("sg-law-cookies", "cookies", JUDGMENT),
-        ("sglawwatch", "headlines", HEADLINE),
         ("zeeker-judgements", "judgments", JUDGMENT),
+        ("sglawwatch", "headlines", HEADLINE),
+        ("sg-law-cookies", "cookies", JUDGMENT),
         ("zeeker-judgements", "judgments", OTHER_JUDGMENT),
     ]
 
