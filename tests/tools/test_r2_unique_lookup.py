@@ -353,7 +353,11 @@ async def test_a_row_at_another_url_is_not_served_or_counted(
     real = _row(source_url=url)
     stray = _row(source_url="https://www.elitigation.sg/gd/s/2026_SGHC_2", case_name="Gamma v D")
     pair = (stray, real) if position == "before" else (real, stray)
-    httpx_mock.add_response(url=_table_url_re("judgments"), json=_rows(*pair))
+    # The answer's own count shows both returned rows are every match, so the
+    # stray cannot have hidden a second record at `url` (verifier V1;
+    # tests/tools/test_v2fix_fetch_window.py has the unsettled cases).
+    answer = {**_rows(*pair), "filtered_table_rows_count": 2}
+    httpx_mock.add_response(url=_table_url_re("judgments"), json=answer)
     env = await fetch(database=DB, table="judgments", url=url)
     assert [r["case_name"] for r in env.data] == ["Alpha v Beta"]
 
@@ -377,7 +381,10 @@ async def test_stray_rows_are_logged_as_counts(
     stray_url = "https://www.elitigation.sg/gd/s/2026_SGHC_2"
     rows = [_row(source_url=url) for _ in range(matches)]
     rows += [_row(source_url=stray_url, case_name="Gamma v D") for _ in range(strays)]
-    httpx_mock.add_response(url=_table_url_re("judgments"), json=_rows(*rows))
+    # A settled answer (its count is every returned row), so the stray rows
+    # cannot hide another match (verifier V1).
+    answer = {**_rows(*rows), "filtered_table_rows_count": len(rows)}
+    httpx_mock.add_response(url=_table_url_re("judgments"), json=answer)
     with capture_logs() as logs:
         try:
             env = await fetch(database=DB, table="judgments", url=url)
