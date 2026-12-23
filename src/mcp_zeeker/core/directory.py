@@ -297,6 +297,19 @@ def collection_row(
     else:
         license_name, license_url = ("mixed" if licenses else ""), None
 
+    if license_status is not LicenseStatus.CONFIGURED:
+        # Conflicting licence metadata: show the non-granting licence that
+        # evidence rows are served with (the tables' reviewed content policy),
+        # never the configured index licence, so the directory and the rows
+        # cannot contradict each other (EVID-1).
+        served = {
+            (t.content_policy.license, t.content_policy.license_url or None)
+            for t in tables
+            if t.content_policy is not None
+        }
+        if len(served) == 1:
+            ((license_name, license_url),) = served
+
     policies = {t.text_policy for t in tables}
     text_policy = next(iter(policies)) if len(policies) == 1 else "mixed"
     if license_status is not LicenseStatus.CONFIGURED and text_policy in ("allowed", "mixed"):
@@ -323,7 +336,7 @@ def collection_row(
         index_license_url=license_url,
         index_license_status=license_status.value,
         text_policy=text_policy,
-        lookup=_lookup(decl),
+        lookup_hints=_lookup(decl),
         aliases=list(decl.aliases),
         catalog_revision=catalog.revision,
         availability=AVAILABILITY,

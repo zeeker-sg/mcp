@@ -1,4 +1,6 @@
 {
   "_comment": "Reviewed CATALOG_REVISION -> Catalog.fingerprint() pins. Changing any declaration requires a revision bump and a new reviewed pin (tests/test_catalog.py).",
-  "2026-12-22.1": "d133f67ab415474bacabe30523fc2f43887b0cceed7005d50d656fef88c88a57"
+  "2026-12-22.1": "d133f67ab415474bacabe30523fc2f43887b0cceed7005d50d656fef88c88a57",
+  "2026-12-23.1": "e5ec521c40fdde6bc90fd446c167f4677259413e69132668e6c0adb8e892be3a",
+  "2026-12-23.2": "2a75c9d583e63aa465409d411e6aa8fa20677bfd1e1256fad4cca47c4255d631"
 }

@@ -383,8 +383,14 @@ async def test_fusion_parent_and_fragment_lists_merge(
     dbA.t1 (table list):        [XA url=x @rank1]           — 1/61
     dbB docs_fragments (MaxP):  [XP url=x @rank1, D1 @rank2] — x +1/61, D1 1/62
     Fused: x = 2/61 (kept row: XA — exact rank tie, first list wins), D1 1/62.
+
+    The synthetic lists are different tables (dbA.t1 vs dbB.docs), so this
+    pins the URL-only fusion behind the EVID-1 rollback switch; a passage
+    fusing into its OWN parent table is covered with the switch on in
+    tests/core/test_rrf_evidence_identity.py.
     """
     monkeypatch.setattr(config, "SEARCH_RANKING", "bm25_rrf")
+    monkeypatch.setattr(config, "SEARCH_RRF_SEPARATE_SOURCES", False)
     httpx_mock.add_response(
         url=_sql_url_re("dbA"),
         json=_sql_rows_payload(

@@ -2,6 +2,248 @@
 
 ## [Unreleased]
 
+### Changed — Evidence a caller can cite and tell apart (EVID-1)
+
+Catalog revision `2026-12-23.2` (`2026-12-23.1` plus the newsroom text withheld on every
+route, below).
+
+- **Evidence labels on coverage rows.** A `collections` search, or any search with
+  `include_coverage=true`, adds `collection`, `source_type`, `summary_origin` (`"unknown"`
+  explicit), `text_policy` and `lookup` to every row. `lookup` is the public tool call that
+  retrieves that record: `fetch` by URL only where the URL is a reviewed one-row key
+  (judgments, PDPC enforcement decisions, Hansard reports) and fetch is open; otherwise an
+  exact `query_table` filter on the table's citation locator (every row sharing it). Labels
+  come from the catalog and the search plan, cost no upstream request, and contain no
+  upstream text. See `docs/envelope.md` "Evidence labels on coverage rows".
+  The only row values a label copies are the row's own `url` (its citation locator) and,
+  inside a fetch lookup's `if_ambiguous`, its own `date` when that is a strict ISO-8601
+  calendar date or date-time (checked by shape and by parsing; migration note 8).
+- **Distinct evidence sharing a URL stays separate in `bm25_rrf`.** The fusion identity is
+  now (table, URL) — a declared catalog fact, `RecordSearch.fusion_group`, by default the
+  table itself. A passage still fuses into its own parent record; an exact score tie at one
+  URL lists the primary record (court, regulator, agency, Parliament) first.
+  `SEARCH_RRF_SEPARATE_SOURCES=0` restores the previous fusion exactly (rollback switch,
+  default on).
+  Second review (R02): "its own parent record" means the same declared parent key, not the
+  same URL. `bm25_rrf` fused a passage of one `about_singapore_law` chapter into the record
+  of another chapter published at the same URL (one row, credited with both matches). For
+  a table that declares a parent key, hits now fuse only on an equal key — read privately
+  on the record and passage paths, dropped before the response — and a hit without a
+  usable key is never fused. Tables without a declared parent key keep the (table, URL)
+  identity. The rollback switch still restores the URL-only fusion exactly.
+- **No uncitable evidence row on any table.** Every public table declares its source
+  locator. A search target whose row lacks it fails with `uncitable_record`; `query_table`
+  and now `fetch` fail with `upstream_unavailable`. A passage row is cited as
+  `"<parent URL> at [<paragraph number>]"` (pinpoint omitted when missing) instead of a bare
+  retrieval timestamp.
+  "Lacks it" means the locator is not a usable link: a string starting with `http://` or
+  `https://` (any case) whose host has no whitespace and whose authority is well formed
+  (port 1–65535, a valid host; review 2, R18 — see the PDPC guidance entry below). A blank,
+  a placeholder (`unavailable`), a relative link or a non-string all fail; path, query and
+  fragment are not inspected and the value is emitted as stored. The same check applies to the parent
+  URL a passage is cited through. All 20 declared locators are URL columns (`source_url`,
+  `decision_url`, `page_url`, `item_url`, `link`, `source_link`). There is no switch to
+  relax it.
+  Second review (R04): search no longer points at a read that cannot be cited. When a
+  table's declared locator is not one of its public columns (hidden by the operator, or
+  missing upstream — the two look the same), its search targets are skipped as before, and
+  the coverage gap now says `"next": "retry_later"` where it said `"next": "query_table"`
+  (`preview_unresolvable` and `index_missing` gaps, record and passage, every ranking mode).
+  With the locator public the recommendation is unchanged.
+- **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
+  conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
+  rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
+  policy is `process-only` and its summaries and release text are withheld (next item). The collection
+  directory (`list_databases(view="collections")`) shows the same non-granting wording in
+  `index_license` for the `newsrooms` collection, with `index_license_url: null` and
+  `index_license_status: "conflicting"`, so the directory and the rows agree.
+- **Newsroom text is withheld on every route, and search no longer matches on it.** The
+  `summary` and `content_text` of the eight `sg-gov-newsrooms` feeds are not public fields
+  until a data steward approves them (declared as `withheld_fields` in the catalog, revision
+  `2026-12-23.2`): `fetch` does not return them, `query_table` cannot select, sort or filter on
+  them, `describe_table` does not list them, and search shows neither a summary nor a
+  `match_context`. A request that names one behaves exactly like a request that names a
+  column that does not exist (`unknown_column`, same upstream requests), cold or warm.
+  Titles, dates, categories and source links stay. The upstream search index of each feed
+  covers the title and the summary, so search now matches the **title only**: `_search_title=`
+  on the table API (`legacy` ranking) and a column-qualified `MATCH` on the ranked SQL paths
+  (`bm25`, `bm25_rrf`), for hits, totals and the warm-up queries alike. The restriction is a
+  reviewed declaration (`match_fields`); the caller's query is still only a bound parameter.
+  Ranking is an operator option (second review, R09). The index's BM25 normalises by the
+  token length of the whole indexed row, so the length of a withheld summary can move a title
+  match up or down, and change its `_score`, whatever the column weights.
+  `SEARCH_WITHHELD_TABLE_ORDER` chooses how `bm25` and `bm25_rrf` order a table that declares
+  withheld fields. `bm25` is the default (also when unset or unrecognised): the table is ranked
+  by BM25 like every other and serves its `_score`, as before the review. `date` orders its
+  title matches on approved metadata: `published_date`, newest first (undated last), then
+  title, URL and the row's other public columns; `_score` is `null`, and `_fused_score`
+  reflects that position only. Matching is on the title under both settings, and `legacy` is
+  unchanged (the table API never ranked by the index). Whether BM25's length normalisation
+  over withheld text is acceptable is a data steward's decision; `date` is the setting that
+  removes it. Migration note 11.
+  `docker-compose.yml` now passes `SEARCH_WITHHELD_TABLE_ORDER` through from the host `.env`
+  (third review): before, it could not be set in the production deployment. An image that
+  does not know the variable ignores it.
+  `SEARCH_RANKING` is not passed through yet (found in verification). Compose hands an unset
+  host variable to the container as an empty string, and the image pinned in the same file
+  reads an empty `SEARCH_RANKING` literally: neither `legacy` nor `bm25_rrf`, which would
+  turn fusion off with the owner token and select the owner-only SQL path without it. In
+  this code the setting can no longer select a ranking by accident: case and surrounding
+  spaces are ignored, and an empty, blank or unrecognised value reads as unset (ranked with
+  the owner token, `legacy` without it). Before, `""`, `LEGACY` or a typo all read as "not
+  legacy". **Release step:** add `SEARCH_RANKING: ${SEARCH_RANKING:-}` to
+  `docker-compose.yml` in the same commit that moves the image pin to a build containing
+  this change; `tests/test_r3_deploy_search_settings.py` fails if the line is added while
+  the pinned image still reads an empty value literally. Until then there is no
+  Compose-level way back to `legacy`.
+  If the index gains any column that is not declared, or loses the title, the feed's search
+  channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
+
+#### Migration notes
+
+1. **Coverage-enabled search rows have five more keys** (new optional properties; the output
+   schema is unchanged, `data` items are free-form). Searches without coverage are
+   byte-identical. Before / after, one row of `search(collections=["enforcement"])`:
+
+   ```json
+   {"title": "…", "url": "https://www.pdpc.gov.sg/…", "database": "pdpc", "table": "enforcement_decisions", "_citation": "…"}
+   ```
+   ```json
+   {"title": "…", "url": "https://www.pdpc.gov.sg/…", "database": "pdpc", "table": "enforcement_decisions", "_citation": "…",
+    "collection": "enforcement", "source_type": "enforcement_decision", "summary_origin": "unknown", "text_policy": "unreviewed",
+    "lookup": {"tool": "fetch", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "url": "https://www.pdpc.gov.sg/…"},
+               "if_ambiguous": {"tool": "query_table", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "filters": […]}}}}
+   ```
+   (`if_ambiguous` on fetch routes only: migration note 8.)
+2. **`bm25_rrf` may return more rows per URL.** Before, a judgment, its case summary and its
+   extracted issue at one URL collapsed into one row (whichever list ranked it best, scores
+   summed). After, three rows, each with its own single-source score. Callers that
+   de-duplicated by URL should de-duplicate by `(database, table, url)` or use the labels.
+   Legacy and `bm25` ranking are unaffected. The `search` tool description no longer says
+   that a document surfacing in multiple sources ranks higher.
+   Second review (R02): two records of a table with a declared parent key that share a URL
+   are two rows as well. Chapter A matching as a record and chapter B through a passage, one
+   shared URL — before: chapter A alone, `_fused_score` 2/61, `complete`, not `limited`;
+   after: chapter A and chapter B, 1/61 each.
+   Second review (R08): plain `bm25` applies the same exact-tie preference, before the
+   limit. Rows at the same rank of their lists that share a URL and have an equal score
+   list the primary record first; nothing else moves (different URLs, unequal scores and
+   `legacy` rows, which have no score, keep their order). A case note and its judgment
+   tied at rank 1, `limit=1` — before: the case note; after: the judgment.
+3. **Newsroom licence and summaries** (corrections in
+   `tests/fixtures/contract/expected_corrections.json`, PR 8). Before:
+   `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
+   "summary": "ACRA has issued an urgent alert…"`. After: `"license": "Reuse terms unconfirmed
+   (conflicting licence metadata); no reuse rights are granted", "license_url": null,
+   "summary": null` in search rows; the same licence, with `license_url: null`, in
+   `list_databases`, `provenance` and `_policy` (`redistribution: "process-only"`; its
+   `license_url` was a URL before, never `""`), and no `summary` in `query_table` at all
+   (note 7).
+4. **Fragment tables need their parent filter.** Before, `query_table` on a `*_fragments`
+   table without the exact parent-URL filter returned arbitrary passages cited by
+   `"(retrieved …)"` only. After, it fails, before the table is read, with `invalid_query: fragment rows can only be
+   cited through their parent; add an exact filter on the parent's URL column`. With the
+   filter, `_citation` changes from `"<blank> (retrieved 2026-…)"` to
+   `"https://www.elitigation.sg/gd/s/2026_SGHC_1 at [12]"`. A parent URL that matches no
+   parent now returns an empty page (before: unfiltered passages of any judgment).
+5. **`fetch` on a row without its source URL** now fails with `upstream_unavailable` instead
+   of returning a timestamp-only citation.
+6. **A locator that is not a link fails the row's call or search target on every public
+   table**, not only a blank one. Before, a row whose locator column held `unavailable` was
+   served with `_citation: "… — unavailable"` and a `lookup` pointing at that value. After,
+   `query_table` / `fetch` fail with `upstream_unavailable: upstream call failed` and the
+   search target fails (`uncitable_record`, counted in `failed_tables`). One such row fails
+   the whole `query_table` page it is on.
+7. **Newsroom `summary` and `content_text` are gone from every route; newsroom search is
+   title-only.** Applies to `acra_news`, `agc_news`, `ccs_news`, `ipos_news`,
+   `judiciary_news`, `mlaw_news`, `mom_news` and `pdpc_news`.
+   - `fetch`: before, the row carried `"summary": "…"`. After, the key is absent.
+   - `query_table(columns=["summary"])` or `["content_text"]`, `sort="summary"`, or a filter
+     on either column: before, served (`content_text` under `retrieved_content` with a
+     `process-only` `_policy`). After, `unknown_column`: the same error and the same
+     upstream requests as any column that does not exist.
+   - `describe_table`: before, `columns` / `available_columns` listed `content_text` and
+     `summary`, and the description ended "…publication date, summary and the release on the
+     agency's website (source_url)." After, neither column is listed and the description
+     reads "…title, category, publication date and the release on the agency's website
+     (source_url). The release text is not served; search matches titles only."
+   - `search`: **recall drops**, because a release whose summary matched but whose title did
+     not is no longer found. On the live index, `mlaw_news` returned 173 rows for `law`
+     matching title or summary and 148 matching the title (117 matched the summary).
+     `total_hits`, per-target `hits` and ranking change accordingly; rows keep
+     `"summary": null, "match_context": null`. Search the title wording, or filter
+     `query_table` on `title`, `category` or `published_date`.
+
+   No frozen golden changes (the goldens were captured in `legacy` ranking against a mock
+   that answers the title-only parameter like the full one), so there is no new entry in
+   `expected_corrections.json`; the request-level tests in
+   `tests/tools/test_newsroom_text_withheld.py` are what pin the title-only match. Whether
+   any newsroom text may be served, and whether the summary may be matched on, is an open
+   data-steward decision.
+8. **A unique URL lookup never returns another record as this one** (review 2, R03). On the
+   three tables whose URL is a declared one-row key (judgments, PDPC enforcement decisions,
+   Hansard reports), `fetch` with a URL that more than one record holds used to return the
+   first and log a warning. After, it fails with `invalid_query: more than one record has
+   this URL; read them with query_table using an exact filter on the table's URL column`.
+   No record in the current public data shares a URL on those tables, so this is a
+   defensive path. Other URL-keyed tables keep the first-row answer. On every table, only
+   rows stored at exactly the requested URL count: a returned row at another URL is never
+   served or counted (the server logs a counts-only `fetch_stray_rows` event), and if no
+   row is at exactly that URL the call fails with `upstream_unavailable: upstream call
+   failed` (before: the first row was served whatever URL it held). On the three
+   unique-URL tables, a stray row that took one of the two slots of the lookup makes the
+   answer `upstream_unavailable` too, unless the answer's own count shows that every
+   matching row was returned: otherwise a second record at exactly that URL could have
+   been hidden. The same holds with no stray row (third review): one record at exactly
+   the URL is served only when the answer does not itself say further rows match. A
+   `filtered_table_rows_count` above the rows returned, a continuation token (`next`),
+   the truncation flag, or a count that is not a non-negative integer or null makes the
+   answer `upstream_unavailable` (the server logs `fetch_inconsistent_answer` with the
+   database and table only). A null or absent count is the upstream's own count query
+   timing out and says nothing, so one row with no token and no truncation is still
+   served; two rows at exactly the URL keep the `invalid_query` error. A coverage row whose
+   `lookup` is `fetch` gains `if_ambiguous` (additive): `{"tool": "query_table",
+   "arguments": {"database", "table", "filters": [<locator> exact <url>, <date column>
+   exact <date>]}}`, with the date filter only when the row's `date` is a strict ISO-8601
+   date or date-time. It never carries the title. It may return more than one record, all
+   at that URL and including the hit's own: compare the returned rows' title and date with
+   the hit. Before / after for a judgments hit:
+   `"lookup": {"tool": "fetch", "arguments": {…, "url": "https://www.elitigation.sg/gd/s/2026_SGHC_1"}}` →
+   `"lookup": {"tool": "fetch", "arguments": {…}, "if_ambiguous": {"tool": "query_table",
+   "arguments": {…, "filters": [{"column": "source_url", …}, {"column": "decision_date",
+   …}]}}}`. No frozen golden changes (none fetches an ambiguous URL).
+9. **The citation guard reads the fields the caller receives** (review 2, R04). Before, a row
+   whose locator column was hidden or absent from the public schema, but which upstream
+   returned anyway, passed the guard and was cited without it (`"PDPC guidance: … — "`).
+   After, `query_table` and `fetch` check the locator among the public field values the
+   `_citation` is rendered from, and fail such a row with `upstream_unavailable`.
+10. **A passage is cited only with its parent's stored URL** (review 2, R01). Before, a parent
+    row with an ID but a NULL URL produced `"<the caller's filter value> at [7]"`, and a
+    parent at a different URL was accepted and cached. After, the join validates the parent
+    row (see the PDPC guidance entry below) and the passage cites the URL the parent stores;
+    the caller's spelling of it never appears.
+11. **Optional: newsroom hits ordered newest first in the ranked modes, with no `_score`**
+    (second review, R09). Off by default, so nothing changes unless the operator sets
+    `SEARCH_WITHHELD_TABLE_ORDER=date`. Applies to the same eight feeds, in `bm25` and
+    `bm25_rrf` only.
+
+    ```text
+    search("law reform", databases=["sg-gov-newsrooms"]), bm25, two title matches in mlaw_news
+    default (bm25): ordered by BM25 (which moves with the length of each withheld summary)
+            {"title": "…", "date": "2025-03-02", "_score": -4.89, …}
+            {"title": "…", "date": "2026-01-05", "_score": -4.11, …}
+    with SEARCH_WITHHELD_TABLE_ORDER=date: ordered by published_date, newest first, then title, then URL
+            {"title": "…", "date": "2026-01-05", "_score": null, …}
+            {"title": "…", "date": "2025-03-02", "_score": null, …}
+    ```
+
+    Which releases match, `total_hits` and per-target `hits` do not change. Callers that
+    sorted or thresholded on `_score` must treat `null` as "no relevance score" for these
+    rows; in `bm25_rrf` a feed's `_fused_score` is `1 / (60 + position)` in that date order.
+    When feeds are interleaved with other sources, a feed's first slot goes to its newest
+    title match rather than its best-scoring one. The `search` tool description still says
+    "BM25 scoring within each source table"; for these eight feeds that is no longer so.
+
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 
 Until now only the search fan-out had a time budget (2.0 s). Search discovery, the
@@ -300,8 +542,9 @@ returns. Response shape is unchanged — no new key, no new null.
    (two `about_singapore_law` chapters on one page): when one matched as a
    record and the other through a passage, the URL fold returned only the
    first, as `complete` and not `limited`. The parent key is now read
-   privately on both paths (the record query selects it only while the
-   table's passage channel is open) and dropped before the response is
+   privately on both paths (the record query selects it only where it is
+   read: in `bm25` while the table's passage channel is open, in `bm25_rrf`
+   while `SEARCH_RRF_SEPARATE_SOURCES` is on) and dropped before the response is
    built; a hit without a usable key is never merged — there is no fallback
    to the URL.
 
@@ -501,7 +744,8 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
 - **Licences.** Attribution is declared per table; a table may declare its
   own licence (none does yet, so every table inherits its database's and the
   served `_license` is unchanged). `sg-gov-newsrooms` is flagged
-  `conflicting` in the catalog pending review; its output is unchanged.
+  `conflicting` in the catalog pending review; its output is unchanged by this
+  entry (EVID-1, above, then serves the non-granting fallback licence).
 
 **Migration notes.**
 

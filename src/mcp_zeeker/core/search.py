@@ -329,8 +329,9 @@ class RecordTarget:
     fts_table: str
     fts_columns: tuple[str, ...]  # confined index columns, FTS order
     # SRCH-1: the declared parent-key column (`PassageSearch.key`), set only
-    # while this table's passage channel is open — there is then a passage
-    # list to match record hits against. Private: see `_with_parent_key`.
+    # where a record hit's key will actually be read (`_record_key_read`) on
+    # a table that declares a passage route and has the column upstream.
+    # Private: see `_with_parent_key`.
     parent_key: str | None = None
 
 
@@ -373,6 +374,23 @@ class SearchTargets:
     records: tuple[RecordTarget, ...]
     passages: tuple[FragmentSource, ...]
     skipped: tuple[ClosedChannel, ...]
+
+
+def _record_key_read(passage_open: bool) -> bool:
+    """Whether a record hit's parent key is read at all in this ranking mode
+    — the record query names that one non-public column only then (PUB-1).
+
+    - `bm25_rrf`: the key is the fusion identity, with the table's passage
+      channel open or closed (two records of one list that share a URL),
+      while SEARCH_RRF_SEPARATE_SOURCES is on. Off = the 3171d2f URL-only
+      fusion, which never reads a key: the request is the base request.
+    - plain `bm25`: the key is read by the passage fold only, so only while
+      the table's passage channel is open.
+    `legacy` never gets here with a passage route wanted.
+    """
+    if config.SEARCH_RANKING == "bm25_rrf":
+        return config.SEARCH_RRF_SEPARATE_SOURCES
+    return passage_open
 
 
 def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
@@ -434,7 +452,13 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
                         preview,
                         t.fts_table,
                         pt.record_index,
-                        parent_key=decl.passage_search.key if passage_open else None,
+                        parent_key=(
+                            decl.passage_search.key
+                            if wants_passage
+                            and decl.passage_search.key in t.columns
+                            and _record_key_read(passage_open)
+                            else None
+                        ),
                     )
                 )
             else:
@@ -487,8 +511,11 @@ class ResolvedTarget:
     record dispatch, an executable passage dispatch, or the reason the
     channel cannot run.
 
-    `queryable` says whether `query_table` can reach the public table right
-    now (it decides the `next` action offered for a gap). `total_key` is the
+    `queryable` says whether `query_table` can serve a citable row of the
+    public table right now: structured query is open AND the table's declared
+    citation locator is one of its public columns (it decides the `next`
+    action offered for a gap — a read that cannot be cited is a dead end, so
+    it is never recommended). `total_key` is the
     `upstream_total_hits` key of an executable target — always a publicly
     named table, or None when there is no public name to report under.
     """
@@ -531,7 +558,16 @@ def resolve_plan(
             continue
         surface = surfaces[target.database]
         public = surface.get(target.table)
-        queryable = public is not None and public.permits(Operation.STRUCTURED_QUERY)
+        # EVID-1: a row is cited through its declared locator. With that
+        # column hidden or missing upstream (not a resolved public column)
+        # `query_table` cannot return a citable row either. A table that
+        # declares no locator has no such precondition.
+        locator = citation_locator_column(target.database, target.table)
+        queryable = (
+            public is not None
+            and public.permits(Operation.STRUCTURED_QUERY)
+            and (locator is None or locator in public.column_set)
+        )
         if target.channel is Channel.RECORD:
             record = next((r for r in found.records if r.table == target.table), None)
             if record is not None:
@@ -617,6 +653,68 @@ def _qi(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def match_column_for(db: str, table: str) -> str | None:
+    """The one index column a query on `db.table` is matched against, or None
+    (match on the whole index). EVID-1: sole reader of
+    config.SEARCH_MATCH_COLUMNS — a table whose record index also holds a
+    withheld field is searched on its approved column only."""
+    return config.SEARCH_MATCH_COLUMNS.get(f"{db}.{table}")
+
+
+def _match_target(db: str, table: str, fts_quoted: str) -> str:
+    """Left-hand side of `MATCH :search_query` for `db.table`'s record index.
+
+    Normally the FTS table itself (match on every indexed column). With a
+    declared match column it is `<fts>.<column>`: FTS5 then parses the bound
+    query as a complete expression and intersects it with that one column, so
+    no query syntax — a `summary:` prefix, a `-{title}` set, parentheses,
+    quotes, NOT, NEAR — can reach another column (a nested column filter can
+    only narrow). The query stays a bound parameter; nothing is spliced into
+    it. Datasette's own `_search_<column>=` uses the same form.
+    """
+    column = match_column_for(db, table)
+    return fts_quoted if column is None else f"{fts_quoted}.{_qi(column)}"
+
+
+def _metadata_ranked(db: str, table: str) -> bool:
+    """Whether `db.table`'s hits are ordered on approved metadata instead of
+    bm25 (PUB-1 / EVID-1): sole reader of config.SEARCH_METADATA_RANKED_TABLES
+    — the tables that declare withheld fields when the operator option
+    SEARCH_WITHHELD_TABLE_ORDER is "date", none under the default "bm25"."""
+    return f"{db}.{table}" in config.SEARCH_METADATA_RANKED_TABLES
+
+
+def _metadata_order(select_cols: list[str], preview: Mapping[str, str | None]) -> list[str]:
+    """ORDER BY terms (over the content-table alias `_m`) for a table ranked
+    on approved metadata: the public date column newest first (a row without
+    a date after every dated one — SQLite sorts NULL last on DESC), then the
+    title, the URL and every other selected column, ascending.
+
+    `select_cols` is the search select list — resolved public columns only
+    (`_search_select_columns`) — so nothing here can name a withheld or
+    hidden column. EVERY selected column takes part: two rows that still tie
+    are equal in all of them and are served as identical rows, so neither
+    the stored row order nor anything else non-public is observable through
+    the order.
+    """
+    date_col = preview.get("date")
+    leading = [c for c in (preview.get("title"), preview.get("url")) if c is not None]
+    terms: list[str] = []
+    if date_col is not None and date_col in select_cols:
+        terms.append(f"_m.{_qi(date_col)} DESC")
+    for column in dict.fromkeys([*leading, *select_cols]):
+        if column != date_col and column in select_cols:
+            terms.append(f"_m.{_qi(column)} ASC")
+    return terms
+
+
+def search_param_for(db: str, table: str) -> str:
+    """Table-API (legacy) search parameter for `db.table`: `_search`, or
+    Datasette's per-column `_search_<column>` when matching is restricted."""
+    column = match_column_for(db, table)
+    return "_search" if column is None else f"_search_{column}"
+
+
 def _bm25_weight_literals(db: str, table: str, fts_columns: list[str]) -> list[str]:
     """Validated bm25() weight literals in FTS-INDEX COLUMN ORDER (issue #12).
 
@@ -660,7 +758,7 @@ def _snippet_expr(fts_quoted: str) -> str:
     return f"snippet({fts_quoted}, -1, '', '', ' … ', {tokens})"
 
 
-def _snippet_subquery(fts_quoted: str, rowid_ref: str) -> str:
+def _snippet_subquery(fts_quoted: str, rowid_ref: str, match_target: str | None = None) -> str:
     """Scalar subquery computing `match_context` for ONE already-ranked row.
 
     snippet() is an FTS5 auxiliary function with the same cursor-context rule
@@ -674,18 +772,23 @@ def _snippet_subquery(fts_quoted: str, rowid_ref: str) -> str:
     """
     return (
         f"(SELECT {_snippet_expr(fts_quoted)} FROM {fts_quoted} "
-        f"WHERE {fts_quoted} MATCH :search_query AND {fts_quoted}.rowid = {rowid_ref})"
+        f"WHERE {match_target or fts_quoted} MATCH :search_query "
+        f"AND {fts_quoted}.rowid = {rowid_ref})"
     )
 
 
-def _snippet_or_null(db: str, table: str, fts_quoted: str, rowid_ref: str) -> str:
+def _snippet_or_null(
+    db: str, table: str, fts_quoted: str, rowid_ref: str, match_target: str | None = None
+) -> str:
     """`match_context` source expression: the snippet subquery, or a literal
     NULL for tables listed in config.SEARCH_SNIPPET_SUPPRESSED (no reviewed
     text policy — the extract is not even computed upstream). `table` is the
-    table whose rows the query returns (the PARENT on the passage path)."""
+    table whose rows the query returns (the PARENT on the passage path).
+    `match_target` is the record path's MATCH left-hand side (`_match_target`)
+    so the snippet re-entry is confined to the same column as the hits."""
     if f"{db}.{table}" in config.SEARCH_SNIPPET_SUPPRESSED:
         return "NULL"
-    return _snippet_subquery(fts_quoted, rowid_ref)
+    return _snippet_subquery(fts_quoted, rowid_ref, match_target)
 
 
 def _search_select_columns(
@@ -819,23 +922,69 @@ def build_bm25_sql(
       as the legacy path (D6.1-02 / Finding #2). config.HEAVY_COLUMNS is
       filtered defensively so heavy text can NEVER enter the select list
       (D3-04 defense-in-depth).
+
+    A table that declares withheld fields (`_metadata_ranked`) gets a
+    different middle level — same outer shape, same MATCH, same `_total`:
+
+      SELECT <cols>, NULL AS _score, _ranked._total AS _total, <snippet>
+      FROM (SELECT _hits._rid AS _rid, count(*) OVER () AS _total,
+                   row_number() OVER (ORDER BY <public columns>) AS _pos
+            FROM (SELECT rowid AS _rid FROM <fts>
+                  WHERE <fts>.<col> MATCH :search_query) _hits
+            JOIN <table> AS _m ON _m.rowid = _hits._rid
+            ORDER BY _pos ASC LIMIT <n>) _ranked
+      JOIN <table> ON <table>.rowid = _ranked._rid
+      ORDER BY _ranked._pos ASC LIMIT <n>
+
+    `bm25()` is not called at all: FTS5 normalises it by the token length of
+    the WHOLE indexed row, withheld field included, whatever the weights
+    (PUB-1 — tests/tools/test_search_r2_withheld_ranking.py runs the proof
+    on a real index). The order is `_metadata_order`: public columns only.
+    Every title match is joined to its content row before the limit, which
+    is affordable for the feeds this applies to (a few thousand rows each);
+    a large table gaining a withheld field should be measured first.
     """
     # Weight literals + SELECT list via the shared helpers (Phase 3 factored
     # them out so build_maxp_sql reuses the exact same INJ-validated logic).
-    weight_literals = _bm25_weight_literals(db, table, fts_columns)
-    select_cols = _with_parent_key(_search_select_columns(db, table, preview), parent_key)
+    public_cols = _search_select_columns(db, table, preview)
+    select_cols = _with_parent_key(public_cols, parent_key)
 
     tq = _qi(table)
     fq = _qi(fts_table)
     select_list = ", ".join(f"{tq}.{_qi(c)}" for c in select_cols)
+    if _metadata_ranked(db, table):
+        n = int(per_table_limit)
+        match = _match_target(db, table, fq)
+        order = ", ".join(_metadata_order(public_cols, preview))
+        hits = f"SELECT rowid AS _rid FROM {fq} WHERE {match} MATCH :search_query"
+        ranked = (
+            f"SELECT _hits._rid AS _rid, count(*) OVER () AS _total, "  # noqa: S608
+            f"row_number() OVER (ORDER BY {order}) AS _pos "
+            f"FROM ({hits}) _hits JOIN {tq} AS _m ON _m.rowid = _hits._rid "
+            f"ORDER BY _pos ASC LIMIT {n}"
+        )
+        sql = (
+            f"SELECT {select_list}, "  # noqa: S608 — identifiers from upstream metadata only
+            f"NULL AS _score, _ranked._total AS _total, "
+            f"{_snippet_or_null(db, table, fq, '_ranked._rid', match)} AS _snippet "
+            f"FROM ({ranked}) _ranked "
+            f"JOIN {tq} ON {tq}.rowid = _ranked._rid "
+            f"ORDER BY _ranked._pos ASC LIMIT {n}"
+        )
+        return sql, {"search_query": escaped_query}
+    weight_literals = _bm25_weight_literals(db, table, fts_columns)
     # Zero-arg fallback (fts_columns unknown): bm25(<fts>) uses default 1.0
     # weights — still valid SQL, still relevance-ordered.
     bm25_expr = f"bm25({fq}, {', '.join(weight_literals)})" if weight_literals else f"bm25({fq})"
     n = int(per_table_limit)
+    # EVID-1: every MATCH on this index — the hits (and so the score and the
+    # `_total` count over them) and the snippet re-entry — goes through the
+    # same left-hand side, column-qualified when matching is restricted.
+    match = _match_target(db, table, fq)
     # Innermost level: bm25() alone with the fts5 cursor context intact.
     hits = (
         f"SELECT rowid AS _rid, {bm25_expr} AS _score "
-        f"FROM {fq} WHERE {fq} MATCH :search_query LIMIT -1"
+        f"FROM {fq} WHERE {match} MATCH :search_query LIMIT -1"
     )
     # Middle level: relevance order + full-match-set count, no bm25 call.
     ranked = (
@@ -845,7 +994,7 @@ def build_bm25_sql(
     sql = (
         f"SELECT {select_list}, "  # noqa: S608 — identifiers from upstream metadata only
         f"_ranked._score AS _score, _ranked._total AS _total, "
-        f"{_snippet_or_null(db, table, fq, '_ranked._rid')} AS _snippet "
+        f"{_snippet_or_null(db, table, fq, '_ranked._rid', match)} AS _snippet "
         f"FROM ({ranked}) _ranked "
         f"JOIN {tq} ON {tq}.rowid = _ranked._rid "
         f"ORDER BY _score ASC LIMIT {n}"
@@ -1108,12 +1257,16 @@ def _normalize_search_rows(
     # PUB-1: the citation reads public fields only, as in query_table / fetch
     # — the same columns the request was allowed to name.
     cite_fields = _approved_columns(db, table, preview)
+    # PUB-1: a table ranked on approved metadata has no relevance score. The
+    # query asks for none (`NULL AS _score`); whatever upstream answers in
+    # that column is not served either.
+    score_served = scored and not _metadata_ranked(db, table)
     for r in raw_rows:
         title_col = preview.get("title")
         date_col = preview.get("date")
         summary_col = preview.get("summary")
         url_col = preview.get("url")
-        raw_score = r.get("_score") if scored else None
+        raw_score = r.get("_score") if score_served else None
         normalized.append(
             {
                 "title": r.get(title_col) if title_col else None,
@@ -1123,7 +1276,8 @@ def _normalize_search_rows(
                 "database": db,
                 "table": table,
                 # Issue #12: raw negative bm25 score (best = most negative);
-                # None on the legacy path (no ranking signal upstream).
+                # None on the legacy path (no ranking signal upstream) and
+                # for a table ranked on approved metadata.
                 "_score": float(raw_score) if raw_score is not None else None,
                 # Quotation-length snippet() extract showing why the row
                 # matched (best-matching indexed column; best passage on the
@@ -1497,7 +1651,9 @@ async def _one_table(
                     search_placeholders - search_preview_cols
                 ) & _approved_columns(db, table, preview)  # PUB-1: public columns only
                 params: list[tuple[str, str]] = [
-                    ("_search", escaped),
+                    # `_search`, or `_search_<column>` when matching is
+                    # restricted to one approved column (EVID-1).
+                    (search_param_for(db, table), escaped),
                     ("_size", str(per_table_limit)),
                     *[("_col", c) for c in preview.values() if c is not None],
                     *[("_col", c) for c in sorted(search_added_columns)],
@@ -1623,6 +1779,43 @@ def _uncitable(db: str, row_table: str, raw_rows: list[dict], target_table: str)
     return True
 
 
+def _primary_first_on_ties(round_rows: list[dict]) -> list[dict]:
+    """One round of a round-robin merge with its exact ties settled (SRCH-1).
+
+    The rows of a round hold the same rank in their own lists. Among those
+    that also share a non-null URL and an equal, non-null score — an exact
+    tie at one document — the primary record (a table in
+    config.SEARCH_PRIMARY_SOURCE_TABLES: a court's, regulator's, agency's or
+    Parliament's own) is listed before rows written about it. Only the tied
+    rows exchange slots; every other row keeps its place, and tied rows of
+    the same kind keep their relative order. It is the same preference
+    `_rrf_merge` applies to an exact fused-score tie at one URL.
+
+    No score is no tie: legacy rows (`_score` None) are never reordered, so
+    the 3171d2f order is kept exactly. Unequal scores are not a tie either —
+    scores of different tables are not otherwise compared.
+    """
+    ties: dict[tuple[str, float], list[int]] = {}
+    for slot, row in enumerate(round_rows):
+        url, score = row.get("url"), row.get("_score")
+        if url is not None and score is not None:
+            ties.setdefault((url, score), []).append(slot)
+    if all(len(slots) < 2 for slots in ties.values()):
+        return round_rows
+    primary = config.SEARCH_PRIMARY_SOURCE_TABLES
+    out = list(round_rows)
+    for slots in ties.values():
+        if len(slots) < 2:
+            continue
+        tied = sorted(
+            (round_rows[slot] for slot in slots),
+            key=lambda r: f"{r.get('database')}.{r.get('table')}" not in primary,
+        )
+        for slot, row in zip(slots, tied, strict=True):
+            out[slot] = row
+    return out
+
+
 def _round_robin_merge(
     rows_by_table: dict[tuple[str, str], list[dict]],
     limit: int,
@@ -1635,15 +1828,16 @@ def _round_robin_merge(
     survives the merge.
 
     Exhausted tables (lists shorter than the longest) are skipped silently —
-    `zip_longest` yields `None` for missing positions.
+    `zip_longest` yields `None` for missing positions. Within a round, an
+    exact tie at one URL lists the primary record first
+    (`_primary_first_on_ties`) — settled before the limit is applied, so a
+    clip can never keep the derived row and drop the record it is about.
     Stops at `limit` rows for early-exit safety; the orchestrator slices again
     post-merge as belt-and-suspenders.
     """
     out: list[dict] = []
     for col in zip_longest(*rows_by_table.values()):
-        for row in col:
-            if row is None:
-                continue
+        for row in _primary_first_on_ties([r for r in col if r is not None]):
             out.append(row)
             if len(out) >= limit:
                 return out
@@ -1654,6 +1848,8 @@ def _rrf_merge(
     rows_by_table: dict[tuple[str, str], list[dict]],
     limit: int,
     k: int = 60,
+    *,
+    parent_of: Mapping[int, int | str | None] | None = None,
 ) -> list[dict]:
     """Reciprocal Rank Fusion merge — issue #12 Phase 2 (SEARCH_RANKING="bm25_rrf").
 
@@ -1665,8 +1861,13 @@ def _rrf_merge(
 
     Document identity ACROSS lists is the row's `url` value when non-null —
     the same document can surface from multiple lists (critical once Phase 3
-    adds fragment lists), and a doc appearing in several sources accumulates
-    contributions from each, ranking it higher. Rows with a null `url` are
+    adds fragment lists), and a doc appearing in several lists accumulates
+    contributions from each, ranking it higher. EVID-1: with
+    config.SEARCH_RRF_SEPARATE_SOURCES on (default) the identity is
+    (fusion group, url) — the group is the row's own table unless the catalog
+    declares otherwise — so a passage fuses into its parent record while
+    different tables (a summary and the judgment it links to) never fuse;
+    off restores the URL-only identity exactly. Rows with a null `url` are
     their own identity (keyed by object id — an int, so it can never collide
     with a str url key) and NEVER merge with anything. Within ONE list, only
     the first row with a given url takes part in fusion for tables listed in
@@ -1674,6 +1875,18 @@ def _rrf_merge(
     sharing that url are distinct records and keep their own identity
     (EVID-1: a shared URL alone does not make two records one). Every other
     list fuses repeated urls as before.
+
+    SRCH-1 (second review, R02): `parent_of` maps `id(row)` → the row's
+    parent-key value for every row of a list that was asked for its declared
+    parent key (a passage list, and the record list of a table that declares
+    one). With the switch on, such a row's identity is (fusion group, parent
+    key) instead of the URL: a passage fuses into its record only when both
+    are the SAME parent record, and two records published at one URL are
+    never one document, within a list or across lists. A row whose key is
+    unusable (None) is its own identity — there is no fallback to the URL.
+    Rows not in `parent_of` (tables with no declared parent key, and every
+    direct caller) keep the URL identity above. Off = the 3171d2f URL-only
+    identity, exactly: `parent_of` is ignored.
 
     When duplicates merge, the KEPT row is the one from the list where the
     doc ranked best (lowest rank; first-encountered wins exact rank ties via
@@ -1690,6 +1903,13 @@ def _rrf_merge(
     # identity → {"row": best-ranked row, "score": running RRF sum,
     #             "best_rank": best (lowest) rank seen for this doc}
     fused: dict[object, dict] = {}
+    # EVID-1 / SRCH-1: with the switch on (default) a URL identifies a record
+    # only within its fusion group (config.SEARCH_RRF_FUSION_KEYS — by
+    # default the row's own table, so a passage still fuses into its parent
+    # record but a summary never fuses into the judgment it links to). Off =
+    # the 3171d2f URL-only identity, exactly.
+    separate = config.SEARCH_RRF_SEPARATE_SOURCES
+    groups = config.SEARCH_RRF_FUSION_KEYS
     for (list_db, list_table), rows in rows_by_table.items():
         distinct = f"{list_db}.{list_table}" in config.SEARCH_RRF_DISTINCT_WITHIN_LIST
         seen_in_list: set[str] = set()
@@ -1700,10 +1920,22 @@ def _rrf_merge(
             # For declared tables a URL repeated within the same list is a
             # different record and keeps its own identity (fusion stays
             # ACROSS lists only).
-            if url is None or (distinct and url in seen_in_list):
-                identity: object = id(row)
+            if separate and parent_of is not None and id(row) in parent_of:
+                # A keyed row: the parent record itself is the identity. The
+                # 3-tuple can never equal a (group, url) pair.
+                parent = parent_of[id(row)]
+                key = f"{row.get('database')}.{row.get('table')}"
+                identity: object = (
+                    id(row) if parent is None else (groups.get(key, key), "parent", parent)
+                )
+            elif url is None or (distinct and url in seen_in_list):
+                identity = id(row)
             else:
-                identity = url
+                if separate:
+                    key = f"{row.get('database')}.{row.get('table')}"
+                    identity = (groups.get(key, key), url)
+                else:
+                    identity = url
                 seen_in_list.add(url)
             contribution = 1.0 / (k + rank)
             entry = fused.get(identity)
@@ -1714,15 +1946,31 @@ def _rrf_merge(
                 if rank < entry["best_rank"]:
                     entry["row"] = row
                     entry["best_rank"] = rank
-    ordered = sorted(
-        fused.values(),
-        key=lambda e: (
-            -e["score"],
-            e["row"].get("url") or "",
-            e["row"].get("database") or "",
-            e["row"].get("table") or "",
-        ),
-    )
+    if separate:
+        # Same order as below, except that an exact score tie at one URL
+        # lists the primary record (a court's, regulator's, agency's or
+        # Parliament's own) before rows written about it (SRCH-1).
+        primary = config.SEARCH_PRIMARY_SOURCE_TABLES
+        ordered = sorted(
+            fused.values(),
+            key=lambda e: (
+                -e["score"],
+                e["row"].get("url") or "",
+                f"{e['row'].get('database')}.{e['row'].get('table')}" not in primary,
+                e["row"].get("database") or "",
+                e["row"].get("table") or "",
+            ),
+        )
+    else:
+        ordered = sorted(
+            fused.values(),
+            key=lambda e: (
+                -e["score"],
+                e["row"].get("url") or "",
+                e["row"].get("database") or "",
+                e["row"].get("table") or "",
+            ),
+        )
     out: list[dict] = []
     for entry in ordered[:limit]:
         row = entry["row"]
@@ -1737,7 +1985,7 @@ def _rrf_merge(
 def _fold_passages_into_parents(
     order: Sequence[ResolvedTarget],
     lists: dict[tuple[str, str], list[dict]],
-    parent_of: Mapping[int, int | str],
+    parent_of: Mapping[int, int | str | None],
 ) -> None:
     """SRCH-1: a passage hit and its own parent record are ONE piece of
     evidence. Folds them, in place, before a round-robin merge.
@@ -1921,9 +2169,10 @@ async def execute_plan(
     # tie-breaks). A target with no rows contributes an empty list.
     lists: dict[tuple[str, str], list[dict]] = {}
     origin: dict[int, PlanTarget] = {}
-    # id(row) → its usable parent-key value. Kept beside the rows, never in
+    # id(row) → its parent-key value (None when unusable), for every row of
+    # a list that was asked for the key. Kept beside the rows, never in
     # them: the rows are the dicts that are served.
-    parent_of: dict[int, int | str] = {}
+    parent_of: dict[int, int | str | None] = {}
     totals: list[tuple[str, int]] = []
     for item in order:
         answer = answers.get(item.target)
@@ -1933,8 +2182,7 @@ async def execute_plan(
             origin[id(row)] = item.target
         if answer is not None and answer.parent_keys is not None:
             for row, key in zip(rows, answer.parent_keys, strict=True):
-                if key is not None:
-                    parent_of[id(row)] = key
+                parent_of[id(row)] = key
         outcome = by_target[item.target]
         if outcome.completed and outcome.hits is not None and item.total_key is not None:
             totals.append((item.total_key, outcome.hits))
@@ -1947,7 +2195,7 @@ async def execute_plan(
     # return when asked for `limit` directly.
     if config.SEARCH_RANKING == "bm25_rrf":
         candidates = sum(len(rows) for rows in lists.values())
-        merged = _rrf_merge(lists, max(candidates, limit))
+        merged = _rrf_merge(lists, max(candidates, limit), parent_of=parent_of)
     else:
         # Round-robin has no fusion step: fold a passage into its own parent
         # record first, so one judgment is one row and one result slot.
@@ -1994,7 +2242,7 @@ async def fan_out_search(
     # this call — the same rule `declared_search_targets` applies.
     key_columns = (
         {(db, s.parent_table): s.parent_key for db, s in fragment_sources or []}
-        if config.passage_search_enabled()
+        if config.passage_search_enabled() and _record_key_read(True)
         else {}
     )
     for db, table, preview in target_tables:

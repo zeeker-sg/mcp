@@ -48,14 +48,6 @@ _HEAVY_COL_PER_TABLE: dict[tuple[str, str], str] = {
     ("zeeker-judgements", "citation_principles"): "key_principle",
     ("sg-parliament", "hansard_reports"): "content_text",
     ("pdpc", "enforcement_decisions_fragments"): "text",
-    ("sg-gov-newsrooms", "acra_news"): "content_text",
-    ("sg-gov-newsrooms", "agc_news"): "content_text",
-    ("sg-gov-newsrooms", "ccs_news"): "content_text",
-    ("sg-gov-newsrooms", "ipos_news"): "content_text",
-    ("sg-gov-newsrooms", "judiciary_news"): "content_text",
-    ("sg-gov-newsrooms", "mlaw_news"): "content_text",
-    ("sg-gov-newsrooms", "mom_news"): "content_text",
-    ("sg-gov-newsrooms", "pdpc_news"): "content_text",
     ("sglawwatch", "headlines"): "text",
     ("sglawwatch", "commentaries"): "full_text",
     ("sglawwatch", "about_singapore_law_fragments"): "content_text",
@@ -63,6 +55,13 @@ _HEAVY_COL_PER_TABLE: dict[tuple[str, str], str] = {
     ("sg-law-cookies", "judgment_issues"): "holding",
 }
 
+# EVID-1 (review comment 3): the newsroom feeds keep their (non-granting)
+# content policy, but their text is withheld on every route — there is no
+# heavy column a caller can request, so no `retrieved_content` to carry the
+# policy. Requesting the body is a request for a nonexistent column.
+_TEXT_WITHHELD: dict[tuple[str, str], str] = {
+    (t.database, t.table): "content_text" for t in config.CATALOG.tables if t.withheld_fields
+}
 
 # ---------------------------------------------------------------------------
 # Fixtures (mirror the envelope_snapshot fixture set per Plan 06-03 action —
@@ -175,6 +174,19 @@ def _columns_for(database: str, table: str, heavy_col: str) -> list[str]:
     return light
 
 
+_PARENT_URL = "https://example.test/parent/1"
+
+
+def _fragment_parent_filters(database: str, table: str) -> list[dict] | None:
+    """EVID-1: a fragment table is queryable only through its parent's URL
+    (exact filter); None for any other table."""
+    meta = config.FRAGMENT_PARENTS.get(f"{database}.{table}")
+    if meta is None:
+        return None
+    url_col = config.URL_COLUMNS[f"{database}.{meta['parent_table']}"]
+    return [{"column": url_col, "op": "exact", "value": _PARENT_URL}]
+
+
 def _stub_table_for_policy_test(
     httpx_mock,
     database: str,
@@ -183,9 +195,44 @@ def _stub_table_for_policy_test(
 ) -> None:
     """Pre-register the upstream stubs required for one (db, table) policy test."""
     cols = _columns_for(database, table, heavy_col)
+    db_payload = _db_payload_with_table(table, cols)
+    meta = config.FRAGMENT_PARENTS.get(f"{database}.{table}")
+    if meta is not None:
+        # EVID-1: fragment rows are cited through the parent — stub the
+        # parent table (its URL column public) and the parent lookup.
+        parent = meta["parent_table"]
+        url_col = config.URL_COLUMNS[f"{database}.{parent}"]
+        parent_cols = sorted(
+            {*config.LIGHT_COLUMNS.get(f"{database}.{parent}", []), url_col}
+            | {meta["parent_pk"], meta["parent_match_order_by"]}
+        )
+        db_payload["tables"].append(
+            {
+                "name": parent,
+                "hidden": False,
+                "count": 1,
+                "columns": parent_cols,
+                "primary_keys": [meta["parent_pk"]],
+                "fts_table": None,
+            }
+        )
+        db_payload["tables"][0]["columns"] = [*cols, meta["parent_fk"]]
+        httpx_mock.add_response(
+            url=_table_url_re(database, parent),
+            json=_table_rows_payload(
+                parent_cols,
+                {
+                    **{c: "fixture" for c in parent_cols},
+                    meta["parent_pk"]: "p1",
+                    # The parent's stored URL is its source locator (EVID-1).
+                    url_col: _PARENT_URL,
+                },
+            ),
+            is_reusable=True,
+        )
     httpx_mock.add_response(
         url=_db_url(database),
-        json=_db_payload_with_table(table, cols),
+        json=db_payload,
         is_reusable=True,
     )
     httpx_mock.add_response(
@@ -198,6 +245,10 @@ def _stub_table_for_policy_test(
     # template's column-name fields available.
     row = {c: "fixture" for c in cols}
     row[heavy_col] = "heavy fixture body"
+    # EVID-1: a record row is citable only with a usable source locator.
+    locator = config.CITATION_LOCATOR_COLUMNS.get((database, table))
+    if locator is not None:
+        row[locator] = "https://example.test/record/1"
     httpx_mock.add_response(
         url=_table_url_re(database, table),
         json=_table_rows_payload(cols, row),
@@ -220,6 +271,7 @@ async def test_policy_emitted_for_each_content_policy_entry(
     mcp_client,
     bound_datasette_client_for_policy,
     bound_metadata_cache,
+    bound_parent_pk_cache,
     httpx_mock,
     frozen_retrieved_at,
     passthrough_retrieved_at_middleware,
@@ -234,18 +286,37 @@ async def test_policy_emitted_for_each_content_policy_entry(
     """
     db, table = db_table
     heavy_col = _HEAVY_COL_PER_TABLE.get(db_table)
-    if heavy_col is None:  # defensive
+    if heavy_col is None and db_table not in _TEXT_WITHHELD:  # defensive
         pytest.skip(f"no heavy column mapping for {db_table}")
 
     # Warm the metadata cache so the conftest's /-/metadata.json mock is
     # consumed (license_for_sync inside the handler doesn't trigger a fetch).
     await bound_metadata_cache.force_refresh()
+    if db_table in _TEXT_WITHHELD:
+        # Only the database summary is stubbed (the body column present
+        # upstream): the request is refused before the table is read.
+        withheld_col = _TEXT_WITHHELD[db_table]
+        httpx_mock.add_response(
+            url=_db_url(db),
+            json=_db_payload_with_table(table, _columns_for(db, table, withheld_col)),
+            is_reusable=True,
+        )
+        refused = await mcp_client.call_tool(
+            "query_table",
+            {"database": db, "table": table, "columns": [withheld_col]},
+            raise_on_error=False,
+        )
+        assert refused.is_error
+        assert refused.content[0].text.startswith("unknown_column: Column not found")
+        assert config.CONTENT_POLICIES[db_table]["redistribution"] != "allowed"
+        return
     _stub_table_for_policy_test(httpx_mock, db, table, heavy_col)
 
-    result = await mcp_client.call_tool(
-        "query_table",
-        {"database": db, "table": table, "columns": [heavy_col]},
-    )
+    args: dict = {"database": db, "table": table, "columns": [heavy_col]}
+    parent_filters = _fragment_parent_filters(db, table)
+    if parent_filters is not None:
+        args["filters"] = parent_filters
+    result = await mcp_client.call_tool("query_table", args)
     assert not result.is_error, f"{db_table}: query_table error: {result.content}"
     envelope = result.structured_content
     assert envelope["data"], f"{db_table}: expected at least one row"

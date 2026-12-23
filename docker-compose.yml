@@ -18,6 +18,17 @@ services:
       # upstream content past the strip-columns catalogue lockdown.
       # Set in the host .env; empty → anonymous-tier (stripped) access.
       ZEEKER_FULL_ACCESS_TOKEN: ${ZEEKER_FULL_ACCESS_TOKEN:-}
+      # SEARCH_RANKING (legacy | bm25 | bm25_rrf) is deliberately NOT passed
+      # through yet. An unset host variable reaches the container as an empty
+      # string, and the image pinned above reads an empty SEARCH_RANKING
+      # literally (neither legacy nor bm25_rrf). Add
+      #   SEARCH_RANKING: ${SEARCH_RANKING:-}
+      # in the same commit that moves the pin to an image whose config reads
+      # empty as unset; tests/test_r3_deploy_search_settings.py checks it.
+      # Order of the newsroom feeds in ranked search: bm25 | date. Empty →
+      # bm25. `date` orders them newest first with a null score, so the
+      # length of a withheld summary cannot move a hit. See .env.example.
+      SEARCH_WITHHELD_TABLE_ORDER: ${SEARCH_WITHHELD_TABLE_ORDER:-}
       # Wall-clock budget (seconds) for the whole per-search upstream fan-out.
       # Targets still in flight when it expires are cancelled and reported in
       # the envelope's `failed_tables`. Raise it if

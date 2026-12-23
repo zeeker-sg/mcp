@@ -604,25 +604,33 @@ def test_guidance_citation_drops_blank_date(table: str, blank: str | None) -> No
 
 
 def test_citation_locator_helpers() -> None:
-    """EVID-1: locator declarations cover the guidance tables only for now;
-    blank, whitespace and NULL all count as missing."""
+    """EVID-1: every public table with a citation declares its locator (the
+    fragment tables are cited through their parent); blank, whitespace and
+    NULL all count as missing."""
     from mcp_zeeker.core.citation import (
         citation_input_columns,
         citation_locator_column,
         citation_locator_missing,
     )
 
-    assert set(config.CITATION_LOCATOR_COLUMNS) == {
-        ("pdpc", "guidance_by_topic"),
-        ("pdpc", "regulatory_guidance"),
+    public = {
+        (t.database, t.table)
+        for t in config.CATALOG.tables
+        if t.operations and t.fragment_of is None
+    }
+    assert set(config.CITATION_LOCATOR_COLUMNS) == public
+    assert set(config.FRAGMENT_PINPOINTS) == {
+        (t.database, t.table) for t in config.CATALOG.tables if t.fragment_of is not None
     }
     assert citation_locator_column("pdpc", "guidance_by_topic") == "page_url"
-    assert citation_locator_column("zeeker-judgements", "judgments") is None
+    assert citation_locator_column("zeeker-judgements", "judgments") == "source_url"
+    assert citation_locator_column("zeeker-judgements", "judgments_fragments") is None
     for blank in ("", "   ", None):
         assert citation_locator_missing("pdpc", "guidance_by_topic", {"page_url": blank})
     assert citation_locator_missing("pdpc", "guidance_by_topic", {})
     assert not citation_locator_missing("pdpc", "guidance_by_topic", {"page_url": "https://x"})
-    assert not citation_locator_missing("zeeker-judgements", "judgments", {})
+    assert citation_locator_missing("zeeker-judgements", "judgments", {})
+    assert not citation_locator_missing("zeeker-judgements", "judgments_fragments", {})
     assert citation_input_columns("pdpc", "regulatory_guidance") == {
         "title",
         "published_date",

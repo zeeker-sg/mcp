@@ -113,7 +113,9 @@ class CollectionRow(BaseModel):
     index_license_url: str | None
     index_license_status: str  # "configured" | "conflicting"
     text_policy: str
-    lookup: dict[str, str]  # tool -> approved direct-lookup use
+    # Named lookup_hints, not lookup: evidence rows from search carry a
+    # `lookup` object of a different shape (EVID-1).
+    lookup_hints: dict[str, str]  # tool -> approved direct-lookup use
     aliases: list[str]
     catalog_revision: str
     availability: str

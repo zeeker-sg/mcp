@@ -59,8 +59,14 @@ def render(catalog: Catalog) -> str:
         if c.aliases:
             out.append("Also called: " + ", ".join(c.aliases) + ".")
             out.append("")
+        # EVID-1: a database whose licence metadata conflicts is served with
+        # the non-granting fallback (config.LICENSES); show what is served.
+        unconfirmed = c.database in config.LICENSE_UNCONFIRMED_DATABASES
         if db is not None:
-            license_line = f"License: [{db.license[0]}]({db.license[1]})"
+            if unconfirmed:
+                license_line = f"License: {config.LICENSES[c.database][0]}"
+            else:
+                license_line = f"License: [{db.license[0]}]({db.license[1]})"
             if db.license_status.value != "configured":
                 license_line += f" — **{db.license_status.value}**: {_cell(db.license_note)}"
             out += [license_line + ".", ""]
@@ -73,7 +79,11 @@ def render(catalog: Catalog) -> str:
         for name in c.tables:
             t = catalog.table(c.database, name)
             ops = ", ".join(label for op, label in _OPS if op in t.operations) or "none"
-            lic = catalog.license_for(c.database, t.table)
+            lic = (
+                config.LICENSES[c.database]
+                if unconfirmed
+                else catalog.license_for(c.database, t.table)
+            )
             out.append(
                 f"| `{t.table}` | {_cell(t.description)} | {ops} | {t.text_policy} | "
                 f"{t.summary_origin.value} | {_cell(lic[0]) if lic else 'undeclared'} |"
