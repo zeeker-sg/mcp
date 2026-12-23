@@ -59,9 +59,15 @@ route, below).
   on the table API (`legacy` ranking) and a column-qualified `MATCH` on the ranked SQL paths
   (`bm25`, `bm25_rrf`), for hits, totals and the warm-up queries alike. The restriction is a
   reviewed declaration (`match_fields`); the caller's query is still only a bound parameter.
-  Ranking among title matches still uses the index's BM25 length normalisation, which counts
-  the tokens of the whole indexed row: the length of a summary, never its content, can move a
-  release up or down.
+  Ranking does not use it either (second review, R09): the index's BM25 normalises by the
+  token length of the whole indexed row, so the length of a withheld summary moved a title
+  match up or down — and changed its `_score` — whatever the column weights. A table that
+  declares withheld fields is therefore not ranked by BM25 at all. In `bm25` and `bm25_rrf`
+  its title matches are ordered on approved metadata: `published_date`, newest first
+  (undated last), then title, URL and the row's other public columns; `_score` is `null`,
+  and `_fused_score` reflects that position only. `legacy` is unchanged (the table API never
+  ranked by the index). Whether BM25's length normalisation over withheld text is acceptable
+  is a data steward's decision; until it is made the score is not computed. Migration note 8.
   If the index gains any column that is not declared, or loses the title, the feed's search
   channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 
@@ -144,6 +150,25 @@ route, below).
    `tests/tools/test_newsroom_text_withheld.py` are what pin the title-only match. Whether
    any newsroom text may be served, and whether the summary may be matched on, is an open
    data-steward decision.
+8. **Newsroom hits are ordered newest first in the ranked modes, with no `_score`** (second
+   review, R09). Applies to the same eight feeds, in `bm25` and `bm25_rrf` only.
+
+   ```text
+   search("law reform", databases=["sg-gov-newsrooms"]), bm25, two title matches in mlaw_news
+   before: ordered by BM25 (which moved with the length of each withheld summary)
+           {"title": "…", "date": "2025-03-02", "_score": -4.89, …}
+           {"title": "…", "date": "2026-01-05", "_score": -4.11, …}
+   after:  ordered by published_date, newest first, then title, then URL
+           {"title": "…", "date": "2026-01-05", "_score": null, …}
+           {"title": "…", "date": "2025-03-02", "_score": null, …}
+   ```
+
+   Which releases match, `total_hits` and per-target `hits` do not change. Callers that
+   sorted or thresholded on `_score` must treat `null` as "no relevance score" for these
+   rows; in `bm25_rrf` a feed's `_fused_score` is `1 / (60 + position)` in that date order.
+   When feeds are interleaved with other sources, a feed's first slot goes to its newest
+   title match rather than its best-scoring one. The `search` tool description still says
+   "BM25 scoring within each source table"; for these eight feeds that is no longer so.
 
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 

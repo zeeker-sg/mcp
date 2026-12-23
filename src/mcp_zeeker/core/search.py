@@ -645,6 +645,37 @@ def _match_target(db: str, table: str, fts_quoted: str) -> str:
     return fts_quoted if column is None else f"{fts_quoted}.{_qi(column)}"
 
 
+def _metadata_ranked(db: str, table: str) -> bool:
+    """Whether `db.table`'s hits are ordered on approved metadata instead of
+    bm25 (PUB-1 / EVID-1): sole reader of config.SEARCH_METADATA_RANKED_TABLES
+    — the tables that declare withheld fields."""
+    return f"{db}.{table}" in config.SEARCH_METADATA_RANKED_TABLES
+
+
+def _metadata_order(select_cols: list[str], preview: Mapping[str, str | None]) -> list[str]:
+    """ORDER BY terms (over the content-table alias `_m`) for a table ranked
+    on approved metadata: the public date column newest first (a row without
+    a date after every dated one — SQLite sorts NULL last on DESC), then the
+    title, the URL and every other selected column, ascending.
+
+    `select_cols` is the search select list — resolved public columns only
+    (`_search_select_columns`) — so nothing here can name a withheld or
+    hidden column. EVERY selected column takes part: two rows that still tie
+    are equal in all of them and are served as identical rows, so neither
+    the stored row order nor anything else non-public is observable through
+    the order.
+    """
+    date_col = preview.get("date")
+    leading = [c for c in (preview.get("title"), preview.get("url")) if c is not None]
+    terms: list[str] = []
+    if date_col is not None and date_col in select_cols:
+        terms.append(f"_m.{_qi(date_col)} DESC")
+    for column in dict.fromkeys([*leading, *select_cols]):
+        if column != date_col and column in select_cols:
+            terms.append(f"_m.{_qi(column)} ASC")
+    return terms
+
+
 def search_param_for(db: str, table: str) -> str:
     """Table-API (legacy) search parameter for `db.table`: `_search`, or
     Datasette's per-column `_search_<column>` when matching is restricted."""
@@ -859,15 +890,57 @@ def build_bm25_sql(
       as the legacy path (D6.1-02 / Finding #2). config.HEAVY_COLUMNS is
       filtered defensively so heavy text can NEVER enter the select list
       (D3-04 defense-in-depth).
+
+    A table that declares withheld fields (`_metadata_ranked`) gets a
+    different middle level — same outer shape, same MATCH, same `_total`:
+
+      SELECT <cols>, NULL AS _score, _ranked._total AS _total, <snippet>
+      FROM (SELECT _hits._rid AS _rid, count(*) OVER () AS _total,
+                   row_number() OVER (ORDER BY <public columns>) AS _pos
+            FROM (SELECT rowid AS _rid FROM <fts>
+                  WHERE <fts>.<col> MATCH :search_query) _hits
+            JOIN <table> AS _m ON _m.rowid = _hits._rid
+            ORDER BY _pos ASC LIMIT <n>) _ranked
+      JOIN <table> ON <table>.rowid = _ranked._rid
+      ORDER BY _ranked._pos ASC LIMIT <n>
+
+    `bm25()` is not called at all: FTS5 normalises it by the token length of
+    the WHOLE indexed row, withheld field included, whatever the weights
+    (PUB-1 — tests/tools/test_search_r2_withheld_ranking.py runs the proof
+    on a real index). The order is `_metadata_order`: public columns only.
+    Every title match is joined to its content row before the limit, which
+    is affordable for the feeds this applies to (a few thousand rows each);
+    a large table gaining a withheld field should be measured first.
     """
     # Weight literals + SELECT list via the shared helpers (Phase 3 factored
     # them out so build_maxp_sql reuses the exact same INJ-validated logic).
-    weight_literals = _bm25_weight_literals(db, table, fts_columns)
-    select_cols = _with_parent_key(_search_select_columns(db, table, preview), parent_key)
+    public_cols = _search_select_columns(db, table, preview)
+    select_cols = _with_parent_key(public_cols, parent_key)
 
     tq = _qi(table)
     fq = _qi(fts_table)
     select_list = ", ".join(f"{tq}.{_qi(c)}" for c in select_cols)
+    if _metadata_ranked(db, table):
+        n = int(per_table_limit)
+        match = _match_target(db, table, fq)
+        order = ", ".join(_metadata_order(public_cols, preview))
+        hits = f"SELECT rowid AS _rid FROM {fq} WHERE {match} MATCH :search_query"
+        ranked = (
+            f"SELECT _hits._rid AS _rid, count(*) OVER () AS _total, "  # noqa: S608
+            f"row_number() OVER (ORDER BY {order}) AS _pos "
+            f"FROM ({hits}) _hits JOIN {tq} AS _m ON _m.rowid = _hits._rid "
+            f"ORDER BY _pos ASC LIMIT {n}"
+        )
+        sql = (
+            f"SELECT {select_list}, "  # noqa: S608 — identifiers from upstream metadata only
+            f"NULL AS _score, _ranked._total AS _total, "
+            f"{_snippet_or_null(db, table, fq, '_ranked._rid', match)} AS _snippet "
+            f"FROM ({ranked}) _ranked "
+            f"JOIN {tq} ON {tq}.rowid = _ranked._rid "
+            f"ORDER BY _ranked._pos ASC LIMIT {n}"
+        )
+        return sql, {"search_query": escaped_query}
+    weight_literals = _bm25_weight_literals(db, table, fts_columns)
     # Zero-arg fallback (fts_columns unknown): bm25(<fts>) uses default 1.0
     # weights — still valid SQL, still relevance-ordered.
     bm25_expr = f"bm25({fq}, {', '.join(weight_literals)})" if weight_literals else f"bm25({fq})"
@@ -1152,12 +1225,16 @@ def _normalize_search_rows(
     # PUB-1: the citation reads public fields only, as in query_table / fetch
     # — the same columns the request was allowed to name.
     cite_fields = _approved_columns(db, table, preview)
+    # PUB-1: a table ranked on approved metadata has no relevance score. The
+    # query asks for none (`NULL AS _score`); whatever upstream answers in
+    # that column is not served either.
+    score_served = scored and not _metadata_ranked(db, table)
     for r in raw_rows:
         title_col = preview.get("title")
         date_col = preview.get("date")
         summary_col = preview.get("summary")
         url_col = preview.get("url")
-        raw_score = r.get("_score") if scored else None
+        raw_score = r.get("_score") if score_served else None
         normalized.append(
             {
                 "title": r.get(title_col) if title_col else None,
@@ -1167,7 +1244,8 @@ def _normalize_search_rows(
                 "database": db,
                 "table": table,
                 # Issue #12: raw negative bm25 score (best = most negative);
-                # None on the legacy path (no ranking signal upstream).
+                # None on the legacy path (no ranking signal upstream) and
+                # for a table ranked on approved metadata.
                 "_score": float(raw_score) if raw_score is not None else None,
                 # Quotation-length snippet() extract showing why the row
                 # matched (best-matching indexed column; best passage on the
