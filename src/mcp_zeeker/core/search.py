@@ -1669,6 +1669,43 @@ def _uncitable(db: str, row_table: str, raw_rows: list[dict], target_table: str)
     return True
 
 
+def _primary_first_on_ties(round_rows: list[dict]) -> list[dict]:
+    """One round of a round-robin merge with its exact ties settled (SRCH-1).
+
+    The rows of a round hold the same rank in their own lists. Among those
+    that also share a non-null URL and an equal, non-null score — an exact
+    tie at one document — the primary record (a table in
+    config.SEARCH_PRIMARY_SOURCE_TABLES: a court's, regulator's, agency's or
+    Parliament's own) is listed before rows written about it. Only the tied
+    rows exchange slots; every other row keeps its place, and tied rows of
+    the same kind keep their relative order. It is the same preference
+    `_rrf_merge` applies to an exact fused-score tie at one URL.
+
+    No score is no tie: legacy rows (`_score` None) are never reordered, so
+    the 3171d2f order is kept exactly. Unequal scores are not a tie either —
+    scores of different tables are not otherwise compared.
+    """
+    ties: dict[tuple[str, float], list[int]] = {}
+    for slot, row in enumerate(round_rows):
+        url, score = row.get("url"), row.get("_score")
+        if url is not None and score is not None:
+            ties.setdefault((url, score), []).append(slot)
+    if all(len(slots) < 2 for slots in ties.values()):
+        return round_rows
+    primary = config.SEARCH_PRIMARY_SOURCE_TABLES
+    out = list(round_rows)
+    for slots in ties.values():
+        if len(slots) < 2:
+            continue
+        tied = sorted(
+            (round_rows[slot] for slot in slots),
+            key=lambda r: f"{r.get('database')}.{r.get('table')}" not in primary,
+        )
+        for slot, row in zip(slots, tied, strict=True):
+            out[slot] = row
+    return out
+
+
 def _round_robin_merge(
     rows_by_table: dict[tuple[str, str], list[dict]],
     limit: int,
@@ -1681,15 +1718,16 @@ def _round_robin_merge(
     survives the merge.
 
     Exhausted tables (lists shorter than the longest) are skipped silently —
-    `zip_longest` yields `None` for missing positions.
+    `zip_longest` yields `None` for missing positions. Within a round, an
+    exact tie at one URL lists the primary record first
+    (`_primary_first_on_ties`) — settled before the limit is applied, so a
+    clip can never keep the derived row and drop the record it is about.
     Stops at `limit` rows for early-exit safety; the orchestrator slices again
     post-merge as belt-and-suspenders.
     """
     out: list[dict] = []
     for col in zip_longest(*rows_by_table.values()):
-        for row in col:
-            if row is None:
-                continue
+        for row in _primary_first_on_ties([r for r in col if r is not None]):
             out.append(row)
             if len(out) >= limit:
                 return out

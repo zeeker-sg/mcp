@@ -89,6 +89,11 @@ route, below).
    are two rows as well. Chapter A matching as a record and chapter B through a passage, one
    shared URL — before: chapter A alone, `_fused_score` 2/61, `complete`, not `limited`;
    after: chapter A and chapter B, 1/61 each.
+   Second review (R08): plain `bm25` applies the same exact-tie preference, before the
+   limit. Rows at the same rank of their lists that share a URL and have an equal score
+   list the primary record first; nothing else moves (different URLs, unequal scores and
+   `legacy` rows, which have no score, keep their order). A case note and its judgment
+   tied at rank 1, `limit=1` — before: the case note; after: the judgment.
 3. **Newsroom licence and summaries** (corrections in
    `tests/fixtures/contract/expected_corrections.json`, PR 8). Before:
    `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
