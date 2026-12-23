@@ -494,10 +494,14 @@ async def test_first_sweep_after_midnight_frees_yesterdays_buckets(monkeypatch, 
 
 
 def test_store_cap_holds_when_every_bucket_is_pinned_by_todays_count():
-    """Pinning keeps same-day buckets out of the IDLE sweep only. The cap is
-    still a hard bound: at the cap, the least recently seen buckets go (pinned
-    or not), and the requesting client's own bucket is never the one evicted,
-    so a client cannot reset itself by making requests."""
+    """Pinning keeps same-day buckets out of the IDLE sweep only; the cap is
+    still a hard bound. Every bucket here holds today's count (the first is
+    locked out at 5,000) and an evening sweep, with both clocks advanced from
+    18:00 to 22:00, keeps them all. Then new clients fill the store: at the cap
+    the least recently seen buckets go, pinned or not — the idle lockout too,
+    which comes back with a fresh allowance (the documented trade-off: it takes
+    about RATE_STORE_CAP distinct client keys in one UTC day). The requesting
+    client's own new bucket is never the one evicted."""
     t = [0.0]
     cap = 50
     limiter = RateLimitMiddleware(
@@ -509,22 +513,35 @@ def test_store_cap_holds_when_every_bucket_is_pinned_by_todays_count():
         idle_ttl_seconds=config.RATE_IDLE_TTL_SECONDS,
         time_provider=lambda: t[0],
     )
-    now = datetime(2026, 3, 3, 12, tzinfo=UTC)
-    oldest = "203.0.113.0"
-    for i in range(cap * 4):
+    utc = datetime(2026, 3, 3, 18, tzinfo=UTC)
+    locked = "203.0.113.0"
+    limiter._check_bucket(locked, t[0], utc)
+    limiter._store[locked].daily_count = config.RATE_DAILY_LIMIT
+    limiter._store[locked].daily_exceeded = True
+    assert limiter._check_bucket(locked, t[0], utc)[0] is False
+    for i in range(1, cap - 1):
         t[0] += 1.0
-        limiter._check_bucket(f"203.0.113.{i}", t[0], now)
+        limiter._check_bucket(f"203.0.113.{i}", t[0], utc + timedelta(seconds=t[0]))
+
+    # 22:00, both clocks: four hours idle, two left in the day — nothing swept
+    t[0] += 4 * 3600
+    utc = datetime(2026, 3, 3, 22, tzinfo=UTC)
+    before = set(limiter._store)
+    limiter._sweep(t[0], utc)
+    assert set(limiter._store) == before and locked in before
+
+    for i in range(cap - 1, cap * 4):
+        t[0] += 1.0
+        me = f"198.51.100.{i}"
+        limiter._check_bucket(me, t[0], utc)
         assert len(limiter._store) <= cap
-        # every bucket is pinned for the idle sweep: today's count
+        assert me in limiter._store, "the requesting client's bucket was evicted"
         assert all(
-            b.daily_count > 0 and b.daily_date == now.date() for b in limiter._store.values()
-        )
-        before = len(limiter._store)
-        limiter._sweep(t[0] + 6 * 3600, now)  # hours idle, same day: nothing swept
-        assert len(limiter._store) == before
-    assert len(limiter._store) <= cap
-    assert oldest not in limiter._store, "LRU: the least recently seen bucket went"
-    assert f"203.0.113.{cap * 4 - 1}" in limiter._store, "the requesting client stayed"
+            b.daily_count > 0 and b.daily_date == utc.date() for b in limiter._store.values()
+        ), "every bucket is pinned against the idle sweep"
+    assert locked not in limiter._store, "LRU at the cap: the least recently seen went"
+    allowed, _ = limiter._check_bucket(locked, t[0] + 1, utc)
+    assert allowed is True and limiter._store[locked].daily_count == 1
 
 
 def test_store_cap_eviction_keeps_the_requesting_client():
