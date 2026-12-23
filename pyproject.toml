@@ -56,5 +56,6 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 markers = [
     "live: hits real data.zeeker.sg (skipped unless ZEEKER_LIVE=1)",
+    "strict_fts_index: no test-stub FTS sidecar synthesis (an absent sidecar blocks the channel, as in production)",
 ]
 addopts = "-ra --strict-markers"

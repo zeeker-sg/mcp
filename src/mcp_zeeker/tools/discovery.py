@@ -24,7 +24,8 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from mcp_zeeker import config
-from mcp_zeeker.core.config_lookup import hidden_columns_for, hidden_tables_for, url_column_for
+from mcp_zeeker.core.catalog import Operation
+from mcp_zeeker.core.config_lookup import PublicTable, public_surface, public_table
 from mcp_zeeker.core.datasette_client import (
     DatabaseSummary,
     DatasetteClient,
@@ -34,6 +35,7 @@ from mcp_zeeker.core.datasette_client import (
 from mcp_zeeker.core.envelope import Envelope
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.visibility import (
+    _get_database_summary,
     _resolve_table,
     _visible_tables,
     raise_unknown_database,
@@ -94,22 +96,38 @@ _DESCRIBE_TABLE_DESCRIPTION = (
 # ---------------------------------------------------------------------------
 
 
-def _supports_fragments(database: str, table: str) -> bool:
-    """Return True if the table participates in the fragment relationship (Open Q1).
+def _supports_fragments(surface: dict[str, PublicTable], table: str) -> bool:
+    """Return True if the table participates in an OPEN fragment relationship.
 
     Dual-direction semantic (Open Q1 resolution): True for BOTH parent tables AND
     fragment tables. This lets describe_table convey to clients that a table has a
     corresponding fragment companion regardless of which direction they query.
+    PUB-1: only a parent join the resolver currently permits counts.
     """
-    key = f"{database}.{table}"
-    if key in config.FRAGMENT_PARENTS:
+    pt = surface.get(table)
+    if pt is not None and pt.permits(Operation.PARENT_JOIN):
         return True  # table IS a fragment table (has a parent)
-    # table IS a parent — check if any fragment entry references it
+    # table IS a parent — check if any open fragment route references it
     return any(
-        v.get("parent_table") == table
-        for k, v in config.FRAGMENT_PARENTS.items()
-        if k.startswith(f"{database}.")
+        f.permits(Operation.PARENT_JOIN) and f.decl.fragment_of.parent_table == table
+        for f in surface.values()
     )
+
+
+def _structured_tables(surface: dict[str, PublicTable]) -> set[str]:
+    """PUB-1: the public tables open to structured query (describe_table /
+    query_table). `list_tables` and `list_databases.table_count` list and
+    count only these, so a table public through another operation alone
+    (e.g. search-only) is never offered for a call that would fail."""
+    return {name for name, pt in surface.items() if pt.permits(Operation.STRUCTURED_QUERY)}
+
+
+async def _permits_structured_query(database: str, table: str) -> bool:
+    """Read from the same cached summary `_resolve_table` just read (no
+    extra upstream request)."""
+    summary = await _get_database_summary(database)
+    pt = public_table(database, table, summary)
+    return pt is not None and pt.permits(Operation.STRUCTURED_QUERY)
 
 
 @dataclass(frozen=True)
@@ -228,8 +246,9 @@ async def list_databases() -> Envelope:
         cache = None
         _cache_available = False
     for name, summary in zip(config.ALLOWED_DATABASES, summaries, strict=True):
-        hidden_set = hidden_tables_for(name)
-        visible_count = sum(1 for t in summary.tables if not t.hidden and t.name not in hidden_set)
+        # PUB-1: count only public tables (declared ∩ upstream-visible).
+        # PUB-1: count exactly what list_tables lists (structured-query tables).
+        visible_count = len(_structured_tables(public_surface(name, summary)))
         # D6-03: per-row license + license_url. license_url empty-string
         # collapses to None for clean JSON wire payload (mirrors envelope
         # factories — see core/envelope.py).
@@ -271,11 +290,11 @@ async def list_tables(
         raise_unknown_database(database)
 
     summary = await DatasetteClient.current().get_database(database)
-    hidden_set = hidden_tables_for(database)
+    surface = _structured_tables(public_surface(database, summary))
 
     rows = []
     for t in summary.tables:
-        if t.hidden or t.name in hidden_set:
+        if t.name not in surface:
             continue
         meta = await MetadataCache.current().get_table_metadata(database, t.name)
         description = (meta or {}).get("description") or config.TABLE_DESCRIPTIONS.get(
@@ -309,15 +328,25 @@ async def describe_table(
     and nonexistent tables (D2-15, Pitfall 1). Do NOT add a pre-check.
     """
     await _resolve_table(database, table)
+    # PUB-1: schema is a structured-query surface. A table public only through
+    # another operation (e.g. search-only) fails here — from the same cached
+    # summary the gate read, before any further upstream request — exactly
+    # like a nonexistent table.
+    if not await _permits_structured_query(database, table):
+        raise_unknown_table(database, table)
 
     summary = await DatasetteClient.current().get_database(database)
-    t = next(ts for ts in summary.tables if ts.name == table)
+    surface = public_surface(database, summary)
+    pt = surface.get(table)
+    if pt is None or not pt.permits(Operation.STRUCTURED_QUERY):
+        # The summary changed between the gate and this read: same error a
+        # nonexistent table gets.
+        raise_unknown_table(database, table)
+    t = pt.upstream
 
-    hidden_cols = hidden_columns_for(database, table)
-    available_columns = [c for c in t.columns if c not in hidden_cols]
-    light_columns = [
-        c for c in config.LIGHT_COLUMNS.get(f"{database}.{table}", []) if c in available_columns
-    ]
+    # PUB-1: declared fields ∩ upstream columns, in upstream order.
+    available_columns = list(pt.columns)
+    light_columns = [c for c in pt.decl.light if c in available_columns]
 
     column_types_map = await DatasetteClient.current().get_table_column_types(database)
     # upstream wins: start from config fallback then overlay upstream
@@ -339,13 +368,11 @@ async def describe_table(
             )
         )
 
-    # CR-01 / D2-10 / D3-04 single-source-of-truth: read URL_COLUMNS via the
-    # url_column_for helper so describe_table and fetch share one call-site
-    # (mirror of hidden_columns_for discipline). Any future change to the
-    # URL_COLUMNS shape stays a one-line edit in core/config_lookup.py.
-    url_keyed = url_column_for(database, table) is not None
+    # PUB-1: fetch is open only while the declared URL column is public —
+    # the same resolver decision the fetch handler applies.
+    url_keyed = pt.permits(Operation.URL_FETCH)
 
-    supports_frags = _supports_fragments(database, table)
+    supports_frags = _supports_fragments(surface, table)
 
     meta = await MetadataCache.current().get_table_metadata(database, table)
     description = (meta or {}).get("description") or config.TABLE_DESCRIPTIONS.get(

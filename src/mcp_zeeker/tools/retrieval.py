@@ -54,6 +54,7 @@ from pydantic import BeforeValidator, Field
 
 from mcp_zeeker import config
 from mcp_zeeker.core import fragment_join  # Phase 5 / D5-01 — sole delegation point
+from mcp_zeeker.core.catalog import Operation
 from mcp_zeeker.core.citation import (
     citation_input_columns,
     citation_locator_column,
@@ -61,7 +62,7 @@ from mcp_zeeker.core.citation import (
     placeholder_columns,
     synthesize_citation,
 )
-from mcp_zeeker.core.config_lookup import url_column_for
+from mcp_zeeker.core.config_lookup import PublicTable, public_table, url_column_for
 from mcp_zeeker.core.cursor import (
     canonical_shape_str,
     decode_cursor,
@@ -82,12 +83,21 @@ from mcp_zeeker.core.visibility import (
     _visible_columns,
     raise_not_found,
     raise_unknown_column,
+    raise_unknown_table,
     raise_unsupported_table_for_fetch,
 )
 from mcp_zeeker.server import mcp
 from mcp_zeeker.tools._param_coercion import _coerce_json_list
 
 log = structlog.get_logger()
+
+
+async def _public_view(database: str, table: str) -> PublicTable | None:
+    """The resolver's view of an already-resolved table (PUB-1). Reads the
+    same cached summary `_resolve_table` / `_visible_columns` read."""
+    summary = await _get_database_summary(database)
+    return public_table(database, table, summary)
+
 
 # R07: a returned principle's companion fields — its provenance and caution.
 _PRINCIPLE_CONTEXT: tuple[str, ...] = ("source", "caution")
@@ -244,6 +254,14 @@ async def query_table(
 
     # Step 2: table-existence gate (D3-08 — single emission via raise_unknown_table)
     await _resolve_table(database, table)
+    # PUB-1: the resolver's view of this table (same cached summary — no
+    # extra upstream request) supplies the declared light projection and the
+    # currently-open operations. A table public only through another
+    # operation (e.g. search-only) has no structured-query grant: it fails
+    # here exactly like a nonexistent table, before any schema or row work.
+    pt = await _public_view(database, table)
+    if pt is None or not pt.permits(Operation.STRUCTURED_QUERY):
+        raise_unknown_table(database, table)
 
     # Step 3: column visibility (single source of truth, mirrors _visible_tables)
     visible = await _visible_columns(database, table)
@@ -256,7 +274,14 @@ async def query_table(
     # accepts it; fragment_join.compile_filter (Step 3.5 below) then rewrites
     # the filter into the internal parent_fk eq parent_pk form. The rewritten
     # filter bypasses the loop because the loop has already run.
-    fragment_parent_meta = config.FRAGMENT_PARENTS.get(f"{database}.{table}")
+    # PUB-1: only while the resolver keeps the parent join open (parent table
+    # public and its URL column public) — otherwise the parent URL column is an
+    # unknown column on this table like any other.
+    fragment_parent_meta = (
+        config.FRAGMENT_PARENTS.get(f"{database}.{table}")
+        if pt is not None and pt.permits(Operation.PARENT_JOIN)
+        else None
+    )
     allowed_extra_columns: set[str] = set()
     parent_url_for_qhash: str | None = None  # captured before Step 3.5 rewrite
     if fragment_parent_meta is not None:
@@ -349,21 +374,15 @@ async def query_table(
     # heavy column names so Datasette returns them, and the row-reshape step
     # below puts the heavy values under the `retrieved_content` key.
     if columns is None:
-        configured_light = config.LIGHT_COLUMNS.get(f"{database}.{table}", [])
-        if configured_light:
-            # WR-03: defend against config drift adding a HEAVY_COLUMNS member
-            # to LIGHT_COLUMNS[<db>.<table>]. Without the explicit subtraction
-            # here, a heavy column smuggled into the configured light set
-            # would surface at the row TOP level instead of under
-            # `retrieved_content`, violating the D3-19 snapshot contract
-            # (`set(row.keys()) ∩ HEAVY_COLUMNS == ∅` for default projections).
-            # The fallback branch below already does this subtraction; mirror
-            # it here so both branches enforce the same invariant.
-            light_to_emit = [
-                c for c in configured_light if c in visible and c not in config.HEAVY_COLUMNS
-            ]
-        else:
-            light_to_emit = sorted(visible - config.HEAVY_COLUMNS)
+        # PUB-1: the default projection is ALWAYS the table's explicit,
+        # reviewed light list — there is no "every visible non-heavy field"
+        # fallback any more (a newly exposed upstream column must never reach
+        # a default response). WR-03: a heavy column smuggled into the light
+        # list still stays out of the row top level (D3-19).
+        configured_light = list(pt.decl.light) if pt is not None else []
+        light_to_emit = [
+            c for c in configured_light if c in visible and c not in config.HEAVY_COLUMNS
+        ]
         heavy_to_emit: list[str] = []
     else:
         light_to_emit = [c for c in columns if c not in config.HEAVY_COLUMNS]
@@ -661,7 +680,14 @@ async def query_table(
         # `citation` (e.g., judgments.citation = "2026 SGDC 136") — same
         # convention as `_policy` (Plan 06-01: HEAVY_COLUMNS += "_policy");
         # `_citation` is THE canonical key documented in core/citation.py.
-        row["_citation"] = synthesize_citation(database, table, upstream_row, retrieved_at_for_call)
+        # PUB-1: the citation reads public fields only — an upstream that
+        # returns undeclared columns cannot smuggle them into `_citation`.
+        row["_citation"] = synthesize_citation(
+            database,
+            table,
+            {k: v for k, v in upstream_row.items() if k in visible},
+            retrieved_at_for_call,
+        )
         # D6.1-02: drop placeholder columns we added only for citation
         # substitution — caller did NOT ask for them, agent must not see them
         # at row top level. `synthesize_citation` already read them off
@@ -810,8 +836,11 @@ async def fetch(
     # Step 2: URL_COLUMNS lookup. Single call-site for the URL_COLUMNS dict
     # (Plan 03-04 / D2-10 mirror discipline). None → table is not URL-keyed,
     # raise BEFORE issuing any table-row upstream call (FETCH-04).
+    # PUB-1: fetch is open only while the resolver permits it (the declared
+    # URL column is public right now). Otherwise the fixed unsupported error.
+    pt = await _public_view(database, table)
     url_col = url_column_for(database, table)
-    if url_col is None:
+    if url_col is None or pt is None or not pt.permits(Operation.URL_FETCH):
         raise_unsupported_table_for_fetch(database, table)
 
     # Step 3: exact-match upstream query. `_size=2` is the multi-match detector;
@@ -888,7 +917,10 @@ async def fetch(
     # `synthesize_citation` reads from `first` (the raw upstream row, NOT
     # `row_dict`) so it sees every column upstream returned — including any
     # citation-template placeholder column that emit_cols may not include.
-    row_dict["_citation"] = synthesize_citation(database, table, first, get_tool_started_at())
+    # PUB-1: public fields only (upstream returns every column on this path).
+    row_dict["_citation"] = synthesize_citation(
+        database, table, {k: v for k, v in first.items() if k in visible}, get_tool_started_at()
+    )
 
     # D6.1-02 / Finding #2: defense-in-depth strip. `fetch` has no `columns=`
     # parameter — it always emits `emit_cols = (visible - HEAVY_COLUMNS) -

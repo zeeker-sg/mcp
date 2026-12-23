@@ -1,0 +1,744 @@
+{
+  "_comment": "Values of the legacy config lookup maps frozen BEFORE they were derived from the PUB-1 catalog (next/train 4c392c6). tests/test_catalog_derived_maps.py asserts the derived maps equal these values except for the corrections it lists explicitly. Tuple keys are joined with '|'; sets are sorted lists. Never regenerate.",
+  "maps": {
+    "CITATION_LOCATOR_COLUMNS": {
+      "pdpc|guidance_by_topic": "page_url",
+      "pdpc|regulatory_guidance": "page_url"
+    },
+    "CITATION_OPTIONAL_SEGMENTS": {
+      "pdpc|guidance_by_topic": {
+        "published_date": " ({published_date})"
+      },
+      "pdpc|regulatory_guidance": {
+        "published_date": " ({published_date})"
+      }
+    },
+    "CITATION_TEMPLATES": {
+      "pdpc|enforcement_decisions": "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}",
+      "pdpc|guidance_by_topic": "PDPC guidance: {title} ({published_date}) — {page_url}",
+      "pdpc|regulatory_guidance": "PDPC regulatory guidance: {title} ({published_date}) — {page_url}",
+      "sg-gov-newsrooms|acra_news": "{title} ({category}, {published_date}) — {source_url}",
+      "sg-gov-newsrooms|agc_news": "{title} ({category}, {published_date}) — {source_url}",
+      "sg-gov-newsrooms|ccs_news": "{title} ({category}, {published_date}) — {source_url}",
+      "sg-gov-newsrooms|ipos_news": "{title} ({category}, {published_date}) — {source_url}",
+      "sg-gov-newsrooms|judiciary_news": "{title} ({content_type}, {published_date}) — {source_url}",
+      "sg-gov-newsrooms|mlaw_news": "{title} ({category}, {published_date}) — {source_url}",
+      "sg-gov-newsrooms|mom_news": "{title} ({category}, {published_date}) — {source_url}",
+      "sg-gov-newsrooms|pdpc_news": "{title} ({category}, {published_date}) — {source_url}",
+      "sg-law-cookies|cookies": "{headline} ({date}) — {source_url}",
+      "sg-law-cookies|judgment_issues": "{citation} — {question} ({date}) — {source_url}",
+      "sg-law-cookies|judgments": "{case_name} {citation} ({court}, {date}) — {source_url}",
+      "sg-parliament|hansard_reports": "{title} ({report_type}, Parliament of Singapore, sitting of {sitting_date}) — {source_url}",
+      "sglawwatch|about_singapore_law": "{title} ({section}) — {item_url}",
+      "sglawwatch|commentaries": "{title} — {author} ({pub_date}) — {link}",
+      "sglawwatch|headlines": "{title} — {author} ({date}) — {source_link}",
+      "zeeker-judgements|citation_principles": "{cited_case} as cited in {citing_citation} at [{paragraph_number}] — {source_url}",
+      "zeeker-judgements|judgments": "{case_name} {citation} ({court}, {decision_date}) — {source_url}"
+    },
+    "COLUMN_DESCRIPTIONS": {
+      "pdpc": {
+        "enforcement_decisions": {
+          "decision_date": "Date the decision was issued (YYYY-MM-DD)",
+          "decision_type": "Type of decision (e.g., direction, financial penalty)",
+          "decision_url": "URL to the full decision on PDPC website",
+          "organisation": "Name of the organisation subject to enforcement",
+          "penalty_amount": "Financial penalty amount in SGD (null if no financial penalty)",
+          "summary": "Brief summary of the enforcement action",
+          "title": "Title of the enforcement decision"
+        },
+        "guidance_by_topic": {
+          "page_url": "The guidance on PDPC's website — the link to cite",
+          "pdf_url": "PDF of the guidance, when PDPC links one (often empty)",
+          "published_date": "Date PDPC published the guidance (YYYY-MM-DD)",
+          "title": "Title of the guidance document, as PDPC publishes it",
+          "topic": "PDPC's grouping (e.g. Publications, Templates)"
+        },
+        "regulatory_guidance": {
+          "page_url": "The guidance on PDPC's website — the link to cite",
+          "pdf_url": "PDF of the guidance, when PDPC links one (may be empty)",
+          "published_date": "Date PDPC published the guidance (YYYY-MM-DD)",
+          "title": "Title of the guidance document, as PDPC publishes it",
+          "topic": "Kind of guidance (e.g. Practical Guidance, Industry-led Guidelines)"
+        }
+      },
+      "sg-law-cookies": {
+        "cookies": {
+          "date": "Date of the judgment or development (YYYY-MM-DD)",
+          "headline": "Short headline summarizing the legal development",
+          "item_type": "Type of item (e.g. judgment)",
+          "primary_area": "Primary area of law (e.g. Criminal Law)",
+          "significance": "Significance rating (e.g. high, medium, low)",
+          "source_title": "Title of the source document",
+          "source_url": "URL to the full source document",
+          "summary": "Concise summary of the case or legal point",
+          "why_it_matters": "Explanation of why this development is significant"
+        },
+        "judgment_issues": {
+          "citation": "Neutral citation of the judgment (e.g. [2026] SGHC 119)",
+          "court": "Court that issued the judgment",
+          "date": "Date of the judgment (YYYY-MM-DD)",
+          "holding": "The court's holding on this issue",
+          "issue_index": "Sequential index of the issue within the judgment",
+          "question": "The legal question posed by this issue",
+          "reasoning": "The court's reasoning for the holding",
+          "source_url": "URL to the full judgment"
+        },
+        "judgments": {
+          "case_name": "Case name",
+          "cases_cited": "JSON array of cited cases with citations",
+          "citation": "Neutral citation (e.g. [2026] SGHC 119)",
+          "court": "Court that issued the judgment",
+          "date": "Date of the judgment (YYYY-MM-DD)",
+          "issue_count": "Number of issues extracted from this judgment",
+          "judges": "JSON array of judge names",
+          "legislation": "JSON array of legislation references",
+          "orders": "Court orders text",
+          "parties": "JSON array of party descriptions",
+          "source_url": "URL to the full judgment on eLitigation"
+        }
+      },
+      "sg-parliament": {
+        "hansard_reports": {
+          "bill_title": "The Bill the report is a stage of, if any",
+          "official_record_url": "The report in the Official Report on Parliament's site",
+          "report_type": "Kind of business (e.g. oral answer, Bill, motion)",
+          "sitting_date": "Date of the sitting (YYYY-MM-DD)",
+          "source_url": "The report's page on Open Hansard",
+          "speakers": "Members who spoke, as Open Hansard links the printed names",
+          "title": "Title of the report, as Open Hansard gives it",
+          "zeeker_summary": "Zeeker's own AI summary of the report, not Open Hansard's or Parliament's; descriptive only and may contain errors"
+        }
+      }
+    },
+    "COLUMN_TYPES": {
+      "pdpc.enforcement_decisions_fragments": {
+        "char_count": "INTEGER",
+        "content_type": "TEXT",
+        "sequence": "INTEGER",
+        "text": "TEXT"
+      },
+      "zeeker-judgements.judgments_fragments": {
+        "class_name": "TEXT",
+        "content_text": "TEXT",
+        "figure_descriptions": "TEXT",
+        "figure_src": "TEXT",
+        "footnote_text": "TEXT",
+        "has_figure": "INTEGER",
+        "has_footnotes": "INTEGER",
+        "has_table": "INTEGER",
+        "html_raw": "TEXT",
+        "ordinal": "INTEGER",
+        "paragraph_number": "INTEGER",
+        "section_heading": "TEXT"
+      }
+    },
+    "CONTENT_POLICIES": {
+      "pdpc|enforcement_decisions_fragments": {
+        "license": "Singapore Open Data Licence v1.0",
+        "license_url": "https://www.tech.gov.sg/files/media/corporate-publications/FY2018/dgx_2018_singapore_open_data_license.pdf",
+        "redistribution": "allowed",
+        "source": "Personal Data Protection Commission (PDPC) Singapore"
+      },
+      "sg-gov-newsrooms|acra_news": {
+        "license": "Singapore Open Data Licence v1.0",
+        "license_url": "https://www.tech.gov.sg/files/media/corporate-publications/FY2018/dgx_2018_singapore_open_data_license.pdf",
+        "redistribution": "allowed",
+        "source": "Accounting and Corporate Regulatory Authority (ACRA) Singapore"
+      },
+      "sg-gov-newsrooms|agc_news": {
+        "license": "Singapore Open Data Licence v1.0",
+        "license_url": "https://www.tech.gov.sg/files/media/corporate-publications/FY2018/dgx_2018_singapore_open_data_license.pdf",
+        "redistribution": "allowed",
+        "source": "Attorney-General's Chambers Singapore"
+      },
+      "sg-gov-newsrooms|ccs_news": {
+        "license": "Singapore Open Data Licence v1.0",
+        "license_url": "https://www.tech.gov.sg/files/media/corporate-publications/FY2018/dgx_2018_singapore_open_data_license.pdf",
+        "redistribution": "allowed",
+        "source": "Competition and Consumer Commission of Singapore (CCCS)"
+      },
+      "sg-gov-newsrooms|ipos_news": {
+        "license": "Singapore Open Data Licence v1.0",
+        "license_url": "https://www.tech.gov.sg/files/media/corporate-publications/FY2018/dgx_2018_singapore_open_data_license.pdf",
+        "redistribution": "allowed",
+        "source": "Intellectual Property Office of Singapore (IPOS)"
+      },
+      "sg-gov-newsrooms|judiciary_news": {
+        "license": "Singapore Open Data Licence v1.0",
+        "license_url": "https://www.tech.gov.sg/files/media/corporate-publications/FY2018/dgx_2018_singapore_open_data_license.pdf",
+        "redistribution": "allowed",
+        "source": "Singapore Judiciary"
+      },
+      "sg-gov-newsrooms|mlaw_news": {
+        "license": "Singapore Open Data Licence v1.0",
+        "license_url": "https://www.tech.gov.sg/files/media/corporate-publications/FY2018/dgx_2018_singapore_open_data_license.pdf",
+        "redistribution": "allowed",
+        "source": "Ministry of Law Singapore"
+      },
+      "sg-gov-newsrooms|mom_news": {
+        "license": "Singapore Open Data Licence v1.0",
+        "license_url": "https://www.tech.gov.sg/files/media/corporate-publications/FY2018/dgx_2018_singapore_open_data_license.pdf",
+        "redistribution": "allowed",
+        "source": "Ministry of Manpower Singapore"
+      },
+      "sg-gov-newsrooms|pdpc_news": {
+        "license": "Singapore Open Data Licence v1.0",
+        "license_url": "https://www.tech.gov.sg/files/media/corporate-publications/FY2018/dgx_2018_singapore_open_data_license.pdf",
+        "redistribution": "allowed",
+        "source": "Personal Data Protection Commission Singapore"
+      },
+      "sg-law-cookies|cookies": {
+        "license": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "redistribution": "allowed",
+        "source": "Zeeker — curated Singapore legal cookies"
+      },
+      "sg-law-cookies|judgment_issues": {
+        "license": "Crown Copyright Singapore",
+        "license_url": "https://www.elitigation.sg/",
+        "redistribution": "process-only",
+        "source": "Singapore courts — extracted judgment issues via Zeeker"
+      },
+      "sg-parliament|hansard_reports": {
+        "license": "© Parliament of Singapore; Parliament's terms of use",
+        "license_url": "https://www.parliament.gov.sg/terms-of-use",
+        "redistribution": "process-only",
+        "source": "Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), an unofficial archive."
+      },
+      "sglawwatch|about_singapore_law_fragments": {
+        "license": "Singapore Academy of Law publication terms",
+        "license_url": "https://www.singaporelawwatch.sg/About-Singapore-Law",
+        "redistribution": "process-only",
+        "source": "Singapore Academy of Law — About Singapore Law"
+      },
+      "sglawwatch|commentaries": {
+        "license": "Third-party academic copyright",
+        "license_url": "https://www.singaporelawwatch.sg/about",
+        "redistribution": "process-only",
+        "source": "Singapore Academy of Law / individual academics"
+      },
+      "sglawwatch|headlines": {
+        "license": "Third-party publisher copyright",
+        "license_url": "https://www.singaporelawwatch.sg/about",
+        "redistribution": "process-only",
+        "source": "Various Singapore news publishers (Business Times, Straits Times, etc.)"
+      },
+      "zeeker-judgements|citation_principles": {
+        "license": "Crown Copyright Singapore",
+        "license_url": "https://www.elitigation.sg/",
+        "redistribution": "process-only",
+        "source": "Singapore Supreme Court / Crown Copyright Singapore"
+      },
+      "zeeker-judgements|judgments": {
+        "license": "Crown Copyright Singapore",
+        "license_url": "https://www.elitigation.sg/",
+        "redistribution": "process-only",
+        "source": "Singapore Supreme Court / Crown Copyright Singapore"
+      },
+      "zeeker-judgements|judgments_fragments": {
+        "license": "Crown Copyright Singapore",
+        "license_url": "https://www.elitigation.sg/",
+        "redistribution": "process-only",
+        "source": "Singapore Supreme Court / Crown Copyright Singapore"
+      }
+    },
+    "DATABASE_DESCRIPTIONS": {
+      "pdpc": "PDPC enforcement decisions and advisory guidelines on Singapore personal data law.",
+      "sg-gov-newsrooms": "Official Singapore government ministry and agency newsroom press releases.",
+      "sg-law-cookies": "Singapore law cookies — curated case summaries, judgment issues, and metadata extracted from Singapore court judgments.",
+      "sg-parliament": "Singapore's parliamentary record (Hansard), 1955 to the present: one row per report (a question and answer, a Bill at one stage, a motion, a statement), with speakers, Bill and a link to the report. Source: Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), an unofficial archive. zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's. Quote from the Official Report (official_record_url).",
+      "sglawwatch": "Curated Singapore legal commentaries, headlines, and about-Singapore-law articles.",
+      "zeeker-judgements": "Singapore court judgments — High Court, Court of Appeal, and subordinate courts."
+    },
+    "FRAGMENT_PARENTS": {
+      "pdpc.enforcement_decisions_fragments": {
+        "order_by": "sequence",
+        "parent_fk": "parent_id",
+        "parent_match_order_by": "imported_on",
+        "parent_pk": "id",
+        "parent_table": "enforcement_decisions"
+      },
+      "sglawwatch.about_singapore_law_fragments": {
+        "order_by": "fragment_order",
+        "parent_fk": "item_id",
+        "parent_match_order_by": "last_scraped",
+        "parent_pk": "id",
+        "parent_table": "about_singapore_law"
+      },
+      "zeeker-judgements.judgments_fragments": {
+        "order_by": "ordinal",
+        "parent_fk": "judgment_id",
+        "parent_match_order_by": "created_at",
+        "parent_pk": "id",
+        "parent_table": "judgments"
+      }
+    },
+    "HIDDEN_COLUMNS": {
+      "*": [
+        "id"
+      ],
+      "pdpc.enforcement_decisions_fragments": [
+        "id",
+        "parent_id"
+      ],
+      "sg-law-cookies.judgment_issues": [
+        "id",
+        "judgment_id"
+      ],
+      "sglawwatch.about_singapore_law_fragments": [
+        "id",
+        "item_id"
+      ],
+      "zeeker-judgements.citation_principles": [
+        "cited_judgment_id",
+        "fragment_id",
+        "id",
+        "judgment_id"
+      ],
+      "zeeker-judgements.judgments_fragments": [
+        "id",
+        "judgment_id"
+      ]
+    },
+    "HIDDEN_TABLES": {
+      "*": [
+        "_pdpc_detail_backfill",
+        "_zeeker_provenance"
+      ],
+      "pdpc": [
+        "_zeeker_schemas",
+        "_zeeker_updates"
+      ],
+      "sg-gov-newsrooms": [
+        "_zeeker_schemas",
+        "_zeeker_updates"
+      ],
+      "sg-law-cookies": [
+        "_zeeker_schemas",
+        "_zeeker_updates"
+      ],
+      "sg-parliament": [
+        "_zeeker_schemas",
+        "_zeeker_updates"
+      ],
+      "sglawwatch": [
+        "_zeeker_schemas",
+        "_zeeker_updates",
+        "metadata",
+        "schema_versions"
+      ],
+      "zeeker-judgements": [
+        "_zeeker_schemas",
+        "_zeeker_updates"
+      ]
+    },
+    "LICENSES": {
+      "pdpc": [
+        "CC-BY-4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      "sg-gov-newsrooms": [
+        "CC-BY-4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      "sg-law-cookies": [
+        "CC-BY-4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      "sg-parliament": [
+        "Parliamentary record © Parliament of Singapore; reuse governed by Parliament's terms of use",
+        "https://www.parliament.gov.sg/terms-of-use"
+      ],
+      "sglawwatch": [
+        "CC-BY-4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ],
+      "zeeker-judgements": [
+        "CC-BY-4.0",
+        "https://creativecommons.org/licenses/by/4.0/"
+      ]
+    },
+    "LIGHT_COLUMNS": {
+      "pdpc.enforcement_decisions": [
+        "title",
+        "organisation",
+        "decision_type",
+        "decision_date",
+        "decision_url",
+        "penalty_amount",
+        "summary"
+      ],
+      "pdpc.enforcement_decisions_fragments": [
+        "sequence",
+        "content_type",
+        "char_count"
+      ],
+      "pdpc.guidance_by_topic": [
+        "title",
+        "topic",
+        "published_date",
+        "page_url",
+        "pdf_url"
+      ],
+      "pdpc.regulatory_guidance": [
+        "title",
+        "topic",
+        "published_date",
+        "page_url",
+        "pdf_url"
+      ],
+      "sg-gov-newsrooms.acra_news": [
+        "title",
+        "published_date",
+        "category",
+        "source_url",
+        "summary"
+      ],
+      "sg-gov-newsrooms.agc_news": [
+        "title",
+        "published_date",
+        "category",
+        "source_url",
+        "summary"
+      ],
+      "sg-gov-newsrooms.ccs_news": [
+        "title",
+        "published_date",
+        "category",
+        "source_url",
+        "summary"
+      ],
+      "sg-gov-newsrooms.ipos_news": [
+        "title",
+        "published_date",
+        "category",
+        "source_url",
+        "summary"
+      ],
+      "sg-gov-newsrooms.judiciary_news": [
+        "title",
+        "published_date",
+        "content_type",
+        "courts",
+        "source_url",
+        "summary"
+      ],
+      "sg-gov-newsrooms.mlaw_news": [
+        "title",
+        "published_date",
+        "category",
+        "source_url",
+        "summary"
+      ],
+      "sg-gov-newsrooms.mom_news": [
+        "title",
+        "published_date",
+        "category",
+        "source_url",
+        "summary"
+      ],
+      "sg-gov-newsrooms.pdpc_news": [
+        "title",
+        "published_date",
+        "category",
+        "source_url",
+        "summary"
+      ],
+      "sg-law-cookies.cookies": [
+        "headline",
+        "summary",
+        "significance",
+        "date",
+        "item_type",
+        "primary_area",
+        "source_url",
+        "source_title"
+      ],
+      "sg-law-cookies.judgment_issues": [
+        "citation",
+        "court",
+        "issue_index",
+        "question",
+        "date",
+        "source_url"
+      ],
+      "sg-law-cookies.judgments": [
+        "citation",
+        "case_name",
+        "court",
+        "date",
+        "source_url"
+      ],
+      "sg-law-cookies.unresolved_terms": [
+        "term",
+        "first_seen_date",
+        "count"
+      ],
+      "sg-parliament.hansard_reports": [
+        "sitting_date",
+        "title",
+        "subtitle",
+        "report_type",
+        "parliament_number",
+        "speakers",
+        "askers",
+        "bill_title",
+        "zeeker_summary",
+        "source_url",
+        "official_record_url"
+      ],
+      "sglawwatch.about_singapore_law": [
+        "item_url",
+        "title",
+        "section",
+        "home_page"
+      ],
+      "sglawwatch.about_singapore_law_fragments": [
+        "fragment_order",
+        "char_count"
+      ],
+      "sglawwatch.commentaries": [
+        "title",
+        "author",
+        "pub_date",
+        "link",
+        "content_type",
+        "description"
+      ],
+      "sglawwatch.headlines": [
+        "category",
+        "title",
+        "source_link",
+        "author",
+        "date",
+        "summary"
+      ],
+      "zeeker-judgements.citation_principles": [
+        "citing_citation",
+        "cited_case",
+        "cited_citation",
+        "paragraph_number",
+        "issue",
+        "issue_group",
+        "precedential_weight",
+        "cited_court_level",
+        "cited_link_tier",
+        "source",
+        "caution",
+        "source_url"
+      ],
+      "zeeker-judgements.judgments": [
+        "citation",
+        "case_name",
+        "case_numbers",
+        "decision_date",
+        "court",
+        "subject_tags",
+        "source_url",
+        "pdf_url",
+        "summary"
+      ],
+      "zeeker-judgements.judgments_fragments": [
+        "ordinal",
+        "paragraph_number",
+        "class_name",
+        "section_heading"
+      ]
+    },
+    "SEARCH_BM25_WEIGHTS": {
+      "pdpc.enforcement_decisions": {
+        "decision_type": 2.0,
+        "organisation": 8.0,
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "pdpc.guidance_by_topic": {
+        "summary": 5.0,
+        "title": 10.0,
+        "topic": 3.0
+      },
+      "pdpc.regulatory_guidance": {
+        "summary": 5.0,
+        "title": 10.0,
+        "topic": 3.0
+      },
+      "sg-gov-newsrooms.acra_news": {
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "sg-gov-newsrooms.agc_news": {
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "sg-gov-newsrooms.ccs_news": {
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "sg-gov-newsrooms.ipos_news": {
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "sg-gov-newsrooms.judiciary_news": {
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "sg-gov-newsrooms.mlaw_news": {
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "sg-gov-newsrooms.mom_news": {
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "sg-gov-newsrooms.pdpc_news": {
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "sg-law-cookies.cookies": {
+        "headline": 10.0,
+        "summary": 5.0,
+        "why_it_matters": 3.0
+      },
+      "sg-law-cookies.judgment_issues": {
+        "holding": 5.0,
+        "question": 10.0,
+        "reasoning": 3.0
+      },
+      "sg-law-cookies.judgments": {
+        "case_name": 10.0,
+        "orders": 2.0
+      },
+      "sg-law-cookies.unresolved_terms": {
+        "term": 10.0
+      },
+      "sglawwatch.about_singapore_law": {
+        "title": 10.0
+      },
+      "sglawwatch.commentaries": {
+        "author": 3.0,
+        "description": 5.0,
+        "full_text": 1.0,
+        "title": 10.0
+      },
+      "sglawwatch.headlines": {
+        "summary": 5.0,
+        "title": 10.0
+      },
+      "zeeker-judgements.judgments": {
+        "case_name": 10.0,
+        "court_summary": 5.0,
+        "summary": 5.0
+      }
+    },
+    "SEARCH_DATABASE_BLURBS": {
+      "pdpc": "PDPC enforcement decisions and guidance — use for personal-data/PDPA questions",
+      "sg-gov-newsrooms": "government agency press releases",
+      "sg-law-cookies": "curated summaries of Singapore court judgments",
+      "sg-parliament": "Singapore's parliamentary record (Hansard), 1955 to the present. Source: Parliament of Singapore's Official Report, via Open Hansard (openhansard.sg), an unofficial archive.",
+      "sglawwatch": "legal commentaries and headlines",
+      "zeeker-judgements": "court judgments"
+    },
+    "SEARCH_DEFAULT_DATABASES": [
+      "zeeker-judgements",
+      "sglawwatch",
+      "sg-law-cookies"
+    ],
+    "SEARCH_FRAGMENT_SOURCES": {
+      "pdpc.enforcement_decisions_fragments": {
+        "parent_key": "id",
+        "parent_link": "parent_id",
+        "parent_table": "enforcement_decisions"
+      },
+      "sglawwatch.about_singapore_law_fragments": {
+        "parent_key": "id",
+        "parent_link": "item_id",
+        "parent_table": "about_singapore_law"
+      },
+      "zeeker-judgements.judgments_fragments": {
+        "parent_key": "id",
+        "parent_link": "judgment_id",
+        "parent_table": "judgments"
+      }
+    },
+    "SEARCH_PREVIEW_OVERRIDES": {
+      "pdpc.guidance_by_topic": {
+        "date": "published_date",
+        "summary": null,
+        "url": "page_url"
+      },
+      "pdpc.regulatory_guidance": {
+        "date": "published_date",
+        "summary": null,
+        "url": "page_url"
+      },
+      "sg-law-cookies.cookies": {
+        "title": "headline"
+      },
+      "sg-law-cookies.judgment_issues": {
+        "summary": "holding",
+        "title": "question"
+      },
+      "sg-law-cookies.judgments": {
+        "summary": "citation"
+      },
+      "sg-law-cookies.unresolved_terms": {
+        "title": null
+      },
+      "sg-parliament.hansard_reports": {
+        "date": "sitting_date",
+        "summary": "zeeker_summary"
+      },
+      "zeeker-judgements.citation_principles": {
+        "title": null
+      }
+    },
+    "SEARCH_SNIPPET_SUPPRESSED": [
+      "pdpc.guidance_by_topic",
+      "pdpc.regulatory_guidance"
+    ],
+    "TABLE_DESCRIPTIONS": {
+      "pdpc": {
+        "enforcement_decisions": "PDPC enforcement decisions and regulatory actions on personal data protection.",
+        "enforcement_decisions_fragments": "Paragraph-level fragments of PDPC enforcement decision documents.",
+        "guidance_by_topic": "PDPC guidance by topic: publications, templates and checklists (for example the Deemed Consent Checklist). Recommendations, not enforcement findings. Cite page_url; pdf_url is often empty. For a known document use query_table with an exact filter on title.",
+        "regulatory_guidance": "PDPC regulatory guidance: advisory guidelines, practical guidance and industry-led guidelines. Recommendations, not enforcement findings. Cite page_url. For a known document use query_table with an exact filter on title."
+      },
+      "sg-law-cookies": {
+        "cookies": "Curated Singapore law cookies — concise summaries of legal developments with significance ratings and Folio taxonomy tags.",
+        "judgment_issues": "Issues extracted from Singapore court judgments — each issue has a question, holding, and reasoning.",
+        "judgments": "Singapore court judgment metadata — citation, case name, court, judges, parties, legislation, and cases cited.",
+        "unresolved_terms": "Terms not yet resolved in the Folio legal taxonomy, with first-seen date and occurrence count."
+      },
+      "sg-parliament": {
+        "hansard_reports": "One row per report of Singapore's parliamentary record, 1955 to the present. zeeker_summary is Zeeker's own AI summary, not Open Hansard's or Parliament's; the report text is process-only."
+      },
+      "sglawwatch": {
+        "about_singapore_law_fragments": "Paragraph-level fragments of about-Singapore-law articles.",
+        "commentaries": "Curated Singapore legal commentaries and academic articles."
+      },
+      "zeeker-judgements": {
+        "citation_principles": "What each cited case is cited for: one row per citing judgment and cited case, with the issue and area of law. Model-written and unverified (see each row's caution); the principle itself (key_principle) often quotes the judgment, so it is returned only on request and is process-only. Check the judgment at source_url.",
+        "judgments_fragments": "Paragraph-level fragments of Singapore court judgment documents."
+      }
+    },
+    "URL_COLUMNS": {
+      "pdpc.enforcement_decisions": "decision_url",
+      "sg-gov-newsrooms.acra_news": "source_url",
+      "sg-gov-newsrooms.agc_news": "source_url",
+      "sg-gov-newsrooms.ccs_news": "source_url",
+      "sg-gov-newsrooms.ipos_news": "source_url",
+      "sg-gov-newsrooms.judiciary_news": "source_url",
+      "sg-gov-newsrooms.mlaw_news": "source_url",
+      "sg-gov-newsrooms.mom_news": "source_url",
+      "sg-gov-newsrooms.pdpc_news": "source_url",
+      "sg-law-cookies.cookies": "source_url",
+      "sg-law-cookies.judgment_issues": "source_url",
+      "sg-law-cookies.judgments": "source_url",
+      "sg-parliament.hansard_reports": "source_url",
+      "sglawwatch.about_singapore_law": "item_url",
+      "sglawwatch.commentaries": "link",
+      "sglawwatch.headlines": "source_link",
+      "zeeker-judgements.judgments": "source_url"
+    }
+  }
+}

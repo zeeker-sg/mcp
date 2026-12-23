@@ -1,0 +1,36 @@
+# .github/workflows/catalog-drift.yml
+# Purpose: PUB-1 — compare the live data.zeeker.sg schema with the
+# publication catalog and fail (exit 1) when upstream added, removed or
+# re-indexed anything. Read-only, anonymous GETs of /<db>.json. The job log
+# is public, so it shows counts and the drift fingerprint only — never an
+# unreviewed table or column name. To see the names, run
+# `scripts/catalog_drift.py --show-names` locally (refused in CI).
+# Not part of normal CI.
+# Opt-in: runs only when the repository variable CATALOG_DRIFT_ENABLED is
+# "true" (scheduled) or when dispatched by hand.
+
+name: Catalog Drift
+
+on:
+  schedule:
+    - cron: "17 2 * * *"  # daily, 02:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    if: github.event_name == 'workflow_dispatch' || vars.CATALOG_DRIFT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.14"  # CLAUDE.md pinned version
+
+      - run: uv sync --frozen --no-dev
+
+      - run: uv run --no-sync python scripts/catalog_drift.py --upstream https://data.zeeker.sg

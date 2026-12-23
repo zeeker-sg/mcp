@@ -1,0 +1,718 @@
+{
+  "_comment": "Reviewed upstream schema snapshot (names only: tables, columns, FTS index columns). Captured read-only and anonymously from https://data.zeeker.sg/<db>.json on 2026-12-22. Regenerate only through scripts/catalog_drift.py --capture after a data-steward review; tests/test_catalog.py requires every entry to be classified by the catalog.",
+  "captured_on": "2026-12-22",
+  "databases": {
+    "zeeker-judgements": {
+      "tables": {
+        "_zeeker_provenance": {
+          "hidden": false,
+          "columns": [
+            "table_name",
+            "record_id",
+            "build_id",
+            "source_url",
+            "source_hash",
+            "extractor",
+            "model",
+            "prompt_hash",
+            "llm_endpoint",
+            "confidence",
+            "processing_notes",
+            "created_at",
+            "updated_at"
+          ],
+          "fts_columns": null
+        },
+        "_zeeker_schemas": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "schema_version",
+            "schema_hash",
+            "column_definitions",
+            "created_at",
+            "updated_at"
+          ],
+          "fts_columns": null
+        },
+        "_zeeker_updates": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "last_updated",
+            "record_count",
+            "build_id",
+            "duration_ms"
+          ],
+          "fts_columns": null
+        },
+        "citation_principles": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "judgment_id",
+            "source_url",
+            "citing_citation",
+            "cited_case",
+            "cited_citation",
+            "cited_judgment_id",
+            "cited_link_tier",
+            "key_principle",
+            "caution",
+            "issue",
+            "issue_group",
+            "facts",
+            "cited_court_level",
+            "precedential_weight",
+            "fragment_id",
+            "paragraph_number",
+            "source",
+            "model",
+            "created_at"
+          ],
+          "fts_columns": [
+            "cited_case",
+            "key_principle",
+            "issue",
+            "issue_group"
+          ]
+        },
+        "judgments": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "citation",
+            "case_name",
+            "case_numbers",
+            "decision_date",
+            "court",
+            "subject_tags",
+            "source_url",
+            "pdf_url",
+            "content_text",
+            "court_summary",
+            "summary",
+            "created_at",
+            "has_content",
+            "has_court_summary",
+            "fragment_count",
+            "extracted_at",
+            "summary_generated_at",
+            "principles_extracted_at"
+          ],
+          "fts_columns": [
+            "case_name",
+            "summary",
+            "court_summary"
+          ]
+        },
+        "judgments_fragments": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "judgment_id",
+            "ordinal",
+            "paragraph_number",
+            "class_name",
+            "section_heading",
+            "content_text",
+            "html_raw",
+            "footnote_text",
+            "has_footnotes",
+            "has_table",
+            "has_figure",
+            "figure_src",
+            "figure_descriptions"
+          ],
+          "fts_columns": [
+            "content_text"
+          ]
+        }
+      }
+    },
+    "pdpc": {
+      "tables": {
+        "_pdpc_detail_backfill": {
+          "hidden": false,
+          "columns": [
+            "resource",
+            "id",
+            "checked_at",
+            "failures",
+            "last_error",
+            "last_attempt"
+          ],
+          "fts_columns": null
+        },
+        "_zeeker_schemas": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "schema_version",
+            "schema_hash",
+            "column_definitions",
+            "created_at",
+            "updated_at"
+          ],
+          "fts_columns": null
+        },
+        "_zeeker_updates": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "last_updated",
+            "record_count",
+            "build_id",
+            "duration_ms"
+          ],
+          "fts_columns": null
+        },
+        "enforcement_decisions": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "title",
+            "organisation",
+            "decision_type",
+            "decision_date",
+            "decision_url",
+            "penalty_amount",
+            "summary",
+            "pdf_url",
+            "imported_on"
+          ],
+          "fts_columns": [
+            "title",
+            "organisation",
+            "decision_type",
+            "summary"
+          ]
+        },
+        "enforcement_decisions_fragments": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "parent_id",
+            "text",
+            "sequence",
+            "content_type",
+            "char_count"
+          ],
+          "fts_columns": [
+            "text"
+          ]
+        },
+        "guidance_by_topic": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "title",
+            "topic",
+            "published_date",
+            "page_url",
+            "pdf_url",
+            "summary",
+            "imported_on"
+          ],
+          "fts_columns": [
+            "title",
+            "topic",
+            "summary"
+          ]
+        },
+        "guidance_by_topic_fragments": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "parent_id",
+            "text",
+            "sequence",
+            "content_type",
+            "char_count"
+          ],
+          "fts_columns": [
+            "text"
+          ]
+        },
+        "regulatory_guidance": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "title",
+            "topic",
+            "published_date",
+            "page_url",
+            "pdf_url",
+            "summary",
+            "imported_on"
+          ],
+          "fts_columns": [
+            "title",
+            "topic",
+            "summary"
+          ]
+        },
+        "regulatory_guidance_fragments": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "parent_id",
+            "text",
+            "sequence",
+            "content_type",
+            "char_count"
+          ],
+          "fts_columns": [
+            "text"
+          ]
+        }
+      }
+    },
+    "sg-gov-newsrooms": {
+      "tables": {
+        "_zeeker_schemas": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "schema_version",
+            "schema_hash",
+            "column_definitions",
+            "created_at",
+            "updated_at"
+          ],
+          "fts_columns": null
+        },
+        "_zeeker_updates": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "last_updated",
+            "record_count",
+            "build_id",
+            "duration_ms"
+          ],
+          "fts_columns": null
+        },
+        "acra_news": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "source_url",
+            "category",
+            "title",
+            "published_date",
+            "content_text",
+            "summary",
+            "created_at"
+          ],
+          "fts_columns": [
+            "title",
+            "summary"
+          ]
+        },
+        "agc_news": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "source_url",
+            "category",
+            "title",
+            "published_date",
+            "content_text",
+            "summary",
+            "created_at"
+          ],
+          "fts_columns": [
+            "title",
+            "summary"
+          ]
+        },
+        "ccs_news": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "source_url",
+            "category",
+            "title",
+            "published_date",
+            "content_text",
+            "summary",
+            "created_at"
+          ],
+          "fts_columns": [
+            "title",
+            "summary"
+          ]
+        },
+        "ipos_news": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "source_url",
+            "category",
+            "title",
+            "published_date",
+            "content_text",
+            "summary",
+            "created_at"
+          ],
+          "fts_columns": [
+            "title",
+            "summary"
+          ]
+        },
+        "judiciary_news": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "source_url",
+            "title",
+            "published_date",
+            "content_type",
+            "courts",
+            "content_text",
+            "summary",
+            "created_at"
+          ],
+          "fts_columns": [
+            "title",
+            "summary"
+          ]
+        },
+        "mlaw_news": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "source_url",
+            "category",
+            "title",
+            "published_date",
+            "content_text",
+            "summary",
+            "created_at"
+          ],
+          "fts_columns": [
+            "title",
+            "summary"
+          ]
+        },
+        "mom_news": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "source_url",
+            "category",
+            "title",
+            "published_date",
+            "content_text",
+            "summary",
+            "created_at"
+          ],
+          "fts_columns": [
+            "title",
+            "summary"
+          ]
+        },
+        "pdpc_news": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "source_url",
+            "category",
+            "title",
+            "published_date",
+            "content_text",
+            "summary",
+            "created_at"
+          ],
+          "fts_columns": [
+            "title",
+            "summary"
+          ]
+        }
+      }
+    },
+    "sglawwatch": {
+      "tables": {
+        "_zeeker_schemas": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "schema_version",
+            "schema_hash",
+            "column_definitions",
+            "created_at",
+            "updated_at"
+          ],
+          "fts_columns": null
+        },
+        "_zeeker_updates": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "last_updated",
+            "record_count",
+            "build_id",
+            "duration_ms"
+          ],
+          "fts_columns": null
+        },
+        "about_singapore_law": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "item_url",
+            "title",
+            "section",
+            "home_page",
+            "last_scraped",
+            "content_length"
+          ],
+          "fts_columns": [
+            "title"
+          ]
+        },
+        "about_singapore_law_fragments": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "item_id",
+            "fragment_order",
+            "content_text",
+            "char_count"
+          ],
+          "fts_columns": [
+            "content_text"
+          ]
+        },
+        "commentaries": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "title",
+            "author",
+            "pub_date",
+            "link",
+            "content_type",
+            "description",
+            "full_text",
+            "imported_on"
+          ],
+          "fts_columns": [
+            "title",
+            "author",
+            "description",
+            "full_text"
+          ]
+        },
+        "commentaries_fragments": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "commentary_id",
+            "fragment_index",
+            "text",
+            "char_count"
+          ],
+          "fts_columns": [
+            "text"
+          ]
+        },
+        "headlines": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "category",
+            "title",
+            "source_link",
+            "author",
+            "date",
+            "summary",
+            "text",
+            "imported_on"
+          ],
+          "fts_columns": [
+            "title",
+            "summary"
+          ]
+        },
+        "metadata": {
+          "hidden": true,
+          "columns": [
+            "key",
+            "value"
+          ],
+          "fts_columns": null
+        },
+        "schema_versions": {
+          "hidden": true,
+          "columns": [
+            "table_name",
+            "version",
+            "updated_at"
+          ],
+          "fts_columns": null
+        }
+      }
+    },
+    "sg-law-cookies": {
+      "tables": {
+        "_zeeker_updates": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "last_updated",
+            "record_count",
+            "build_id",
+            "duration_ms"
+          ],
+          "fts_columns": null
+        },
+        "cookies": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "headline",
+            "summary",
+            "why_it_matters",
+            "significance",
+            "date",
+            "item_type",
+            "primary_area",
+            "folio_areas",
+            "folio_entities",
+            "folio_concepts",
+            "unresolved",
+            "is_duplicate",
+            "source_url",
+            "source_title"
+          ],
+          "fts_columns": [
+            "headline",
+            "summary",
+            "why_it_matters"
+          ]
+        },
+        "judgment_issues": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "judgment_id",
+            "citation",
+            "court",
+            "issue_index",
+            "question",
+            "holding",
+            "reasoning",
+            "concepts",
+            "date",
+            "source_url"
+          ],
+          "fts_columns": [
+            "question",
+            "holding",
+            "reasoning"
+          ]
+        },
+        "judgments": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "citation",
+            "case_name",
+            "court",
+            "judges",
+            "parties",
+            "legislation",
+            "cases_cited",
+            "orders",
+            "issue_count",
+            "date",
+            "source_url"
+          ],
+          "fts_columns": [
+            "case_name",
+            "orders"
+          ]
+        },
+        "unresolved_terms": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "term",
+            "first_seen_date",
+            "count"
+          ],
+          "fts_columns": [
+            "term"
+          ]
+        }
+      }
+    },
+    "sg-parliament": {
+      "tables": {
+        "_zeeker_schemas": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "schema_version",
+            "schema_hash",
+            "column_definitions",
+            "created_at",
+            "updated_at"
+          ],
+          "fts_columns": null
+        },
+        "_zeeker_updates": {
+          "hidden": false,
+          "columns": [
+            "resource_name",
+            "last_updated",
+            "record_count",
+            "build_id",
+            "duration_ms"
+          ],
+          "fts_columns": null
+        },
+        "hansard_reports": {
+          "hidden": false,
+          "columns": [
+            "id",
+            "report_slug",
+            "title",
+            "subtitle",
+            "report_type",
+            "sitting_date",
+            "parliament_number",
+            "volume_number",
+            "sitting_number",
+            "session_number",
+            "speech_count",
+            "division_count",
+            "is_text_available",
+            "source_url",
+            "official_record_url",
+            "speakers",
+            "askers",
+            "bill_title",
+            "bill_text_url",
+            "acts",
+            "content_text",
+            "zeeker_summary",
+            "created_at",
+            "checked_at",
+            "detail_fetched_at"
+          ],
+          "fts_columns": [
+            "title",
+            "subtitle",
+            "zeeker_summary",
+            "speakers",
+            "bill_title",
+            "content_text"
+          ]
+        }
+      }
+    }
+  }
+}
