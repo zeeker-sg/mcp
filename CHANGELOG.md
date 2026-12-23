@@ -607,7 +607,10 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   (for example the JSON text `[]`, a list of pairs, a non-string type, `null`
   or a JSON string of JSON) is now a failed read: `describe_table` and
   `query_table` answer with the fallback types (`config.COLUMN_TYPES`, else
-  `TEXT`) instead of an unmapped tool error.
+  `TEXT`) instead of an unmapped tool error. Likewise a `/-/metadata.json`
+  whose databases, tables, descriptions or licences have the wrong type is a
+  failed refresh (previous document, else the config descriptions and
+  licences) instead of being kept for the metadata TTL.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
   (public at 3171d2f), `pending` (only the PDPC guidance search opening,
   served in its metadata-only safe form) or `withdrawn`. No reviewer is
