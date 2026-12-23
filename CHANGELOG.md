@@ -66,6 +66,12 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   target fails (counted in `failed_tables`). The mechanism
   (`config.CITATION_LOCATOR_COLUMNS`) is declared for the two guidance tables
   only.
+- The locator must be a usable link, not merely non-blank: a string that
+  starts with `http://` or `https://` (any case) and has a host with no
+  whitespace. A placeholder (`unavailable`), a relative link, a host-less
+  value or a non-string fails the call or the search target exactly as a
+  blank locator does. Path, query and fragment are not inspected (a space in
+  the path is accepted) and the value is emitted as stored.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one
