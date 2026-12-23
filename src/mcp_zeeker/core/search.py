@@ -1225,13 +1225,21 @@ def _as_count(value: object) -> int | None:
 
 
 def _answer_rows(result: object) -> list[dict] | None:
-    """The rows of an upstream search answer, or None when the answer is not
-    an object whose `rows` is a list of objects (a missing or null `rows` is
-    no rows). A wrong-shaped answer fails its own target instead of escaping
-    the worker (SRCH-2 totality)."""
+    """The rows of an upstream search answer, or None when it is not one.
+
+    A search answer is an object whose `rows` is a list of objects and which
+    is not an upstream error payload (`"ok": false`, or a non-empty `error`).
+    An HTTP 200 carrying an error body, or a missing, null or otherwise
+    wrong-shaped `rows`, is NOT an empty result: the target fails instead of
+    completing with zero hits, and instead of escaping the worker (SRCH-2
+    totality). Only `{"rows": []}` is a legitimate zero. The upstream `error`
+    text is never read beyond its truthiness.
+    """
     if not isinstance(result, dict):
         return None
-    rows = result.get("rows") or []
+    if result.get("ok") is False or result.get("error"):
+        return None
+    rows = result.get("rows")
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         return None
     return rows
