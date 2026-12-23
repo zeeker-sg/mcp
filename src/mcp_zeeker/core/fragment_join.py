@@ -436,6 +436,21 @@ async def compile_filter(
                     parent_table=parent_table,
                 )
                 raise UpstreamCallFailed("invalid parent row")
+            # R01 (verifier V1): the match count is part of the same answer and
+            # is validated before anything is cached. Null (Datasette's own
+            # count timed out) reads as one match; anything but a non-negative
+            # integer is a malformed answer — never parsed, never cached.
+            raw_count = resp.get("filtered_table_rows_count")
+            if raw_count is not None and (
+                isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count < 0
+            ):
+                log.warning(
+                    "fragment_parent_row_invalid",
+                    database=database,
+                    parent_table=parent_table,
+                )
+                raise UpstreamCallFailed("invalid parent answer")
+            match_count = max(raw_count or 1, 1)
             cache._data.setdefault(database, {}).setdefault(parent_table, {})[normalized] = (
                 parent_pk,
                 time.monotonic() + cache._ttl,
@@ -449,7 +464,6 @@ async def compile_filter(
             # than one matching parent row. The `_size=1` cap above means
             # `rows` is single-element; `filtered_table_rows_count` reflects
             # the unconstrained match count.
-            match_count = int(resp.get("filtered_table_rows_count") or 1)
             if match_count > 1:
                 selected_match_value = rows[0].get(fragment_parent["parent_match_order_by"])
                 # INJ-05: bind the BLAKE2b hash of the normalized URL, NOT
