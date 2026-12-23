@@ -5,7 +5,9 @@ Pure and catalog-only: rows are built from reviewed declarations
 (`config.CATALOG`), with NO Datasette request, no summary cache and no metadata
 cache. Nothing here imports a client. A row says what the catalog DECLARES; it
 makes no claim about live availability (`availability="unchecked"`,
-`basis="declared"`) or source freshness (`source_freshness="unknown"`).
+`basis="declared"`) or source freshness (`source_freshness="unknown"`). The
+one installation fact applied is local configuration: the search channels the
+configured ranking mode enables (`config.passage_search_enabled`).
 
 Errors are fixed literals through the sole-emission helpers below; the caller's
 `q`, `view` and cursor are never echoed (INJ-05).
@@ -20,6 +22,7 @@ from typing import NoReturn
 from fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
+from mcp_zeeker import config
 from mcp_zeeker.core.catalog import (
     Catalog,
     CollectionDecl,
@@ -214,7 +217,7 @@ def _operations(tables: list[TableDecl]) -> dict[str, str | list[str]]:
     return out
 
 
-def _channels(tables: list[TableDecl]) -> list[str]:
+def _declared_channels(tables: list[TableDecl]) -> list[str]:
     channels = []
     if any(Operation.SEARCH_RECORD in t.operations for t in tables):
         channels.append("record")
@@ -223,9 +226,18 @@ def _channels(tables: list[TableDecl]) -> list[str]:
     return channels
 
 
+def _enabled_channels(declared: list[str]) -> list[str]:
+    """Declared channels ∩ what the configured ranking mode can dispatch
+    (the planner's rule: no passage search in "legacy" mode)."""
+    if config.passage_search_enabled():
+        return list(declared)
+    return [c for c in declared if c != "passage"]
+
+
 def _limitations(
     decl: CollectionDecl,
     operations: dict,
+    declared: list[str],
     channels: list[str],
     license_status: LicenseStatus,
 ) -> list[str]:
@@ -236,6 +248,8 @@ def _limitations(
     if "search" not in operations:
         if "search" not in lowered:
             out.append("Not searchable.")
+    elif "passage" in declared and "passage" not in channels:
+        out.append("Record search only here: passage search needs a ranked search mode.")
     elif channels == ["record"] and "passage" not in lowered:
         out.append("Record search only (no passage search).")
     if decl.review.status is not ReviewStatus.GRANDFATHERED:
@@ -262,7 +276,8 @@ def collection_row(
 ) -> dict:
     tables = _public_tables(catalog, decl)
     operations = _operations(tables)
-    channels = _channels(tables)
+    declared_channels = _declared_channels(tables)
+    channels = _enabled_channels(declared_channels)
     db = catalog.database(decl.database)
     license_status = db.license_status if db is not None else LicenseStatus.CONFIGURED
 
@@ -292,7 +307,7 @@ def collection_row(
         operations=operations,
         search_channels=channels,
         in_default_search=decl.default_search,
-        limitations=_limitations(decl, operations, channels, license_status),
+        limitations=_limitations(decl, operations, declared_channels, channels, license_status),
         attribution="; ".join(attributions),
         index_license=license_name,
         index_license_url=license_url,

@@ -58,8 +58,11 @@ Keys, in order: `id`, `label`, `purpose`, `source_type`, `database`, `tables`, `
 
 - `operations` — tool name → `"all"` (every table of the collection offers it) or the list of
   tables that do. The eight newsroom feeds share one set, so they read `"all"`.
-- `search_channels` — configured channels: `record`, `passage`; `[]` when the collection is not
-  searchable. A record-only collection also says so in `limitations`.
+- `search_channels` — the channels this installation can use: the declared `record` / `passage`
+  channels, minus `passage` when the configured ranking mode cannot run passage search (the
+  default no-token `legacy` mode). `[]` when the collection is not searchable. A record-only
+  collection also says so in `limitations` ("Record search only here: passage search needs a
+  ranked search mode." when passages are declared but off).
 - `index_license*` — the reviewed license of the **index/metadata**. It is never a grant over
   source text. `index_license_status` is `conflicting` when upstream metadata disagrees with the
   configured value (newsrooms). `text_policy` is the declared redistribution position of the
