@@ -148,7 +148,7 @@ _SODL_NAME: str = "Singapore Open Data Licence v1.0"
 # CHANGING ANY DECLARATION REQUIRES a CATALOG_REVISION bump and a new pin in
 # tests/fixtures/catalog/revision_pins.json (tests/test_catalog.py).
 
-CATALOG_REVISION: str = "2026-12-23.1"
+CATALOG_REVISION: str = "2026-12-23.2"
 
 # Date the declarations were last checked against the upstream schema: the capture
 # date of tests/fixtures/catalog/schema_snapshot.json (a test pins the two equal).
@@ -189,10 +189,11 @@ _CATALOG_DATABASES: tuple[DatabaseDecl, ...] = (
         license=("CC-BY-4.0", LICENSE_DEFAULT_URL),
         # Gap review (22 Dec 2026): live /-/metadata.json says "All rights
         # reserved" (MinLaw terms of use) while this config says CC-BY-4.0.
-        # Unresolved. EVID-1 safe position (revision 2026-12-23.1): the
+        # Unresolved. EVID-1 safe position (revision 2026-12-23.2): the
         # served licence is LICENSE_UNCONFIRMED (no grant, cold or warm), the
-        # feeds' text policy is process-only, and their summaries are not
-        # shown by default.
+        # feeds' text policy is process-only, and their summary and body text
+        # are withheld on every route (TableDecl.withheld_fields); search
+        # matches titles only.
         license_status=LicenseStatus.CONFLICTING,
         license_note=(
             "Upstream metadata reports 'All rights reserved' (MinLaw terms of use); "
@@ -281,11 +282,13 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         ("source_url", "title", "published_date", "content_type", "courts")
         if judiciary
         else ("source_url", "category", "title", "published_date")
-    ) + ("content_text", "summary", "created_at")
+    ) + ("created_at",)
     # EVID-1: the feeds' licence terms conflict (see the sg-gov-newsrooms
-    # DatabaseDecl), so their text is withheld by default: no summary in the
-    # default projection or the search preview, no match_context. Titles,
-    # dates and links (metadata) stay.
+    # DatabaseDecl), so their text is WITHHELD on every route until a data
+    # steward approves it: `summary` and `content_text` are not public fields
+    # (not in fetch, not selectable, sortable or filterable, not described,
+    # not in the search preview or match_context). Titles, dates, categories
+    # and links (metadata) stay. Fail-closed position; there is no switch.
     light = (
         ("title", "published_date", "content_type", "courts", "source_url")
         if judiciary
@@ -295,15 +298,17 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         database="sg-gov-newsrooms",
         table=table,
         description=(
-            f"Press releases, speeches and announcements from {agency}, with "
+            f"Press releases, speeches and announcements from {agency}: title, "
             f"{'content type and courts' if judiciary else 'category'}, publication "
-            "date, summary and the release on the agency's website (source_url)."
+            "date and the release on the agency's website (source_url). The "
+            "release text is not served; search matches titles only."
         ),
         source_type=SourceType.GOVERNMENT_ANNOUNCEMENT,
         summary_origin=SummaryOrigin.UNKNOWN,
         attribution=source,
         fields=fields,
         light=light,
+        withheld_fields=("content_text", "summary"),
         date=DateSemantics("published_date", "Date the agency published the release"),
         citation=Citation(
             f"{{title}} ({{{kind}}}, {{published_date}}) — {{source_url}}", locator="source_url"
@@ -316,8 +321,15 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
             redistribution="process-only",
         ),
         url_column="source_url",
+        # The upstream record index covers title AND summary. The summary is
+        # withheld, so matching is restricted to the title (a column-qualified
+        # MATCH on the SQL paths, `_search_title=` on the table API): a query
+        # can never match, rank on or count a summary. `fields` still names
+        # both, so the index is recognised as the reviewed one, while any
+        # OTHER index column appearing upstream closes the channel.
         record_search=RecordSearch(
             fields=("title", "summary"),
+            match_fields=("title",),
             weights={"title": 10.0, "summary": 5.0},
             preview={"summary": None},
             snippet=False,
@@ -1146,7 +1158,7 @@ _CATALOG_COLLECTIONS: tuple[CollectionDecl, ...] = (
         aliases=("press release", "media release", "ministry", "agency", "announcement"),
         limitations=(
             "License metadata conflicts upstream; reuse terms are unconfirmed, so "
-            "summaries are not shown by default and the text is process-only.",
+            "summaries and release text are not served and search matches titles only.",
         ),
         lookups=(Lookup("query_table", "For one agency, query its feed table (e.g. mlaw_news)."),),
     ),
@@ -1685,6 +1697,17 @@ SEARCH_PREVIEW_OVERRIDES: dict[str, dict[str, str | None]] = {
 SEARCH_SNIPPET_SUPPRESSED: frozenset[str] = frozenset(
     t.key for t in _PUBLIC_TABLES if t.record_search is not None and not t.record_search.snippet
 )
+
+# EVID-1: "<db>.<table>" -> the ONE index column a search query is matched
+# against, for tables whose index also holds a withheld field (the newsroom
+# feeds: title only, never the summary). Absent = match on the whole index.
+# Sole reader: core.search (`match_column_for`), which every search and warm
+# query goes through. DERIVED from `RecordSearch.match_fields`.
+SEARCH_MATCH_COLUMNS: dict[str, str] = {
+    t.key: t.record_search.match_fields[0]
+    for t in _PUBLIC_TABLES
+    if t.record_search is not None and t.record_search.match_fields
+}
 
 # EVID-1: tables whose rows are distinct records even when they share a URL,
 # so bm25_rrf fusion never collapses two rows of the SAME list for them

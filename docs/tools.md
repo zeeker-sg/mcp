@@ -151,12 +151,12 @@ With `"q": "second reading"` the same call returns only `hansard` (an alias matc
         "legal issue",
         "holding"
       ],
-      "catalog_revision": "2026-12-23.1",
+      "catalog_revision": "2026-12-23.2",
       "availability": "unchecked",
       "basis": "declared",
       "evidence_date": "2026-12-22",
       "source_freshness": "unknown",
-      "_citation": "Zeeker collection directory: case-notes (revision 2026-12-23.1), retrieved 2026-12-22T15:52:31+00:00"
+      "_citation": "Zeeker collection directory: case-notes (revision 2026-12-23.2), retrieved 2026-12-22T15:52:31+00:00"
     }
   ],
   "provenance": {

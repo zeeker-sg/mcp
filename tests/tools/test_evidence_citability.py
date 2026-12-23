@@ -436,9 +436,12 @@ async def test_newsroom_responses_claim_no_permissive_rights_and_withhold_summar
         listed = await env.client.call_tool(
             "query_table", {"database": "sg-gov-newsrooms", "table": "mlaw_news"}
         )
+        # Review comment 3: the body is withheld on every route — asking for
+        # it is asking for a column that does not exist.
         heavy = await env.client.call_tool(
             "query_table",
             {"database": "sg-gov-newsrooms", "table": "mlaw_news", "columns": ["content_text"]},
+            raise_on_error=False,
         )
     fallback, url = config.LICENSE_UNCONFIRMED
     rows = found.structured_content["data"]
@@ -449,7 +452,12 @@ async def test_newsroom_responses_claim_no_permissive_rights_and_withhold_summar
         assert r["text_policy"] == "process-only"
     assert listed.structured_content["provenance"]["license"] == fallback
     assert all("summary" not in r for r in listed.structured_content["data"])
-    policy = heavy.structured_content["data"][0]["retrieved_content"]["_policy"]
+    assert heavy.is_error
+    assert heavy.content[0].text.startswith(
+        "unknown_column: Column not found: sg-gov-newsrooms.mlaw_news.content_text"
+    )
+    assert all("retrieved_content" not in r for r in listed.structured_content["data"])
+    policy = config.CONTENT_POLICIES[("sg-gov-newsrooms", "mlaw_news")]
     assert policy["license"] == fallback and policy["redistribution"] == "process-only"
     for text in (found.content[0].text, listed.content[0].text, heavy.content[0].text):
         assert "CC-BY" not in text and "Open Data Licence" not in text
@@ -458,8 +466,6 @@ async def test_newsroom_responses_claim_no_permissive_rights_and_withhold_summar
     # "" to null; so did the minimal `_policy` fallback) — never "".
     assert all(r["license_url"] is None for r in rows)
     assert listed.structured_content["provenance"]["license_url"] is None
-    assert heavy.structured_content["provenance"]["license_url"] is None
-    assert policy["license_url"] is None
 
 
 def test_only_conflicting_databases_use_the_fallback() -> None:

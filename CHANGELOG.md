@@ -4,7 +4,8 @@
 
 ### Changed — Evidence a caller can cite and tell apart (EVID-1)
 
-Catalog revision `2026-12-23.1`.
+Catalog revision `2026-12-23.2` (`2026-12-23.1` plus the newsroom text withheld on every
+route, below).
 
 - **Evidence labels on coverage rows.** A `collections` search, or any search with
   `include_coverage=true`, adds `collection`, `source_type`, `summary_origin` (`"unknown"`
@@ -35,10 +36,24 @@ Catalog revision `2026-12-23.1`.
 - **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
   conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
   rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
-  policy is `process-only` and its summaries are withheld by default. The collection
+  policy is `process-only` and its summaries and release text are withheld (next item). The collection
   directory (`list_databases(view="collections")`) shows the same non-granting wording in
   `index_license` for the `newsrooms` collection, with `index_license_url: null` and
   `index_license_status: "conflicting"`, so the directory and the rows agree.
+- **Newsroom text is withheld on every route, and search no longer matches on it.** The
+  `summary` and `content_text` of the eight `sg-gov-newsrooms` feeds are not public fields
+  until a data steward approves them (declared as `withheld_fields` in the catalog, revision
+  `2026-12-23.2`): `fetch` does not return them, `query_table` cannot select, sort or filter on
+  them, `describe_table` does not list them, and search shows neither a summary nor a
+  `match_context`. A request that names one behaves exactly like a request that names a
+  column that does not exist (`unknown_column`, same upstream requests), cold or warm.
+  Titles, dates, categories and source links stay. The upstream search index of each feed
+  covers the title and the summary, so search now matches the **title only**: `_search_title=`
+  on the table API (`legacy` ranking) and a column-qualified `MATCH` on the ranked SQL paths
+  (`bm25`, `bm25_rrf`), for hits, totals and the warm-up queries alike. The restriction is a
+  reviewed declaration (`match_fields`); the caller's query is still only a bound parameter.
+  If the index gains any column that is not declared, or loses the title, the feed's search
+  channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 
 #### Migration notes
 
@@ -67,8 +82,8 @@ Catalog revision `2026-12-23.1`.
    (conflicting licence metadata); no reuse rights are granted", "license_url": null,
    "summary": null` in search rows; the same licence, with `license_url: null`, in
    `list_databases`, `provenance` and `_policy` (`redistribution: "process-only"`; its
-   `license_url` was a URL before, never `""`), and no `summary` in the default
-   `query_table` projection (request it with `columns=` if needed — open data-steward gate).
+   `license_url` was a URL before, never `""`), and no `summary` in `query_table` at all
+   (note 7).
 4. **Fragment tables need their parent filter.** Before, `query_table` on a `*_fragments`
    table without the exact parent-URL filter returned arbitrary passages cited by
    `"(retrieved …)"` only. After, it fails, before the table is read, with `invalid_query: fragment rows can only be
@@ -84,6 +99,33 @@ Catalog revision `2026-12-23.1`.
    `query_table` / `fetch` fail with `upstream_unavailable: upstream call failed` and the
    search target fails (`uncitable_record`, counted in `failed_tables`). One such row fails
    the whole `query_table` page it is on.
+7. **Newsroom `summary` and `content_text` are gone from every route; newsroom search is
+   title-only.** Applies to `acra_news`, `agc_news`, `ccs_news`, `ipos_news`,
+   `judiciary_news`, `mlaw_news`, `mom_news` and `pdpc_news`.
+   - `fetch`: before, the row carried `"summary": "…"`. After, the key is absent.
+   - `query_table(columns=["summary"])` or `["content_text"]`, `sort="summary"`, or a filter
+     on either column: before, served (`content_text` under `retrieved_content` with a
+     `process-only` `_policy`). After,
+     `unknown_column: Column not found: sg-gov-newsrooms.mlaw_news.summary`, the same error
+     and the same upstream requests as any column that does not exist.
+   - `describe_table`: before, `columns` / `available_columns` listed `content_text` and
+     `summary`, and the description ended "…publication date, summary and the release on the
+     agency's website (source_url)." After, neither column is listed and the description
+     reads "…title, category, publication date and the release on the agency's website
+     (source_url). The release text is not served; search matches titles only."
+   - `search`: **recall drops**, because a release whose summary matched but whose title did
+     not is no longer found. On the live index, `mlaw_news` returned 173 rows for `law`
+     matching title or summary and 148 matching the title (117 matched the summary).
+     `total_hits`, per-target `hits` and ranking change accordingly; rows keep
+     `"summary": null, "match_context": null`. Search the title wording, or filter
+     `query_table` on `title`, `category` or `published_date`.
+
+   No frozen golden changes (the goldens were captured in `legacy` ranking against a mock
+   that answers the title-only parameter like the full one), so there is no new entry in
+   `expected_corrections.json`; the request-level tests in
+   `tests/tools/test_newsroom_text_withheld.py` are what pin the title-only match. Whether
+   any newsroom text may be served, and whether the summary may be matched on, is an open
+   data-steward decision.
 
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 

@@ -67,6 +67,7 @@ from mcp_zeeker.core.search import (
     build_bm25_sql,
     build_maxp_sql,
     fragment_sources_for,
+    search_param_for,
     searchable_tables_for,
 )
 from mcp_zeeker.core.upstream_limiter import BACKGROUND, UpstreamBusy, upstream_work_class
@@ -145,7 +146,7 @@ class FtsWarmer:
                 await DatasetteClient.current().get_table_rows(
                     db,
                     table,
-                    [("_search", escaped), ("_size", "1")],
+                    [(search_param_for(db, table), escaped), ("_size", "1")],
                 )
         except Exception as exc:
             if _refused_for_user_traffic(exc):

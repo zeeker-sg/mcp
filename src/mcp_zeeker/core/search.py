@@ -553,6 +553,36 @@ def _qi(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def match_column_for(db: str, table: str) -> str | None:
+    """The one index column a query on `db.table` is matched against, or None
+    (match on the whole index). EVID-1: sole reader of
+    config.SEARCH_MATCH_COLUMNS — a table whose record index also holds a
+    withheld field is searched on its approved column only."""
+    return config.SEARCH_MATCH_COLUMNS.get(f"{db}.{table}")
+
+
+def _match_target(db: str, table: str, fts_quoted: str) -> str:
+    """Left-hand side of `MATCH :search_query` for `db.table`'s record index.
+
+    Normally the FTS table itself (match on every indexed column). With a
+    declared match column it is `<fts>.<column>`: FTS5 then parses the bound
+    query as a complete expression and intersects it with that one column, so
+    no query syntax — a `summary:` prefix, a `-{title}` set, parentheses,
+    quotes, NOT, NEAR — can reach another column (a nested column filter can
+    only narrow). The query stays a bound parameter; nothing is spliced into
+    it. Datasette's own `_search_<column>=` uses the same form.
+    """
+    column = match_column_for(db, table)
+    return fts_quoted if column is None else f"{fts_quoted}.{_qi(column)}"
+
+
+def search_param_for(db: str, table: str) -> str:
+    """Table-API (legacy) search parameter for `db.table`: `_search`, or
+    Datasette's per-column `_search_<column>` when matching is restricted."""
+    column = match_column_for(db, table)
+    return "_search" if column is None else f"_search_{column}"
+
+
 def _bm25_weight_literals(db: str, table: str, fts_columns: list[str]) -> list[str]:
     """Validated bm25() weight literals in FTS-INDEX COLUMN ORDER (issue #12).
 
@@ -596,7 +626,7 @@ def _snippet_expr(fts_quoted: str) -> str:
     return f"snippet({fts_quoted}, -1, '', '', ' … ', {tokens})"
 
 
-def _snippet_subquery(fts_quoted: str, rowid_ref: str) -> str:
+def _snippet_subquery(fts_quoted: str, rowid_ref: str, match_target: str | None = None) -> str:
     """Scalar subquery computing `match_context` for ONE already-ranked row.
 
     snippet() is an FTS5 auxiliary function with the same cursor-context rule
@@ -610,18 +640,23 @@ def _snippet_subquery(fts_quoted: str, rowid_ref: str) -> str:
     """
     return (
         f"(SELECT {_snippet_expr(fts_quoted)} FROM {fts_quoted} "
-        f"WHERE {fts_quoted} MATCH :search_query AND {fts_quoted}.rowid = {rowid_ref})"
+        f"WHERE {match_target or fts_quoted} MATCH :search_query "
+        f"AND {fts_quoted}.rowid = {rowid_ref})"
     )
 
 
-def _snippet_or_null(db: str, table: str, fts_quoted: str, rowid_ref: str) -> str:
+def _snippet_or_null(
+    db: str, table: str, fts_quoted: str, rowid_ref: str, match_target: str | None = None
+) -> str:
     """`match_context` source expression: the snippet subquery, or a literal
     NULL for tables listed in config.SEARCH_SNIPPET_SUPPRESSED (no reviewed
     text policy — the extract is not even computed upstream). `table` is the
-    table whose rows the query returns (the PARENT on the passage path)."""
+    table whose rows the query returns (the PARENT on the passage path).
+    `match_target` is the record path's MATCH left-hand side (`_match_target`)
+    so the snippet re-entry is confined to the same column as the hits."""
     if f"{db}.{table}" in config.SEARCH_SNIPPET_SUPPRESSED:
         return "NULL"
-    return _snippet_subquery(fts_quoted, rowid_ref)
+    return _snippet_subquery(fts_quoted, rowid_ref, match_target)
 
 
 def _search_select_columns(
@@ -735,10 +770,14 @@ def build_bm25_sql(
     # weights — still valid SQL, still relevance-ordered.
     bm25_expr = f"bm25({fq}, {', '.join(weight_literals)})" if weight_literals else f"bm25({fq})"
     n = int(per_table_limit)
+    # EVID-1: every MATCH on this index — the hits (and so the score and the
+    # `_total` count over them) and the snippet re-entry — goes through the
+    # same left-hand side, column-qualified when matching is restricted.
+    match = _match_target(db, table, fq)
     # Innermost level: bm25() alone with the fts5 cursor context intact.
     hits = (
         f"SELECT rowid AS _rid, {bm25_expr} AS _score "
-        f"FROM {fq} WHERE {fq} MATCH :search_query LIMIT -1"
+        f"FROM {fq} WHERE {match} MATCH :search_query LIMIT -1"
     )
     # Middle level: relevance order + full-match-set count, no bm25 call.
     ranked = (
@@ -748,7 +787,7 @@ def build_bm25_sql(
     sql = (
         f"SELECT {select_list}, "  # noqa: S608 — identifiers from upstream metadata only
         f"_ranked._score AS _score, _ranked._total AS _total, "
-        f"{_snippet_or_null(db, table, fq, '_ranked._rid')} AS _snippet "
+        f"{_snippet_or_null(db, table, fq, '_ranked._rid', match)} AS _snippet "
         f"FROM ({ranked}) _ranked "
         f"JOIN {tq} ON {tq}.rowid = _ranked._rid "
         f"ORDER BY _score ASC LIMIT {n}"
@@ -1328,7 +1367,9 @@ async def _one_table(
                 search_preview_cols = {c for c in preview.values() if c is not None}
                 search_added_columns = search_placeholders - search_preview_cols
                 params: list[tuple[str, str]] = [
-                    ("_search", escaped),
+                    # `_search`, or `_search_<column>` when matching is
+                    # restricted to one approved column (EVID-1).
+                    (search_param_for(db, table), escaped),
                     ("_size", str(per_table_limit)),
                     *[("_col", c) for c in preview.values() if c is not None],
                     *[("_col", c) for c in sorted(search_added_columns)],
