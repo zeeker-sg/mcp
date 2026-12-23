@@ -44,11 +44,45 @@ INJ-05 carry-forward:
 from __future__ import annotations
 
 import structlog
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import DisabledError, FastMCPError, NotFoundError, ToolError
+from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.middleware import Middleware, MiddlewareContext
+from mcp import MCPError
+from mcp_types import INTERNAL_ERROR, INVALID_PARAMS
+from pydantic import ValidationError as PydanticValidationError
 from structlog.contextvars import get_contextvars
 
 logger = structlog.get_logger()
+
+# Fixed prompt-path error literals (PROMPT-1 / SAFE-1). The catalog code is the
+# prefix before the first ": ", exactly as for ToolError. These strings never
+# interpolate the prompt name, an argument, the rendered text or the exception:
+# all of those are caller-supplied or contain the caller's query. The renderer
+# failure has no catalog code of its own (the catalog is locked at 11 codes), so
+# it carries no prefix.
+_PROMPT_UNKNOWN = "invalid_query: Unknown prompt"
+_PROMPT_BAD_ARGUMENTS = "invalid_query: Missing or invalid prompt arguments"
+_PROMPT_RENDER_FAILED = "Prompt could not be rendered"
+
+
+def _safe_prompt_error(message: str, code: int) -> MCPError:
+    """Build an MCPError carrying only a fixed literal plus the opaque request_id."""
+    request_id = get_contextvars().get("request_id", "")
+    if request_id:
+        message = f"{message} [request_id: {request_id}]"
+    return MCPError(code=code, message=message)
+
+
+def _is_bad_arguments(exc: BaseException) -> bool:
+    """True when the failure is argument validation, not a handler fault."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        if isinstance(cur, (FastMCPValidationError, PydanticValidationError)):
+            return True
+        seen.add(id(cur))
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
 class ErrorEnrichmentMiddleware(Middleware):
@@ -73,3 +107,32 @@ class ErrorEnrichmentMiddleware(Middleware):
             # to obtain the human-readable message string.
             new_message = f"{exc!s} [request_id: {request_id}]"
             raise ToolError(new_message) from exc
+
+    async def on_get_prompt(self, context: MiddlewareContext, call_next):
+        """Render prompt failures as fixed safe messages (PROMPT-1).
+
+        Whatever the renderer or FastMCP raised (unknown name, missing or
+        wrong-type argument, a handler exception) is replaced by a fixed literal
+        plus the request_id. The original exception is NOT chained (`from None`)
+        so no traceback carrying the query or rendered text can reach a client
+        or a serializer that walks `__cause__`.
+        """
+        try:
+            return await call_next(context)
+        except (NotFoundError, DisabledError):
+            raise _safe_prompt_error(_PROMPT_UNKNOWN, INVALID_PARAMS) from None
+        except MCPError as exc:
+            # Already a wire error (e.g. from a nested layer): keep its code but
+            # never its message, which may name the prompt or echo input.
+            code = exc.error.code
+            if code == INVALID_PARAMS:
+                raise _safe_prompt_error(_PROMPT_BAD_ARGUMENTS, INVALID_PARAMS) from None
+            raise _safe_prompt_error(_PROMPT_RENDER_FAILED, INTERNAL_ERROR) from None
+        except FastMCPError as exc:
+            if _is_bad_arguments(exc):
+                raise _safe_prompt_error(_PROMPT_BAD_ARGUMENTS, INVALID_PARAMS) from None
+            raise _safe_prompt_error(_PROMPT_RENDER_FAILED, INTERNAL_ERROR) from None
+        except Exception as exc:
+            if _is_bad_arguments(exc):
+                raise _safe_prompt_error(_PROMPT_BAD_ARGUMENTS, INVALID_PARAMS) from None
+            raise _safe_prompt_error(_PROMPT_RENDER_FAILED, INTERNAL_ERROR) from None
