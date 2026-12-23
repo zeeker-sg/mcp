@@ -440,12 +440,10 @@ async def compile_filter(
                 parent_pk,
                 time.monotonic() + cache._ttl,
             )
-            # Call 1 matched `__exact`, so the stored URL equals url_value; the
-            # row's own column is preferred when upstream returns it.
-            stored = rows[0].get(parent_url_col)
-            cache._locators[(database, parent_table, normalized)] = (
-                stored if isinstance(stored, str) and stored.strip() else url_value
-            )
+            # EVID-1 / R01: the passage locator is the parent's own stored URL,
+            # validated above — never the caller's string. Written together
+            # with the pk so the two cannot disagree.
+            cache._locators[(database, parent_table, normalized)] = rows[0][parent_url_col]
 
             # FRAG-06 — surface a structured warning if Datasette reports more
             # than one matching parent row. The `_size=1` cap above means

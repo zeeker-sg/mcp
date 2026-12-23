@@ -553,8 +553,7 @@ async def query_table(
     # locator — the URL the caller's exact parent filter matched. Without
     # that join no row of a fragment table can be cited, so the call fails
     # before the table-rows request (fixed literal). A parent URL that
-    # matched no parent (compile_filter dropped every filter) returns an
-    # empty page instead of an unfiltered read of the whole table.
+    # matched no parent already returned an empty page (Step 7.5, R01).
     fragment_parent_locator: str | None = None
     if is_fragment_route(database, table):
         if fragment_join_active and fragment_parent_meta is not None:
@@ -576,17 +575,6 @@ async def query_table(
                 fragment_parent_locator = fragment_join.ParentPKCache.current().parent_locator(
                     database, fragment_parent_meta["parent_table"], raw_parent_url
                 )
-        elif (
-            fragment_parent_meta is not None
-            and parent_url_for_qhash is not None
-            and not normalized_filters
-        ):
-            return Envelope.for_rows(
-                database=database,
-                table=table,
-                rows=[],
-                pagination=Pagination(next_cursor=None, truncated=False),
-            )
         if fragment_join_active and not locator_url_usable(fragment_parent_locator):
             # Joined, but the parent's locator is unknown or not a usable
             # link (the same check as a record row's own locator): fail closed.
