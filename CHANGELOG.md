@@ -109,6 +109,11 @@ Python return value, so they never saw it.
   and the full judgment text (`content_text`) is an explicit opt-in that is
   `process-only` under the table's content policy. `search_cookies` now says
   cookies are derived summaries, not the court's words.
+- `search_cookies` no longer tells the caller to `fetch` a cookie or judgment by
+  `source_url`: neither table declares the URL unique and `fetch` returns only the
+  first match. It now says to use the search hit's `lookup` when it has one, else an
+  `exact` `query_table` filter on `source_url`, and to compare `headline` / `citation`
+  before relying on a row.
 - Prompt errors are fixed literals plus `[request_id: ...]`
   (`ErrorEnrichmentMiddleware.on_get_prompt`): `invalid_query: Missing or invalid
   prompt arguments`, `invalid_query: Unknown prompt`, and `Prompt could not be
@@ -147,6 +152,12 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   target fails (counted in `failed_tables`). The mechanism
   (`config.CITATION_LOCATOR_COLUMNS`) is declared for the two guidance tables
   only.
+- The locator must be a usable link, not merely non-blank: a string that
+  starts with `http://` or `https://` (any case) and has a host with no
+  whitespace. A placeholder (`unavailable`), a relative link, a host-less
+  value or a non-string fails the call or the search target exactly as a
+  blank locator does. Path, query and fragment are not inspected (a space in
+  the path is accepted) and the value is emitted as stored.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one
