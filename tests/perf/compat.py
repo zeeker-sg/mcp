@@ -159,6 +159,11 @@ def check_compatible(
             if not tries or all(tries):
                 errs.append(f"{path}.{kw}[{i}]: no compatible branch in current schema")
                 errs += min(tries, key=len, default=[])  # the closest branch's reasons
+        if kw == "anyOf" and "anyOf" not in old:
+            # an anyOf added to a node that had none must have a branch that
+            # accepts everything the legacy node accepted
+            if not any(not sub(old, nb, f"{path}.anyOf+") for nb in new_branches):
+                errs.append(f"{path}.anyOf: added with no branch accepting the legacy schema")
         if kw != "anyOf":
             # an added allOf branch is an extra constraint; an added oneOf
             # branch can make a valid instance match twice
@@ -192,8 +197,11 @@ def check_compatible(
             errs.append(f"{path}.{name}: legacy property removed")
             continue
         errs += sub(schema, new_props[name], f"{path}.{name}")
-    if isinstance(old_extra, dict):
-        # a legacy value of an added key was validated by the old value schema
+    if old_extra is not False:
+        # On an object that was not closed, a legacy instance may already carry
+        # an added key, with any value the legacy value schema (or nothing)
+        # allowed: the added property must still accept it.
+        legacy_value = old_extra if isinstance(old_extra, dict) else {}
         for name in sorted(set(new_props) - set(old_props)):
-            errs += sub(old_extra, new_props[name], f"{path}.{name}")
+            errs += sub(legacy_value, new_props[name], f"{path}.{name}")
     return errs
