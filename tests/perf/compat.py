@@ -71,7 +71,18 @@ def _deref(node: Any, root: dict) -> Any:
         target: Any = root
         for part in ref[2:].split("/"):
             target = target[part]
-        node = {**{k: v for k, v in node.items() if k != "$ref"}, **target}
+        siblings = {k: v for k, v in node.items() if k != "$ref"}
+        # A keyword beside `$ref` applies TOGETHER with the target (2020-12):
+        # where both set it differently, keep the sibling as an extra allOf
+        # branch instead of letting the target overwrite it (fail closed).
+        clash = {
+            k: v
+            for k, v in siblings.items()
+            if k in target and target[k] != v and k not in _ANNOTATION_KEYS
+        }
+        node = {**siblings, **target}
+        if clash:
+            node["allOf"] = [*node.get("allOf", []), clash]
         seen += 1
     return node
 
