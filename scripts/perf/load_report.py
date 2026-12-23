@@ -67,7 +67,8 @@ the plan fits, 2 when it does not; --from-run recomputes the verdict of a saved
 run file, which it trusts as written):
   0 PASS             --target-url: cold + 1800 s x 50 workers + burst, all classes,
                      every criterion passes, server figures supplied and passing
-                     in-process: every evaluated row passes (OFFLINE MOCK, not the gate)
+                     in-process: the full grid (both rankings, every class, x1 and
+                     x10, 20-300 ms, 50 workers, mixed) passes (OFFLINE MOCK, not the gate)
   1 FAIL             a measured criterion fails
   2                  refused target, plan or input; bad usage
   3 INVALID          not a measurement: stopped early (request budget, HTTP 429,
@@ -75,7 +76,10 @@ run file, which it trusts as written):
                      the steady state shorter than requested
   4 DIAGNOSTIC       ran as asked, but asked for less than the gate (--cold-only, a
                      shorter --duration, fewer than 50 workers, --rate-per-minute,
-                     --max-requests, no burst)
+                     --max-requests, no burst); in-process: no row fails, but the run
+                     covers less than the full grid (--classes, --rankings,
+                     --catalog-sizes, --latencies-ms, --gate-up-to-ms, --concurrency,
+                     --mixed-calls 0); a failing row in such a run is still FAIL
   5 NOT_ESTABLISHED  everything measured passes; a criterion only the server or the
                      operator knows (pool timeouts, RSS, --fresh-server) is unknown
 OFFLINE NUMBERS ARE NOT PRODUCTION EVIDENCE (see evidence/next/capacity-offline.md).
@@ -118,7 +122,6 @@ def run_in_process(a: argparse.Namespace) -> int:
         print("REFUSED: --rankings takes " + ", ".join(capacity.RANKING_LABEL), file=sys.stderr)
         return 2
     classes = capacity.tool_classes(rankings=rankings, query=a.query)
-    total = len(classes)
     if a.classes:
         wanted = [w for w in a.classes.split(",") if w]
         unmatched = [w for w in wanted if not any(w in c.name for c in classes)]
@@ -145,16 +148,11 @@ def run_in_process(a: argparse.Namespace) -> int:
         suite = capacity.run_suite_virtual(classes, **kwargs)
     else:
         suite = asyncio.run(capacity.run_suite(classes, mode="real", **kwargs))
-    if len(classes) < total:
-        suite.notes.append(
-            f"a subset of the tool classes was requested ({len(classes)} of {total}): "
-            "a PASS covers only these classes"
-        )
     print(capacity_report.render_markdown(suite, up_to_ms=a.gate_up_to_ms))
-    ok, _ = capacity_report.verdict(suite, up_to_ms=a.gate_up_to_ms)
+    status, _ = capacity_report.overall(suite, up_to_ms=a.gate_up_to_ms)
     if a.json:
         _write_json(a.json, capacity_report.suite_to_json(suite, up_to_ms=a.gate_up_to_ms))
-    return 0 if ok else 1
+    return capacity_report.exit_code(status)
 
 
 def run_target(a: argparse.Namespace) -> int:

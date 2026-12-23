@@ -422,6 +422,14 @@ failure (the failures are listed): the label says the run cannot decide the gate
 diagnostic run whose few draws missed a class of the mix also stays `DIAGNOSTIC`; in a
 gate-shaped run that is `INVALID`.
 
+The in-process report (no `--target-url`) uses the same codes for three of these verdicts.
+`PASS` (0) needs the full offline grid to pass: both rankings, every class, catalog sizes
+x1 and x10, the 20–300 ms latency grid, 50 workers and the mixed workload. A run that covers
+less (`--classes`, `--rankings`, `--catalog-sizes`, `--latencies-ms`, `--gate-up-to-ms`,
+`--concurrency`, `--mixed-calls 0`) is `DIAGNOSTIC` (4) and lists what it left out. A row
+that fails in such a run makes it `FAIL` (1), not `DIAGNOSTIC`: the in-process report has
+no partial gate to protect, so a measured failure is reported as one.
+
 The steady-state mix is a seeded, unbounded stream (same seed, same requests; constant
 memory), so a soak of any length keeps the mix in the table above. The earlier version drew
 from a list of 100,000 calls and crashed at call 100,001 — about a third of the way into a
