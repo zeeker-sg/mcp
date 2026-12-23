@@ -481,3 +481,35 @@ def test_gate_rejects_each_narrowing_at_every_level(old_frag, new_frag, keyword,
     assert check_compatible(old, old, old, old, "t", output=True) == []
     for output in (True, False):
         assert check_compatible(old, new, old, new, "t", output=output), (keyword, where, output)
+
+
+_V = {"type": "integer", "minimum": 0}
+
+
+@pytest.mark.parametrize(
+    "sibling",
+    [{"minimum": 5}, {"type": "string"}, {"maximum": -1}, {"enum": [1]}],
+    ids=["minimum", "type", "maximum", "enum"],
+)
+def test_gate_rejects_a_narrowing_keyword_beside_a_ref(sibling):
+    """Invariant (R17): a keyword beside `$ref` applies together with the
+    referenced schema (JSON Schema 2020-12), so a narrowing sibling is a
+    narrowing, even where the referenced schema has the same keyword (the
+    sibling must not be overwritten by the target when dereferencing)."""
+
+    def doc(node):
+        return {"type": "object", "properties": {"n": node}, "required": ["n"], "$defs": {"V": _V}}
+
+    old = doc({"$ref": "#/$defs/V"})
+    new = doc({"$ref": "#/$defs/V", **sibling})
+    assert check_compatible(old, old, old, old, "t", output=True) == []
+    for output in (True, False):
+        assert check_compatible(old, new, old, new, "t", output=output), (sibling, output)
+
+
+def test_an_annotation_beside_a_ref_is_not_a_change():
+    """A description beside `$ref` (pydantic writes these) changes nothing."""
+    old = {"type": "object", "properties": {"n": {"$ref": "#/$defs/V"}}, "$defs": {"V": _V}}
+    new = json.loads(json.dumps(old))
+    new["properties"]["n"]["description"] = "a count"
+    assert check_compatible(old, new, old, new, "t", output=True) == []
