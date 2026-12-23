@@ -52,15 +52,25 @@ def normalize_metadata(raw) -> dict:
     `description` and column descriptions strings (each may be absent or
     null). Anything else raises ValueError: a failed refresh, which keeps
     the previous document (stale-on-error) or the config fallbacks and is
-    retried on the next call. Keys the server does not read are not checked.
+    retried on the next call. Only the served databases
+    (config.ALLOWED_DATABASES) are checked, and only the keys read.
     """
     if not isinstance(raw, dict):
         raise ValueError("metadata: document is not an object")
     databases = _or_empty(raw.get("databases"))
     if not isinstance(databases, dict):
         raise ValueError("metadata: databases is not an object")
+    from mcp_zeeker import config
+
     normalized = {}
     for db_name, db_data in databases.items():
+        if not isinstance(db_name, str):
+            raise ValueError("metadata: database name is not a string")
+        if db_name.lower() not in config.ALLOWED_DATABASES:
+            # Never looked up: an odd entry for a database the server does not
+            # serve (or the `*` defaults) must not fail the whole document.
+            normalized[db_name.lower()] = db_data
+            continue
         if not isinstance(db_data, dict):
             raise ValueError("metadata: database entry is not an object")
         if not (_optional_str(db_data, "license") and _optional_str(db_data, "license_url")):
