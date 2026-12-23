@@ -123,6 +123,7 @@ def run(
 ) -> ch.HttpReport:
     monkeypatch.setattr(ch, "_post", server)
     kwargs.setdefault("fresh_server", True)
+    kwargs.setdefault("catalog_x", 1)
     return run_virtual(
         lambda: ch.run_http(None, TARGET, plan, classes=classes, clock=virtual_now, **kwargs)
     )
@@ -439,6 +440,8 @@ def test_the_cli_exit_code_follows_the_verdict(
     argv = [
         "--target-url",
         "https://staging.example.com",
+        "--catalog-size",
+        "1",
         "--fresh-server",
         "--limit-burst",
         "1000",
@@ -491,6 +494,8 @@ def test_the_cli_exits_non_zero_for_incomplete_runs(
     argv = [
         "--target-url",
         "https://staging.example.com",
+        "--catalog-size",
+        "1",
         "--fresh-server",
         "--limit-burst",
         "1000",
@@ -789,6 +794,8 @@ def test_an_unreadable_server_figures_file_on_a_live_run_is_not_a_pass(
     argv = [
         "--target-url",
         "https://staging.example.com",
+        "--catalog-size",
+        "1",
         "--fresh-server",
         "--limit-burst",
         "1000",

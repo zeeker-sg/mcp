@@ -39,8 +39,15 @@ with ≥ 99.5% of calls **complete and correct** (rows and count equal to the re
 a citation on every row, no coverage gap). `FAIL` names any of: p50 ≥ 300, p95 ≥ 1500,
 complete-correct rate < 99.5%, a pool timeout, or an undrained limiter. Cold = fresh caches,
 a burst of 50; warm = caches populated. `refused by design` = the 10× catalog makes the
-all-databases scope exceed the 32-target plan cap, which the server refuses with
-`invalid_query` on purpose (SRCH-1); it is not a failure and not counted.
+all-databases scope exceed the 32-target plan cap, which the server refuses on purpose with
+its fixed over-cap literal (`invalid_query: search scope too broad; …`, SRCH-1); it is not a
+failure and not counted. That is the **only** exempt refusal, and both runners apply the same
+rule (`tests/perf/capacity.py` `is_refused_by_design`): only that class, only at a catalog
+size where the server's own planner exceeds the cap, only with that literal. Any other
+refusal — a blank query's `invalid_query`, any error at 1×, the over-cap literal on another
+scope — fails its class. The `--target-url` runner applies it to the catalog size the
+operator declares with `--catalog-size` (required for a run; an undeclared size exempts
+nothing and cannot pass).
 
 ## What changed in the upstream request counts (Part A)
 
@@ -367,7 +374,7 @@ also in the mock, not only in the server). Treat as a lead for production profil
 ## Operator sizing procedure (UPSTREAM_MAX_CONCURRENCY, direct reserve, admission width)
 
 1. **Measure the upstream, not the connector.** On the staging Datasette, with the connector
-   idle, run `scripts/perf/load_report.py --target-url https://<staging> --cold-only --fresh-server`
+   idle, run `scripts/perf/load_report.py --target-url https://<staging> --cold-only --catalog-size 1 --fresh-server`
    (a diagnostic run: it exits 4, `DIAGNOSTIC`, never as a gate verdict)
    and note `describe_table`/`query_table` single-call latency `L` (one upstream round trip ≈ L)
    and Datasette's `num_sql_threads` `T`. Datasette answers about `T / L` requests per second
@@ -418,23 +425,34 @@ from a list of 100,000 calls and crashed at call 100,001 — about a third of th
 
 1. Restart the staging server; `uv run python scripts/perf/load_report.py --target-url https://<staging> --dry-run`
    (prints the quota arithmetic; refuses production and unmarked hosts, and plans the limits cannot carry).
-2. Cold only, after a restart, if wanted separately: `... --cold-only --fresh-server --json cold.json`
+2. Cold only, after a restart, if wanted separately: `... --cold-only --catalog-size 1 --fresh-server --json cold.json`
    (`DIAGNOSTIC`, exit 4).
-3. The gate run, once per catalog size, right after a restart: `... --duration 1800 --concurrency 50
+3. The gate run, once per catalog size, right after a restart: `... --catalog-size 1` (then `10`) `--duration 1800 --concurrency 50
    --burst 20 --fresh-server --limit-burst N --limit-per-minute N --limit-per-day N --json run.json`
    against an instance that gives the runner its own allowance. Declare `--limit-per-day` with
    headroom over the printed estimate: reaching it stops the run (`INVALID`), as does one HTTP 429.
 4. **Collect the two server-side figures over the run window** (the harness cannot see them):
    - *Upstream pool timeouts.* The server logs one structured `upstream_pool_timeout` event
      (fields `work_class`, `pool_timeouts_total`; no URL or request data) per upstream
-     connection-pool acquisition timeout. Count them between the run's start and end, e.g.
-     `grep -c '"event": "upstream_pool_timeout"' server.log` over that window's log, or take the
-     last minus the first `pool_timeouts_total` if one process ran throughout. No event = 0.
+     connection-pool acquisition timeout. Preferred: pass the server's JSON log covering the
+     run with `--server-log server.log`; the harness counts those events inside the run window
+     it recorded in `run.json` (`window_utc`, widened by 60 s each side for clock skew, which can
+     only add an event, never lose one). By hand: cut the log to the run window and
+     `grep -c '"event": "upstream_pool_timeout"' window.log`, or, if one process ran throughout,
+     take the last in-window `pool_timeouts_total` minus a reading of that counter taken
+     **before** the run started (the last such event before the window; 0 if the log since the
+     process started has none). Do **not** subtract the first in-window event's total from the
+     last: the counter is incremented before each event is logged, so a single timeout would
+     read as zero. Zero is established only by a log that shows the server running in the
+     window (its request records) and no event; an empty, missing or unreadable log leaves the
+     figure unknown (`NOT_ESTABLISHED`), never 0. Give the count once: a `--server-log` and a
+     `pool_timeouts` key together are refused.
    - *Peak RSS.* On the staging host, sample the server process's resident set every 10 s for the
      whole run (`ps -o rss= -p <pid>` prints KiB; or the container's memory metric) and take the
      maximum, in MB.
-   Write them as `server.json`: `{"pool_timeouts": 0, "peak_rss_mb": 182}`.
-5. Combine: `uv run python scripts/perf/load_report.py --from-run run.json --server-metrics server.json --json final.json`
+   Write them as `server.json`: `{"peak_rss_mb": 182}` (with `--server-log`), or
+   `{"pool_timeouts": 0, "peak_rss_mb": 182}` when the count was made by hand.
+5. Combine: `uv run python scripts/perf/load_report.py --from-run run.json --server-log server.log --server-metrics server.json --json final.json`
    (or pass `--server-metrics` to step 3; the file is read after the run). Without it the verdict
    is `NOT_ESTABLISHED`, never `PASS`.
 6. Attach `final.json`, the markdown, the server revision and the two figures' sources to the gate

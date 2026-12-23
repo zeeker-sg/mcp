@@ -14,6 +14,7 @@ from tests.perf.capacity import (
     GATE_P50_MS,
     GATE_P95_MS,
     GATE_RSS_MB,
+    SCOPE_CAPPED_AT_GROWTH,
     GateRow,
     RunResult,
     Suite,
@@ -51,6 +52,32 @@ def verdict(suite: Suite, *, up_to_ms: float | None = None) -> tuple[bool, list[
     why: list[str] = []
     if not rows:
         why.append("no class/phase row was evaluated: nothing was measured against the gate")
+    # Defence in depth for the shared refusal rule: only the over-cap scope at a
+    # grown catalog may be exempt; any other exemption is a failure of its class.
+    wrongly_exempt = sorted(
+        {
+            r.cls
+            for r in results
+            if r.refused_by_design
+            and not (r.catalog_x > 1 and r.cls.split("@")[0] == SCOPE_CAPPED_AT_GROWTH)
+        }
+    )
+    if wrongly_exempt:
+        why.append("refusals exempted outside the over-cap scope: " + ", ".join(wrongly_exempt))
+    # Every requested class ran at every requested size and latency (or is the
+    # one expected refusal): a subset that ran cannot pass for the whole request.
+    ran = {(r.cls, r.catalog_x, round(r.latency_ms, 6)) for r in suite.results}
+    missing = sorted(
+        {
+            name
+            for name in suite.requested_classes
+            for size in suite.catalog_sizes
+            for lat in suite.latencies_ms
+            if (up_to_ms is None or lat <= up_to_ms) and (name, size, round(lat, 6)) not in ran
+        }
+    )
+    if missing:
+        why.append("requested classes that did not run: " + ", ".join(missing))
     if failing:
         classes = sorted({r.cls for r in failing})
         why.append(
@@ -206,6 +233,7 @@ def render_markdown(suite: Suite, *, up_to_ms: float | None = None) -> str:
         f"## Verdict: {'PASS' if ok else 'FAIL'}",
     ]
     out += [f"- {w}" for w in why]
+    out += [f"- note: {n}" for n in suite.notes]
     out.append(f"- {CAVEAT}")
     return "\n".join(out)
 
@@ -235,4 +263,5 @@ def suite_to_json(suite: Suite, *, up_to_ms: float | None = None) -> dict[str, A
         "browse": suite.browse,
         "passed": ok,
         "reasons": why,
+        "notes": list(suite.notes),
     }

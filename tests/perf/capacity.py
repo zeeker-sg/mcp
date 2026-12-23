@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import math
 import os
 import random
@@ -42,6 +43,13 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from mcp_zeeker import config
+from mcp_zeeker.core.search_plan import (
+    ScopeProblem,
+    ScopeRejected,
+    UnknownDatabase,
+    build_search_plan,
+)
+from mcp_zeeker.core.visibility import _INVALID_SCOPE_MESSAGES
 from tests.perf.catalog_upstream import (
     CatalogUpstream,
     add_synthetic_tables,
@@ -163,7 +171,7 @@ FIXTURE_DB = "pdpc"
 FIXTURE_TABLE = "enforcement_decisions"
 FIXTURE_COLLECTION = "judgments"
 FIXTURE_FETCH_URL = f"https://example.test/{FIXTURE_DB}/{FIXTURE_TABLE}/0"
-RANKING_LABEL = {"legacy": "legacy", "bm25_rrf": "ranked"}
+RANKING_LABEL = {"legacy": "legacy", "bm25": "bm25", "bm25_rrf": "ranked"}
 
 
 def searchable_collections(catalog=None, limit: int = 9) -> list[str]:
@@ -259,6 +267,78 @@ MIXED_WEIGHTS = {
 # Searches the plan cap refuses by design once the catalog is grown (the
 # unrelated tables live in databases such a scope names).
 SCOPE_CAPPED_AT_GROWTH = "search_all_databases"
+# The one refusal that is "by design": the server's fixed over-cap scope literal
+# (SRCH-1, `core/visibility.py`), read from the server, never copied.
+SCOPE_TOO_BROAD_TEXT = _INVALID_SCOPE_MESSAGES[ScopeProblem.TOO_BROAD]
+
+
+def plan_exceeds_cap(cls: ToolClass, multiplier: int) -> bool:
+    """Whether the server's own planner rejects `cls`'s scope as too broad on
+    the catalog grown to `multiplier` (the same build the in-process and the
+    HTTP fixtures serve). Only a real over-cap plan makes a refusal expected."""
+    if cls.kind != "search":
+        return False
+    grown, _ = grow_catalog(config.CATALOG, multiplier)
+    values: dict[str, Any] = {"SEARCH_RANKING": cls.ranking} if cls.ranking else {}
+    with patched_config(**values):
+        passages = config.passage_search_enabled()
+    try:
+        build_search_plan(
+            grown,
+            databases=cls.args.get("databases"),
+            collections=cls.args.get("collections"),
+            allowed_databases=config.ALLOWED_DATABASES,
+            passages=passages,
+            max_targets=config.SEARCH_MAX_PLAN_TARGETS,
+            denylist=config.SEARCH_DENYLIST_PATTERNS,
+        )
+    except ScopeRejected as exc:
+        return exc.problem is ScopeProblem.TOO_BROAD
+    except UnknownDatabase:
+        return False
+    return False
+
+
+def expected_refusal(cls: ToolClass, catalog_x: int | None) -> str | None:
+    """The one refusal text that is by design for `cls` at catalog size
+    `catalog_x`, or None (then EVERY refusal of `cls` is a failure).
+
+    Only the all-databases search, only on a grown catalog (> 1x) where the
+    planner really exceeds the cap, and only with the over-cap scope literal.
+    An undeclared size (None) exempts nothing."""
+    if (
+        catalog_x is None
+        or catalog_x <= 1
+        or cls.kind != "search"
+        or cls.name.split("@")[0] != SCOPE_CAPPED_AT_GROWTH
+        or not plan_exceeds_cap(cls, catalog_x)
+    ):
+        return None
+    return SCOPE_TOO_BROAD_TEXT
+
+
+_TOOL_ERROR_PREFIX = re.compile(r"^Error calling tool '[^']*': ")
+# Over HTTP the server's error middleware appends the request's correlation ID.
+_REQUEST_ID_SUFFIX = re.compile(r" \[request_id: [0-9a-f]+\]$")
+
+
+def error_literal(text: str) -> str:
+    """The server's fixed error literal inside a tool-error text: without the
+    in-memory client's prefix or the HTTP transport's request-ID suffix."""
+    return _REQUEST_ID_SUFFIX.sub("", _TOOL_ERROR_PREFIX.sub("", text, count=1), count=1)
+
+
+def is_refused_by_design(cls: ToolClass, raw: Raw | BaseException, catalog_x: int | None) -> bool:
+    """THE shared scope-rejection rule of both capacity runners (in-process
+    and HTTP): a response counts as "refused by design" only when it is the
+    one expected refusal for this class at this catalog size, with exactly the
+    expected text. Any other refusal (a blank query's `invalid_query`, any
+    error at 1x, another scope literal, a capacity refusal, a transport error)
+    is not exempt and is measured, so it fails its class."""
+    expected = expected_refusal(cls, catalog_x)
+    if expected is None or not isinstance(raw, Raw) or raw.transport_error or not raw.is_error:
+        return False
+    return error_literal(raw.text) == expected
 
 
 def _mix_members(classes: Sequence[ToolClass]) -> tuple[dict[str, ToolClass], list[str]]:
@@ -333,7 +413,35 @@ def identity(cls: ToolClass, raw: Raw) -> frozenset:
     if cls.tool in ("query_table", "fetch"):
         col = _url_column(cls.args)
         return frozenset(r.get(col) for r in rows)
-    return frozenset((r.get("database"), r.get("table"), r.get("url")) for r in rows)
+    # A multiset of evidence keys: two distinct records may share database,
+    # table AND url (R15), so a set of (database, table, url) would hide one.
+    return frozenset(Counter(_evidence_key(r) for r in rows).items())
+
+
+# Fields that rank a hit but do not make it a different hit.
+SCORE_FIELDS = frozenset({"_score", "_fused_score"})
+# Fields that differ between two calls for the same hit (the per-call
+# retrieval time inside the citation); compared within one response, never
+# across responses.
+_PER_CALL_FIELDS = ("_citation",)
+
+
+def hit_key(row: dict) -> str:
+    """The search contract's identity of one hit, inside one response: every
+    caller-visible field except the score. Two rows are the same hit only when
+    this is equal (canonical JSON: rows hold unhashable values)."""
+    return json.dumps(
+        {k: v for k, v in row.items() if k not in SCORE_FIELDS}, sort_keys=True, default=str
+    )
+
+
+def _evidence_key(row: dict) -> str:
+    """`hit_key` minus what changes per call: comparable ACROSS responses."""
+    return json.dumps(
+        {k: v for k, v in row.items() if k not in SCORE_FIELDS and k not in _PER_CALL_FIELDS},
+        sort_keys=True,
+        default=str,
+    )
 
 
 def coverage_gap(raw: Raw) -> str | None:
@@ -380,8 +488,11 @@ def invariants(cls: ToolClass, raw: Raw) -> list[str]:
         if cls.tool == "search":
             if any(not r.get("url") for r in rows):
                 problems.append("a search row without a url")
-            urls = [r.get("url") for r in rows]
-            if len(set(urls)) != len(urls):
+            # Distinct evidence may share a URL (a judgment, its case summary
+            # and an issue; two records of one table): a duplicate is the same
+            # hit in every caller-visible field but the score.
+            keys = [hit_key(r) for r in rows]
+            if len(set(keys)) != len(keys):
                 problems.append("duplicate search rows")
             if len(rows) > cls.args.get("limit", 20):
                 problems.append("more rows than the limit")
@@ -425,7 +536,7 @@ def classify(cls: ToolClass, raw: Raw | BaseException, ref: Reference | None, ms
     if raw.transport_error:
         return Outcome("errored", raw.transport_error, latency_ms=ms)
     if raw.is_error:
-        if raw.text in REFUSAL_TEXTS:
+        if error_literal(raw.text) in REFUSAL_TEXTS:
             return Outcome("refused", "upstream_unavailable", latency_ms=ms)
         return Outcome("errored", error_code(raw.text), latency_ms=ms)
     if cls.kind == "search" and coverage_gap(raw):
@@ -810,10 +921,18 @@ async def reference_stage(
             warm_res = await env.client.call_tool(cls.tool, cls.args, raise_on_error=False)
             warm_requests = len(env.upstream.seen)
             raw = raw_from_result(warm_res)
-            by_design = (
-                cls.kind == "search" and raw.is_error and error_code(raw.text) == "invalid_query"
+            cold_raw = raw_from_result(cold_res)
+            # One shared rule (`is_refused_by_design`): exempt only the expected
+            # over-cap refusal, on BOTH calls. Anything else is a reference failure
+            # (the problem names the error code only, never the query).
+            by_design = is_refused_by_design(cls, raw, multiplier) and is_refused_by_design(
+                cls, cold_raw, multiplier
             )
             ref, problems = (None, []) if by_design else make_reference(cls, raw)
+            if not by_design and raw.is_error:
+                problems = [f"the reference call was refused ({error_code(raw.text)})"]
+            elif not by_design and expected_refusal(cls, multiplier) is not None:
+                ref, problems = None, ["expected the over-cap scope refusal, got an answer"]
             plan_targets = None
             if cls.kind == "search" and not raw.is_error and not by_design:
                 probe = await env.client.call_tool(
@@ -1009,6 +1128,8 @@ class Suite:
     browse: dict[int, dict] = field(default_factory=dict)
     catalog_counts: dict[int, dict] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    # The classes asked for: the verdict checks that each ran at every size and latency.
+    requested_classes: list[str] = field(default_factory=list)
 
 
 async def run_suite(
@@ -1025,6 +1146,7 @@ async def run_suite(
     progress: Callable[[str], None] | None = None,
 ) -> Suite:
     suite = Suite(mode, concurrency, list(latencies_ms), list(catalog_sizes))
+    suite.requested_classes = [c.name for c in classes]
     say = progress or (lambda _m: None)
     for size in catalog_sizes:
         grown, _ = grow_catalog(config.CATALOG, size)

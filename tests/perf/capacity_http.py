@@ -37,8 +37,9 @@ import json
 import math
 import re
 import time
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 import httpx
@@ -58,7 +59,10 @@ from tests.perf.capacity import (
     ToolClass,
     _mix_members,
     classify,
+    error_code,
+    expected_refusal,
     gate_row,
+    is_refused_by_design,
     make_reference,
     mixed_stream,
     tool_classes,
@@ -235,6 +239,14 @@ def plan_quota(
     burst_requests: int,
     limits: Limits,
 ) -> QuotaPlan:
+    rate_per_minute = check_rate(rate_per_minute)
+    if (
+        isinstance(duration_s, bool)
+        or not isinstance(duration_s, (int, float))
+        or not math.isfinite(duration_s)
+        or duration_s < 0
+    ):
+        raise BadRate("the steady-state duration must be a finite number of seconds >= 0")
     return QuotaPlan(
         concurrency,
         duration_s,
@@ -310,8 +322,58 @@ def parse_response(status: int, content_type: str, body: str) -> Raw:
 # -- pacing ---------------------------------------------------------------------------
 
 
+class BadRate(ValueError):
+    """A pacing rate or duration that is not a finite number in range."""
+
+
+def check_rate(per_minute: float | None) -> float | None:
+    """None (closed loop, unpaced) or a finite rate > 0. Zero, negative, NaN and
+    infinite rates are refused: none of them is a pace, and a falsy rate used
+    to switch pacing off silently."""
+    if per_minute is None:
+        return None
+    if (
+        isinstance(per_minute, bool)
+        or not isinstance(per_minute, (int, float))
+        or not math.isfinite(per_minute)
+        or per_minute <= 0
+    ):
+        raise BadRate("the steady-state rate must be a finite number of calls per minute > 0")
+    return float(per_minute)
+
+
+async def sleep_unless_stopped(
+    delay: float, stop: asyncio.Event, sleep: Callable[[float], Awaitable[None]]
+) -> bool:
+    """Sleep `delay` with the injected `sleep`, or until `stop` is set, whichever
+    comes first. True if the sleep ran out with `stop` still clear."""
+    if stop.is_set():
+        return False
+    if delay <= 0:
+        return True
+    sleeper = asyncio.ensure_future(sleep(delay))
+    stopper = asyncio.ensure_future(stop.wait())
+    try:
+        await asyncio.wait({sleeper, stopper}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for t in (sleeper, stopper):
+            if not t.done():
+                t.cancel()
+        await asyncio.gather(sleeper, stopper, return_exceptions=True)
+    return not stop.is_set()
+
+
 class Pacer:
-    """Spaces calls at a fixed rate across all workers (never faster)."""
+    """Hands out send slots for the steady state, shared by all workers.
+
+    Invariant (R14): no slot at or after `deadline`, and in a paced run no more
+    than `budget` slots (the plan's `steady_requests`), so a paced steady state
+    never sends after its window and never sends more than the rate allows
+    (sent <= planned), whatever the number of workers. A slot is reserved only
+    when it fits; a wait for it is interrupted by `stop`; and the clock is read
+    again after the wait. Unpaced (rate None): slots are immediate, only the
+    deadline applies (a closed loop's count is an estimate, not a bound).
+    """
 
     def __init__(
         self,
@@ -319,19 +381,42 @@ class Pacer:
         *,
         clock: Callable[[], float] = time.perf_counter,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        deadline: float = math.inf,
+        budget: int | None = None,
     ) -> None:
-        self._gap = 60.0 / per_minute if per_minute else 0.0
+        rate = check_rate(per_minute)
+        self._gap = 60.0 / rate if rate is not None else 0.0
         self._clock, self._sleep = clock, sleep
-        self._next = 0.0
+        self._deadline = deadline
+        self._budget = budget if rate is not None else None
+        self._next: float | None = None
+        self.reserved = 0
 
-    async def wait(self) -> None:
-        if not self._gap:
-            return
+    def reserve(self) -> float | None:
+        """The next free slot (absolute clock time), or None if none fits."""
         now = self._clock()
-        slot = max(self._next, now)
+        slot = now if self._next is None else max(self._next, now)
+        if slot >= self._deadline:
+            return None
+        if self._budget is not None:
+            if self.reserved >= self._budget:
+                return None
+        self.reserved += 1
         self._next = slot + self._gap
-        if slot > now:
-            await self._sleep(slot - now)
+        return slot
+
+    async def wait(self, stop: asyncio.Event | None = None) -> bool:
+        """Wait for this worker's slot. False: no slot fits (window over, rate
+        spent) or the run was stopped meanwhile; the caller must not send."""
+        stop = stop or asyncio.Event()
+        if stop.is_set():
+            return False
+        slot = self.reserve()
+        if slot is None:
+            return False
+        if not await sleep_unless_stopped(slot - self._clock(), stop, self._sleep):
+            return False
+        return self._clock() < self._deadline
 
 
 # -- the gate's scope and the server's own figures --------------------------------------
@@ -365,7 +450,11 @@ class ServerFigures:
     """What only the server can know, for --target-url runs (operator-supplied).
 
     pool_timeouts  number of `upstream_pool_timeout` events the staging server logged
-                   during the run (or the delta of their `pool_timeouts_total`)
+                   inside the run window (`pool_timeouts_from_log` counts them), or the
+                   last in-window `pool_timeouts_total` minus a reading of that counter
+                   taken BEFORE the run started. Never the last minus the first
+                   in-window event: the counter is incremented before each event is
+                   logged, so a single timeout would count as zero.
     peak_rss_mb    the server process's peak resident set during the run, in MB
     None = not supplied = unknown: the criterion is not established.
     """
@@ -405,6 +494,15 @@ class ServerFigures:
 
     def to_dict(self) -> dict:
         return {"pool_timeouts": self.pool_timeouts, "peak_rss_mb": self.peak_rss_mb}
+
+    def with_pool_timeouts(self, count: int | None) -> ServerFigures:
+        """These figures with the pool-timeout count from the server log. Given
+        twice (a figures file AND a log) is refused: one source per figure."""
+        if self.pool_timeouts is not None:
+            raise BadServerFigures(
+                "pool_timeouts given twice (--server-metrics and --server-log): give one"
+            )
+        return replace(self, pool_timeouts=count)
 
 
 @dataclass(frozen=True)
@@ -458,14 +556,86 @@ class Findings:
         return cls(*(tuple(data[k]) for k in keys))
 
 
+POOL_TIMEOUT_EVENT = "upstream_pool_timeout"
+
+
+def _record_time(record: dict) -> float | None:
+    stamp = record.get("timestamp")
+    if not isinstance(stamp, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.timestamp()
+
+
+def pool_timeouts_from_log(
+    lines: Iterable[str],
+    *,
+    start: float | None = None,
+    end: float | None = None,
+    slack_s: float = 60.0,
+) -> int | None:
+    """Count the server's `upstream_pool_timeout` events inside the run window.
+
+    `lines` is the staging server's structured JSON log (one record per line, as
+    `core/logging.py` renders it). `start`/`end` are the run window in UTC epoch
+    seconds (recorded in the run file); without them every record counts (the
+    operator cut the log to the window). The window is widened by `slack_s` on
+    both sides for clock skew between the runner and the server: that can only
+    count an extra event, never miss one.
+
+    Returns the count of events, or None when the log shows NO server record at
+    all inside the window: no telemetry is unknown, never zero. An event whose
+    time cannot be read is counted (fail safe).
+    """
+    lo = None if start is None else start - slack_s
+    hi = None if end is None else end + slack_s
+    records = events = 0
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or "event" not in record:
+            continue
+        at = _record_time(record)
+        is_event = record.get("event") == POOL_TIMEOUT_EVENT
+        if at is None:
+            if is_event:
+                records += 1
+                events += 1
+            continue
+        if (lo is not None and at < lo) or (hi is not None and at > hi):
+            continue
+        records += 1
+        events += is_event
+    return events if records else None
+
+
+def load_pool_timeouts_from_log(
+    path: str, *, start: float | None, end: float | None, slack_s: float = 60.0
+) -> int | None:
+    """`pool_timeouts_from_log` over a file; an unreadable file is BadServerFigures."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return pool_timeouts_from_log(f, start=start, end=end, slack_s=slack_s)
+    except OSError as exc:
+        raise BadServerFigures(f"cannot read the server log ({type(exc).__name__})") from None
+
+
 def server_findings(server: ServerFigures) -> Findings:
     """The criteria only the server can answer: zero upstream pool timeouts and
     RSS below the gate. Missing = unknown, never assumed to pass."""
     failed, unknown = [], []
     if server.pool_timeouts is None:
         unknown.append(
-            "server-side upstream pool timeouts not supplied (count the server's "
-            "`upstream_pool_timeout` events over the run; --server-metrics)"
+            "server-side upstream pool timeouts not supplied or no server telemetry in the "
+            "run window (count the server's `upstream_pool_timeout` events inside the run "
+            "window: --server-log, or --server-metrics)"
         )
     elif server.pool_timeouts:
         failed.append(f"server logged {server.pool_timeouts} upstream pool timeouts (gate: zero)")
@@ -506,19 +676,28 @@ class HttpReport:
     steady_elapsed_s: float = 0.0
     steady_required: tuple[str, ...] = ()
     burst_sent: int = 0
+    burst_skipped_for: str | None = None
     harness_error: str | None = None
     server: ServerFigures = field(default_factory=ServerFigures)
+    # The catalog size the staging instance serves, as DECLARED by the operator
+    # (None: undeclared, so no refusal is exempt and the verdict cannot pass).
+    catalog_x: int | None = None
+    # Classes whose cold call was the one expected refusal (`is_refused_by_design`).
+    refused_by_design: tuple[str, ...] = ()
+    # The run window in UTC epoch seconds (wall clock), for counting server events.
+    window_start: float | None = None
+    window_end: float | None = None
 
     def gate_rows(self) -> list[GateRow]:
         rows = []
         for phase, stats in (("cold", self.cold), ("steady", self.steady), ("burst", self.burst)):
             for name, s in stats.items():
-                if not s.n:
+                if not s.n or name in self.refused_by_design:
                     continue
                 rows.append(
                     gate_row(
                         name,
-                        1,
+                        self.catalog_x or 0,
                         0.0,
                         phase,
                         s,
@@ -563,7 +742,7 @@ class HttpReport:
         if plan.burst_requests > 0 and self.burst_sent < plan.burst_requests:
             invalid.append(
                 f"{self.burst_sent} of the {plan.burst_requests} burst requests were sent"
-                + ("" if self.burst else " (no search class had a valid reference)")
+                + (f" ({self.burst_skipped_for})" if self.burst_skipped_for else "")
             )
 
         diagnostic: list[str] = []
@@ -597,6 +776,11 @@ class HttpReport:
             f"{r.cls}/{r.phase}: " + "; ".join(r.reasons) for r in self.gate_rows() if not r.passed
         ]
         unknown = []
+        if self.catalog_x is None:
+            unknown.append(
+                "the catalog size of the target was not declared (--catalog-size): the gate "
+                "needs one run per catalog size, and no refusal can be judged expected"
+            )
         if not self.fresh_server_declared:
             unknown.append(
                 "the server was not declared freshly restarted (--fresh-server): the cold rows "
@@ -641,11 +825,16 @@ async def run_http(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     query: str = "retention",
     seed: int = 0,
+    catalog_x: int | None = None,
+    wall: Callable[[], float] = time.time,
 ) -> HttpReport:
     """Cold samples, then a steady mixed run, then a search burst. Stops at the
     first HTTP 429, at `max_requests` (default: the declared per-day limit) or at a
     harness error; never retries. Every way it stops is recorded for the verdict."""
-    report = HttpReport(target.base_url, plan, fresh_server, max_requests=max_requests)
+    report = HttpReport(
+        target.base_url, plan, fresh_server, max_requests=max_requests, catalog_x=catalog_x
+    )
+    report.window_start = wall()
     budget = max_requests if max_requests is not None else plan.limits.per_day
     counter = {"n": 0, "id": 0}
     stop = asyncio.Event()
@@ -659,7 +848,12 @@ async def run_http(
         report.stopped_for = report.stopped_for or "harness error"
         stop.set()
 
-    async def one(cls: ToolClass, into: dict[str, PhaseStats]) -> Outcome | None:
+    async def one(
+        cls: ToolClass, into: dict[str, PhaseStats], *, deadline: float | None = None
+    ) -> Outcome | None:
+        # The clock is read again immediately before every send (R14).
+        if deadline is not None and clock() >= deadline:
+            return None
         if stop.is_set() or counter["n"] >= budget:
             if not stop.is_set():
                 report.stopped_for = report.stopped_for or "request budget reached"
@@ -694,14 +888,28 @@ async def run_http(
             started = clock()
             raw = await _post(client, target, cls, next_id())
             ms = (clock() - started) * 1000
-            ref, problems = (
-                make_reference(cls, raw)
-                if isinstance(raw, Raw) and not raw.transport_error
-                else (None, ["transport failure"])
-            )
+            # The shared rule of both runners (capacity.is_refused_by_design).
+            by_design = is_refused_by_design(cls, raw, catalog_x)
+            if by_design:
+                ref, problems = None, []
+            elif not isinstance(raw, Raw) or raw.transport_error:
+                ref, problems = None, ["transport failure"]
+            elif raw.is_error:
+                ref, problems = None, [f"the reference call was refused ({error_code(raw.text)})"]
+            elif expected_refusal(cls, catalog_x) is not None:
+                ref, problems = None, ["expected the over-cap scope refusal, got an answer"]
+            else:
+                ref, problems = make_reference(cls, raw)
             report.references[cls.name] = ref
             report.reference_problems[cls.name] = problems
-            report.cold.setdefault(cls.name, PhaseStats()).add(classify(cls, raw, ref, ms))
+            outcome = (
+                Outcome("refused", "by_design", latency_ms=ms)
+                if by_design
+                else classify(cls, raw, ref, ms)
+            )
+            report.cold.setdefault(cls.name, PhaseStats()).add(outcome)
+            if by_design:
+                report.refused_by_design += (cls.name,)
             done.append(cls)
             if isinstance(raw, Raw) and raw.transport_error == "rate_limited":
                 report.throttled = True
@@ -725,24 +933,36 @@ async def run_http(
     mix = mixed_stream(runnable, seed)
     report.steady_required = tuple(c.name for c in _mix_classes(runnable))
     if report.steady_required and plan.duration_s > 0 and not stop.is_set():
-        pacer = Pacer(plan.rate_per_minute, clock=clock, sleep=sleep)
         started = clock()
         end = started + plan.duration_s
+        pacer = Pacer(
+            plan.rate_per_minute,
+            clock=clock,
+            sleep=sleep,
+            deadline=end,
+            budget=plan.steady_requests,
+        )
         report.steady_ran = True
 
         async def worker() -> None:
             try:
-                while clock() < end and not stop.is_set():
-                    await pacer.wait()
-                    await one(next(mix), report.steady)
+                while not stop.is_set() and await pacer.wait(stop):
+                    await one(next(mix), report.steady, deadline=end)
             except Exception as exc:  # noqa: BLE001 — reported as INVALID
                 failed(exc)
 
         await asyncio.gather(*(worker() for _ in range(plan.concurrency)))
+        # A paced run can spend its slots before the window ends: the phase
+        # still lasts the window (interrupted by a stop), it just sends nothing.
+        await sleep_unless_stopped(end - clock(), stop, sleep)
         report.steady_elapsed_s = clock() - started
 
     # 3. burst: search-heavy, all at once, reported on its own.
     searches = [c for c in runnable if c.kind == "search"]
+    if plan.burst_requests and stop.is_set():
+        report.burst_skipped_for = f"skipped: the run had stopped ({report.stopped_for})"
+    elif plan.burst_requests and not searches:
+        report.burst_skipped_for = "skipped: no search class had a valid reference"
     if searches and plan.burst_requests and not stop.is_set():
         burst_calls = [searches[i % len(searches)] for i in range(plan.burst_requests)]
         results = await asyncio.gather(
@@ -752,8 +972,11 @@ async def run_http(
             if isinstance(res, Exception):
                 failed(res)
         report.burst_sent = sum(s.n for s in report.burst.values())
+        if report.burst_sent < plan.burst_requests and report.stopped_for:
+            report.burst_skipped_for = f"cut short: the run stopped ({report.stopped_for})"
 
     report.requests_sent = counter["n"]
+    report.window_end = wall()
     return report
 
 
@@ -793,6 +1016,14 @@ def render_http_markdown(report: HttpReport) -> str:
         "",
         f"- target {report.target}; {report.requests_sent:,} requests sent; "
         f"stopped for: {report.stopped_for or 'nothing (ran as requested)'}",
+        "- catalog size of the target (declared): "
+        + ("NOT DECLARED" if report.catalog_x is None else f"x{report.catalog_x}")
+        + (
+            "; refused by design (the over-cap scope literal): "
+            + ", ".join(report.refused_by_design)
+            if report.refused_by_design
+            else ""
+        ),
         f"- requested: cold samples of {len(report.requested_classes)} classes, "
         f"{plan.concurrency} workers for {plan.duration_s:g} s"
         + (f" paced at {plan.rate_per_minute:g}/min" if plan.rate_per_minute is not None else "")
@@ -829,10 +1060,15 @@ def render_http_markdown(report: HttpReport) -> str:
         for name, s in stats.items():
             g = rows.get((name, phase))
             errs = ", ".join(f"{k}:{v}" for k, v in sorted(s.errored.items())) or "0"
+            mark = (
+                "refused by design"
+                if name in report.refused_by_design
+                else ("PASS" if g and g.passed else "FAIL")
+            )
             lines.append(
                 f"| {name} | {phase} | {s.n} | {s.complete} | {s.incorrect} | {s.partial} | "
                 f"{s.refused} | {errs} | {s.p50_ms:.0f} / {s.p95_ms:.0f} / {s.max_ms:.0f} | "
-                f"{s.pool_timeouts} | {'PASS' if g and g.passed else 'FAIL'} |"
+                f"{s.pool_timeouts} | {mark} |"
             )
     lines += ["", f"## Verdict: {status}", f"- {VERDICT_MEANING[status]}"]
     lines += [f"- {r}" for r in reasons]
