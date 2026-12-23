@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Fixed — IPv6 clients could share a rate-limit bucket
+
+The rate limiter read the client address from `X-Forwarded-For` by treating
+any entry containing a colon as `host:port` and cutting it at the last colon.
+An unbracketed IPv6 address such as `2001:db8::b` was therefore keyed as
+`2001:db8:`, so IPv6 clients that differ only in the last group shared one
+bucket and one client's requests counted against another's. Entries are now
+identified with `ipaddress`: a port is removed only from `v4:port` and
+`[v6]:port`, and an IPv6 address is kept whole.
+
+A valid address is also keyed in one canonical spelling (lower case,
+compressed; an IPv4-mapped IPv6 address as its IPv4 address), so the same
+client cannot land in two buckets because a proxy wrote it differently. The
+request logger now parses the entry the same way, so `ip_prefix` is the real
+network prefix for `v4:port` and `[v6]:port` entries where it used to be
+`_invalid`. Limits, the 429 body and `/healthz` are unchanged, and logs still
+carry only the truncated prefix.
+
 ### Fixed — GET /mcp/ status probe 405'd on Starlette 1.10; status body advertised the stale 2025-06-18 protocol
 
 The lightweight GET /mcp/ status JSON (for clients that probe the endpoint
