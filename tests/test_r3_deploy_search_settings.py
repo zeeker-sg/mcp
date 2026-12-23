@@ -31,7 +31,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "ZEEKER_FULL_ACCESS_TOKEN"
-RANKING_LINE = "SEARCH_RANKING: ${SEARCH_RANKING:-}"
+# The pass-through line itself, not a mention of it in a comment.
+RANKING_LINE = re.compile(r"^\s+SEARCH_RANKING: \$\{SEARCH_RANKING:-\}\s*$", re.MULTILINE)
 # How an image that predates this change reads the variable: "" is a value.
 LITERAL_READ = 'os.getenv("SEARCH_RANKING", "bm25_rrf"'
 
@@ -47,7 +48,7 @@ def test_compose_passes_the_newsroom_order_through() -> None:
 
 def test_compose_does_not_hand_an_empty_ranking_to_an_image_that_reads_it_literally() -> None:
     compose = _compose()
-    if RANKING_LINE not in compose:
+    if not RANKING_LINE.search(compose):
         return  # not passed through: the pinned image keeps its own default
     sha = re.search(r"image: ghcr\.io/zeeker-sg/mcp:([0-9a-f]{40})", compose).group(1)
     shown = subprocess.run(

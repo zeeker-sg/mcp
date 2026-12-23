@@ -81,12 +81,21 @@ route, below).
   unchanged (the table API never ranked by the index). Whether BM25's length normalisation
   over withheld text is acceptable is a data steward's decision; `date` is the setting that
   removes it. Migration note 11.
-  `docker-compose.yml` now passes `SEARCH_WITHHELD_TABLE_ORDER` and `SEARCH_RANKING` through
-  from the host `.env` (third review): before, neither could be set in the production
-  deployment, so there was no way to choose `date` or to go back to `legacy` without a new
-  image. An empty or blank `SEARCH_RANKING` now means "unset" (ranked with the owner token,
-  `legacy` without it); before, an empty value read as "not legacy" and selected the
-  owner-only SQL path. Surrounding spaces are dropped. `.env.example` documents both.
+  `docker-compose.yml` now passes `SEARCH_WITHHELD_TABLE_ORDER` through from the host `.env`
+  (third review): before, it could not be set in the production deployment. An image that
+  does not know the variable ignores it.
+  `SEARCH_RANKING` is not passed through yet (found in verification). Compose hands an unset
+  host variable to the container as an empty string, and the image pinned in the same file
+  reads an empty `SEARCH_RANKING` literally: neither `legacy` nor `bm25_rrf`, which would
+  turn fusion off with the owner token and select the owner-only SQL path without it. In
+  this code the setting can no longer select a ranking by accident: case and surrounding
+  spaces are ignored, and an empty, blank or unrecognised value reads as unset (ranked with
+  the owner token, `legacy` without it). Before, `""`, `LEGACY` or a typo all read as "not
+  legacy". **Release step:** add `SEARCH_RANKING: ${SEARCH_RANKING:-}` to
+  `docker-compose.yml` in the same commit that moves the image pin to a build containing
+  this change; `tests/test_r3_deploy_search_settings.py` fails if the line is added while
+  the pinned image still reads an empty value literally. Until then there is no
+  Compose-level way back to `legacy`.
   If the index gains any column that is not declared, or loses the title, the feed's search
   channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 
