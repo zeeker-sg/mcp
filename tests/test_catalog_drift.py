@@ -127,6 +127,60 @@ def test_compute_drift_names_each_kind() -> None:
     assert bool(drift)
 
 
+def _hide(payload: dict, table: str) -> dict:
+    payload = copy.deepcopy(payload)
+    hits = [t for t in payload["tables"] if t["name"] == table]
+    assert hits, table
+    for t in hits:
+        t["hidden"] = True
+    return payload
+
+
+def test_compute_drift_reports_a_declared_table_hidden_upstream() -> None:
+    """Review comment 14: flag-only change — `judgments.hidden` flips to true.
+    Runtime access closes; the daily check must say so (unavailable)."""
+    clean = compute_drift(config.CATALOG, _DB, _clean_payload()["tables"], hidden_columns_for)
+    assert not clean
+    payload = _hide(_clean_payload(), "judgments")
+    drift = compute_drift(config.CATALOG, _DB, payload["tables"], hidden_columns_for)
+    assert bool(drift)
+    assert "judgments" in drift.missing_tables
+    # Hiding the parent closes its record and passage channels too.
+    assert {"judgments:record", "judgments:passage"} <= set(drift.missing_indexes)
+    assert drift.undeclared_tables == ()
+
+
+def test_compute_drift_reports_a_hidden_passage_backing_table() -> None:
+    """Review comment 14: flag-only change on the passage backing table."""
+    payload = _hide(_clean_payload(), "judgments_fragments")
+    drift = compute_drift(config.CATALOG, _DB, payload["tables"], hidden_columns_for)
+    assert bool(drift)
+    assert "judgments_fragments" in drift.missing_tables
+    assert "judgments:passage" in drift.missing_indexes
+    assert "judgments:record" not in drift.missing_indexes
+
+
+async def test_hidden_table_drift_event_is_counts_only() -> None:
+    logs = await _refresh_with([_hide(_clean_payload(), "judgments")])
+    events = [e for e in logs if e["event"] == "catalog_drift"]
+    assert len(events) == 1
+    assert set(events[0]) - {"event", "log_level"} == set(config.CATALOG_DRIFT_FIELDS)
+    assert events[0]["missing_tables"] >= 1
+    assert "judgments" not in json.dumps(
+        {k: v for k, v in events[0].items() if k not in ("database",)}
+    )
+
+
+def test_hidden_declared_table_stays_closed_at_runtime() -> None:
+    """Only reporting changes: a hidden declared table is still not public."""
+    from mcp_zeeker.core.config_lookup import public_surface
+    from mcp_zeeker.core.datasette_client import DatabaseSummary
+
+    payload = _hide(_clean_payload(), "judgments")
+    summary = DatabaseSummary.model_validate(payload)
+    assert "judgments" not in public_surface(_DB, summary)
+
+
 @pytest.mark.parametrize("db", config.ALLOWED_DATABASES)
 def test_normalize_snapshot_folds_fts_sidecars(db: str) -> None:
     snap = json.loads((FIXTURES.parent / "catalog" / "schema_snapshot.json").read_text())
