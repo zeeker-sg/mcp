@@ -1,8 +1,11 @@
 # .github/workflows/catalog-drift.yml
 # Purpose: PUB-1 — compare the live data.zeeker.sg schema with the
 # publication catalog and fail (exit 1) when upstream added, removed or
-# re-indexed anything. Read-only, anonymous GETs of /<db>.json; names are
-# printed for the operator. Not part of normal CI.
+# re-indexed anything. Read-only, anonymous GETs of /<db>.json. The job log
+# is public, so it shows counts and the drift fingerprint only — never an
+# unreviewed table or column name. To see the names, run
+# `scripts/catalog_drift.py --show-names` locally (refused in CI).
+# Not part of normal CI.
 # Opt-in: runs only when the repository variable CATALOG_DRIFT_ENABLED is
 # "true" (scheduled) or when dispatched by hand.
 
