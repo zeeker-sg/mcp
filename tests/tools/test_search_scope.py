@@ -197,15 +197,15 @@ async def test_duplicates_and_order_canonicalise(ranking) -> None:
     assert again.structured_content == once.structured_content
 
 
-async def test_empty_databases_with_collections_is_a_collection_search(ranking) -> None:
-    """An empty `databases` has always meant "not specified": together with
-    `collections` it is a collection search, not a conflict."""
+@pytest.mark.parametrize("empty", [[], "[]"])
+async def test_empty_databases_with_collections_is_both_selectors(ranking, empty) -> None:
+    """PRD SRCH-1 (review comment 13): any non-null `databases` together with
+    `collections` is two selectors — including `[]` and its JSON-string
+    encoding `"[]"`. Rejected with the fixed literal, zero dispatch."""
     async with catalog_env() as env:
-        alone = await _search(env, collections=["guidance"])
-        env.upstream.reset_records()
-        both = await _search(env, databases=[], collections=["guidance"])
-        assert env.upstream.databases_contacted() == {"pdpc"}
-    assert both.structured_content == alone.structured_content
+        text = await _rejected(env, databases=empty, collections=["guidance"])
+    assert text == _INVALID_SCOPE_MESSAGES[ScopeProblem.BOTH_SELECTORS]
+    assert env.upstream.seen == [], "no upstream request before the scope is valid"
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +225,8 @@ REJECTIONS = [
     ({"collections": ["guidance"], "databases": ["pdpc"]}, ScopeProblem.BOTH_SELECTORS),
     ({"collections": ["guidance"], "databases": [MARKER]}, ScopeProblem.BOTH_SELECTORS),
     ({"collections": [MARKER], "databases": ["pdpc"]}, ScopeProblem.BOTH_SELECTORS),
+    ({"collections": ["guidance"], "databases": []}, ScopeProblem.BOTH_SELECTORS),
+    ({"collections": ["guidance"], "databases": "[]"}, ScopeProblem.BOTH_SELECTORS),
 ]
 
 
@@ -376,7 +378,11 @@ async def test_each_merged_row_keeps_its_plan_target(ranking, monkeypatch) -> No
         return original(hits, plan, coverage=coverage, surfaces=surfaces)
 
     monkeypatch.setattr(search_module, "_emit_rows", spy)
-    async with catalog_env() as env:
+    # Three passages, two matching records: the third passage's parent did
+    # not match as a record, so it is a row of its own in every ranked mode.
+    upstream = CatalogUpstream()
+    upstream.set_hits("pdpc", "enforcement_decisions", PASSAGE, rows=3)
+    async with catalog_env(upstream) as env:
         result = await _search(env, collections=["guidance", "enforcement"], limit=50)
     (hits, plan) = captured[0]
     assert hits and len(hits) == len(result.structured_content["data"])
@@ -390,5 +396,9 @@ async def test_each_merged_row_keeps_its_plan_target(ranking, monkeypatch) -> No
         )
     channels = {h.target.channel for h in hits}
     assert Channel.RECORD in channels
-    if ranking == "bm25":  # round-robin keeps the passage list's own rows
+    if ranking == "bm25":
+        # Round-robin: a passage folds into its own parent record (SRCH-1),
+        # and a passage whose parent did not match keeps its own row.
         assert Channel.PASSAGE in channels
+        urls = [h.row["url"] for h in hits if h.row["table"] == "enforcement_decisions"]
+        assert len(urls) == len(set(urls)) == 3

@@ -132,3 +132,114 @@ def test_checker_allows_new_optional_property():
         }
     )
     assert check_compatible(old, new, old, new, "t", output=False) == []
+
+
+# -- output mode: a previously required field must stay required (review comment 18) ------
+#
+# A strict legacy client validates responses against the schema it saw; a field that was
+# always present may be relied on. Input mode is the mirror image (nothing NEWLY required);
+# output mode forbids *dropping* a requirement, at every nesting level.
+
+
+def _out(props, required):
+    return {"type": "object", "properties": props, "required": list(required)}
+
+
+def _out_errors(old, new):
+    return check_compatible(old, new, old, new, "t", output=True)
+
+
+def test_output_checker_rejects_top_level_required_dropped():
+    props = {"data": {"type": "array"}, "provenance": {"type": "object"}}
+    old = _out(props, ["data", "provenance"])
+    errs = _out_errors(old, _out(props, []))
+    assert any("data" in e and "no longer required" in e for e in errs), errs
+    assert any("provenance" in e and "no longer required" in e for e in errs), errs
+
+
+def test_output_checker_rejects_nested_object_required_dropped():
+    inner_props = {"hits": {"type": "integer"}, "tables": {"type": "integer"}}
+    old = _out({"pagination": _out(inner_props, ["hits", "tables"])}, ["pagination"])
+    new = _out({"pagination": _out(inner_props, ["hits"])}, ["pagination"])
+    errs = _out_errors(old, new)
+    assert any("pagination.tables" in e and "no longer required" in e for e in errs), errs
+
+
+def test_output_checker_rejects_array_item_required_dropped():
+    item = {"citation": {"type": "string"}, "url": {"type": "string"}}
+    old = _out({"data": {"type": "array", "items": _out(item, ["citation", "url"])}}, ["data"])
+    new = _out({"data": {"type": "array", "items": _out(item, ["citation"])}}, ["data"])
+    errs = _out_errors(old, new)
+    assert any("data[].url" in e and "no longer required" in e for e in errs), errs
+
+
+def test_output_checker_rejects_referenced_definition_required_dropped():
+    def _root(required):
+        defn = _out({"id": {"type": "string"}, "label": {"type": "string"}}, required)
+        return {
+            "type": "object",
+            "properties": {"item": {"$ref": "#/$defs/Item"}},
+            "required": ["item"],
+            "$defs": {"Item": defn},
+        }
+
+    old, new = _root(["id", "label"]), _root(["id"])
+    errs = _out_errors(old, new)
+    assert any("item.label" in e and "no longer required" in e for e in errs), errs
+
+
+def test_output_checker_rejects_anyof_branch_required_dropped():
+    def _root(required):
+        branch = _out({"a": {"type": "string"}, "b": {"type": "string"}}, required)
+        return {"anyOf": [branch, {"type": "null"}]}
+
+    old, new = _root(["a", "b"]), _root(["a"])
+    assert _out_errors(old, new), "dropping a required field inside an anyOf branch must be flagged"
+
+
+def test_output_checker_allows_optional_coverage_metadata_on_search():
+    """Adding OPTIONAL properties (e.g. pagination.coverage) must stay compatible."""
+    old = LEGACY_TOOLS["search"]["outputSchema"]
+    new = json.loads(json.dumps(old))
+    pag = _deref_pagination(new)
+    pag["properties"]["coverage"] = {
+        "anyOf": [
+            {"type": "object", "properties": {"state": {"type": "string"}}},
+            {"type": "null"},
+        ],
+        "default": None,
+    }
+    assert pag["properties"]["coverage"] and "coverage" not in pag.get("required", [])
+    assert _out_errors(old, new) == []
+
+
+def test_output_checker_rejects_dropping_data_and_provenance_from_search_schema():
+    """The exact reproduction from review comment 18 against the frozen search schema."""
+    old = LEGACY_TOOLS["search"]["outputSchema"]
+    assert {"data", "provenance"} <= set(old["required"])
+    new = json.loads(json.dumps(old))
+    new["required"] = [r for r in new["required"] if r not in ("data", "provenance")]
+    errs = _out_errors(old, new)
+    assert any(".data:" in e and "no longer required" in e for e in errs), errs
+    assert any(".provenance:" in e and "no longer required" in e for e in errs), errs
+
+
+def test_input_mode_still_allows_loosening_required():
+    """Input direction is the opposite: making a required argument optional is compatible."""
+    props = {"a": {"type": "string"}}
+    old, new = _out(props, ["a"]), _out(props, [])
+    assert check_compatible(old, new, old, new, "t", output=False) == []
+
+
+def _deref_pagination(schema):
+    """Locate the object schema holding `next_cursor` (the pagination block) in place."""
+    stack = [schema]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if "next_cursor" in node.get("properties", {}):
+                return node
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    raise AssertionError("no pagination block in schema")

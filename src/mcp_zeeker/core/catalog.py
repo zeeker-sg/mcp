@@ -195,9 +195,20 @@ class RecordSearch:
     text). `preview` overrides the default preview-column resolution
     (`None` suppresses a preview field). `snippet=False` keeps
     `match_context` null and stops the extract being computed upstream.
+
+    `match_fields` (EVID-1) restricts MATCHING to a reviewed subset of the
+    index: empty (the default) matches on every index field; when set, the
+    query is only ever matched against these columns, and the other declared
+    index fields are tolerated in the index but never matched, returned or
+    snippeted. It is how a table whose index holds a withheld field
+    (`TableDecl.withheld_fields`) keeps a search channel: an index field that
+    is withheld MUST be excluded here by declaration, and an index field that
+    is in neither list still blocks the channel. Exactly one match field is
+    supported (the column-qualified `MATCH` form).
     """
 
     fields: tuple[str, ...]
+    match_fields: tuple[str, ...] = ()
     weights: dict[str, float] = field(default_factory=dict)
     preview: dict[str, str | None] = field(default_factory=dict)
     snippet: bool = True
@@ -267,6 +278,14 @@ class TableDecl:
     fields: tuple[str, ...]  # permitted public columns (no internal identifiers)
     light: tuple[str, ...]  # explicit default projection, ⊆ fields
     review: Review = GRANDFATHERED
+    # EVID-1: observed upstream columns that are deliberately NOT public
+    # pending review (disputed text). Disjoint from `fields`, so no route can
+    # return, select, sort, filter or describe them — a request naming one is
+    # a request for a nonexistent column. Declared (rather than simply left
+    # out) so that they are not reported as undeclared drift and so that a
+    # search index holding one is handled by an explicit, reviewed rule
+    # (`RecordSearch.match_fields`).
+    withheld_fields: tuple[str, ...] = ()
     structured_query: bool = True
     date: DateSemantics | None = None
     citation: Citation | None = None
@@ -471,11 +490,32 @@ class Catalog:
                 for c in t.citation.optional_segments:
                     if c not in fields:
                         out.append(f"{k}: optional segment {c} not a permitted field")
+            withheld = set(t.withheld_fields)
+            if len(withheld) != len(t.withheld_fields):
+                out.append(f"{k}: duplicate withheld field")
+            for c in sorted(withheld & fields):
+                out.append(f"{k}: field {c} is both public and withheld")
             if t.record_search is not None:
                 rs = t.record_search
                 for c in rs.fields:
-                    if c not in fields:
+                    if c not in fields and c not in withheld:
                         out.append(f"{k}: searchable field {c} not a permitted field")
+                # EVID-1: search never matches on withheld text. An index
+                # field that is withheld must be excluded from matching by an
+                # explicit match_fields declaration.
+                withheld_in_index = [c for c in rs.fields if c in withheld]
+                if withheld_in_index and not rs.match_fields:
+                    out.append(
+                        f"{k}: index holds withheld field {withheld_in_index[0]} "
+                        "but matching is not restricted (match_fields)"
+                    )
+                for c in rs.match_fields:
+                    if c not in rs.fields:
+                        out.append(f"{k}: match field {c} is not an index field")
+                    elif c in withheld or c not in fields:
+                        out.append(f"{k}: match field {c} is withheld")
+                if len(rs.match_fields) > 1:
+                    out.append(f"{k}: restricted matching supports exactly one match field")
                 for c in rs.weights:
                     if c not in rs.fields:
                         out.append(f"{k}: weight for non-searchable field {c}")
@@ -524,6 +564,14 @@ class Catalog:
                     out.append(f"collection {c.id}: table {tn} is not public")
                 elif decl.fragment_of is not None:
                     out.append(f"collection {c.id}: fragment table {tn} cannot be a member")
+                elif not decl.structured_query and any(
+                    lk.tool == "query_table" for lk in c.lookups
+                ):
+                    # The directory would point callers at a call that fails.
+                    out.append(
+                        f"collection {c.id}: query_table lookup but table {tn} "
+                        "has no structured query"
+                    )
         members = [(c.database, tn) for c in self.collections for tn in c.tables]
         if len(members) != len(set(members)):
             out.append("a table belongs to more than one collection")
@@ -621,7 +669,7 @@ class Drift:
     undeclared_tables: tuple[str, ...] = ()
     undeclared_columns: tuple[str, ...] = ()  # "table.column"
     unconfined_indexes: tuple[str, ...] = ()  # "table:record" / "table:passage"
-    missing_tables: tuple[str, ...] = ()
+    missing_tables: tuple[str, ...] = ()  # absent OR hidden upstream (unavailable)
     missing_columns: tuple[str, ...] = ()  # "table.column"
     missing_indexes: tuple[str, ...] = ()  # "table:record" / "table:passage"
 
@@ -689,7 +737,9 @@ def compute_drift(
         if not decl.operations:
             continue
         info = snap.get(decl.table)
-        if info is None:
+        # A declared table that upstream hides is unavailable exactly like a
+        # missing one: runtime access is already closed, the report says so.
+        if info is None or info["hidden"]:
             missing_tables.append(decl.table)
             continue
         permitted = set(decl.fields) | hidden_columns_for(database, decl.table)
@@ -705,7 +755,8 @@ def compute_drift(
                 unconfined.append(f"{decl.table}:record")
         if decl.passage_search is not None:
             frag = snap.get(decl.passage_search.fragment_table)
-            idx = frag["fts_columns"] if frag else None
+            # A hidden passage backing table closes the channel (unavailable).
+            idx = frag["fts_columns"] if frag and not frag["hidden"] else None
             if idx is None:
                 missing_indexes.append(f"{decl.table}:passage")
             elif not channel_confined(idx, decl.passage_search.fields):

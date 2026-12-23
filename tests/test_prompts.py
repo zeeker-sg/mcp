@@ -329,14 +329,13 @@ def test_prompt_error_literals_use_only_catalog_codes():
     assert ee._PROMPT_RENDER_FAILED.split(" ")[0] not in CATALOG
 
 
-def test_cookies_fetch_advice_matches_fetch_behaviour():
-    """`fetch` returns non-heavy columns only (retrieval.fetch drops HEAVY_COLUMNS),
-    and `cookies.why_it_matters` is heavy, so the prompt must not promise the full row."""
+def test_cookies_heavy_text_advice_matches_query_table_behaviour():
+    """`cookies.why_it_matters` is heavy (dropped by fetch, available through `query_table`
+    `columns`), so the prompt must not promise the full row."""
     from mcp_zeeker import config
 
     assert "why_it_matters" in config.HEAVY_COLUMNS
     step = COOKIES_INSTRUCTIONS.partition("\n4. ")[2]
-    assert "fetch()" in step
     assert "full row" not in COOKIES_INSTRUCTIONS
     assert "`why_it_matters`" in step and "`columns`" in step
 
@@ -346,3 +345,42 @@ def test_cookies_source_url_is_not_promised_to_be_a_judgment():
     only 'e.g. judgment', so the prompt must not say it always leads to a judgment."""
     assert "follow the `source_url` to the judgment itself" not in COOKIES_INSTRUCTIONS
     assert "underlying source" in COOKIES_INSTRUCTIONS
+
+
+# ---------------------------------------------------------------------------
+# Review 16: never identify a record by URL alone
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", PROMPT_NAMES)
+def test_prompts_never_instruct_fetch_by_url_to_identify_a_record(name):
+    """Neither `cookies.source_url` nor `judgments.source_url` is declared unique and `fetch`
+    returns the first match, so no prompt may tell the caller to fetch by `source_url`."""
+    text = INSTRUCTIONS[name]
+    assert "fetch" not in text.lower(), "a prompt must not route record identity through fetch()"
+
+
+def test_cookies_prompt_identifies_a_row_by_lookup_or_exact_filter_then_compares():
+    text = COOKIES_INSTRUCTIONS
+    step = text.partition("\n4. ")[2]
+    # the hit's own lookup first, stated conditionally (it only exists once hits carry one)
+    assert "If the search hit carries a `lookup`" in step
+    # otherwise an exact filter on source_url through query_table
+    assert "`query_table()`" in step and "`exact`" in step and "`source_url`" in step
+    # and compare identity before relying on the row
+    assert "`headline`" in step and "`citation`" in step and "compare" in step.lower()
+    # heavy text still comes via columns, never promised as the full row
+    assert "`why_it_matters`" in step and "`columns`" in step
+    assert "full row" not in text
+
+
+def test_cookies_prompt_keeps_citation_and_candidate_rules():
+    assert "Cite the row's `source_url`" in COOKIES_INSTRUCTIONS
+    assert "candidates to inspect, not confirmed answers" in COOKIES_INSTRUCTIONS
+
+
+def test_judgements_prompt_keeps_exact_citation_first_and_contains_as_candidate():
+    text = JUDGEMENTS_INSTRUCTIONS
+    first = text.partition("1. ")[2].partition("\n2. ")[0]
+    assert "`query_table()`" in first and "`exact` filter on `citation`" in first
+    assert "only a CANDIDATE" in text and "not a resolution" in text

@@ -74,7 +74,7 @@ omits the key, so existing clients see the shape they always have.
 ```json
 {
   "version": 1,
-  "revision": "2026-12-23.1",
+  "revision": "2026-12-23.2",
   "collections": ["guidance"],
   "channels": ["record"],
   "query_status": "partial",

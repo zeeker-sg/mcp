@@ -45,6 +45,8 @@ from mcp_zeeker.server import mcp
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "datasette"
 CONTRACT_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "contract" / "legacy_3171d2f"
+# Distinct second pages for the cursor round trip (the frozen payloads stay untouched).
+CURSOR_PAGES_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "contract" / "cursor_pages"
 FROZEN_AT = _dt(2026, 1, 1, tzinfo=UTC)
 
 # sg-law-cookies has no captured /{db}.json fixture; a minimal stand-in.
@@ -110,13 +112,26 @@ class FakeUpstream:
 
     ``failures`` maps ``"/{db}/{table}.json"`` (path only) to an HTTP status to
     return instead of the fixture (used for the one-failed-table search).
+
+    A request carrying ``_next`` is accepted only when the value is exactly the
+    continuation token page one handed out (the fixture's ``next``); anything else
+    answers HTTP 400 and is recorded in ``unexpected_next`` so a wrong decoded token
+    can never pass silently. By default page two is page one minus its continuation
+    (the shape frozen in the legacy golden); with ``distinct_page_two`` it is the
+    separate ``cursor_pages/`` fixture of different rows, when one exists.
     """
 
     def __init__(
-        self, latency_s: float = 0.0, failures: dict[str, int | str] | None = None
+        self,
+        latency_s: float = 0.0,
+        failures: dict[str, int | str] | None = None,
+        *,
+        distinct_page_two: bool = False,
     ) -> None:
         self.latency_s = latency_s
         self.failures = failures or {}
+        self.distinct_page_two = distinct_page_two
+        self.unexpected_next: list[tuple[str, str]] = []
         self.paths: list[str] = []
         self.in_flight = 0
         self.peak_in_flight = 0
@@ -162,8 +177,12 @@ class FakeUpstream:
             return httpx.Response(
                 200, json={"columns": ["resource_name", "column_definitions"], "rows": []}
             )
-        if "_search" in params:
-            if "ZZZNOMATCHCANARY" in params["_search"]:
+        search_value = next(
+            (v for k, v in params.multi_items() if k == "_search" or k.startswith("_search_")),
+            None,
+        )
+        if search_value is not None:
+            if "ZZZNOMATCHCANARY" in search_value:
                 return httpx.Response(
                     200, json=_load(FIXTURES / "search/sg_gov_newsrooms__acra_news__zero_hits.json")
                 )
@@ -185,6 +204,13 @@ class FakeUpstream:
         if f.exists():
             body = _load(f)
             if "_next" in params:  # cursor round-trip: second page is terminal
+                token = params["_next"]
+                if body.get("next") is None or token != str(body["next"]):
+                    self.unexpected_next.append((f"/{db}/{table}.json", token))
+                    return httpx.Response(400, json={"ok": False, "error": "unexpected _next"})
+                page2 = CURSOR_PAGES_DIR / f"{stem}__page2.json"
+                if self.distinct_page_two and page2.exists():
+                    return httpx.Response(200, json=_load(page2))
                 body["next"] = None
                 body["next_url"] = None
             return httpx.Response(200, json=body)
@@ -211,10 +237,15 @@ class Env:
 
 @contextlib.asynccontextmanager
 async def legacy_env(
-    *, latency_s: float = 0.0, failures: dict[str, int | str] | None = None
+    *,
+    latency_s: float = 0.0,
+    failures: dict[str, int | str] | None = None,
+    distinct_page_two: bool = False,
 ) -> AsyncIterator[Env]:
     """Fresh caches + fake upstream + in-memory MCP client, mirroring app lifespan wiring."""
-    upstream = FakeUpstream(latency_s=latency_s, failures=failures)
+    upstream = FakeUpstream(
+        latency_s=latency_s, failures=failures, distinct_page_two=distinct_page_two
+    )
     async with httpx.AsyncClient(
         base_url=config.UPSTREAM_URL, transport=httpx.MockTransport(upstream)
     ) as http:
