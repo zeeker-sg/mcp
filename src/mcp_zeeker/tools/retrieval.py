@@ -76,6 +76,7 @@ from mcp_zeeker.core.errors import raise_upstream_unavailable
 from mcp_zeeker.core.filter_compiler import Filter, compile_filters
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
+from mcp_zeeker.core.upstream_answer import answer_rows
 from mcp_zeeker.core.visibility import (
     _get_database_summary,
     _resolve_table,
@@ -569,7 +570,11 @@ async def query_table(
     #     reshape so every row in this response shares the same instant
     #     (D6-09 single-timestamp-per-tool-call).
     retrieved_at_for_call = get_tool_started_at()
-    upstream_rows = result.get("rows", []) or []
+    # SRCH-2: an HTTP 200 error payload or wrong-shaped body is an upstream
+    # failure, never a successful empty page.
+    upstream_rows = answer_rows(result)
+    if upstream_rows is None:
+        raise ToolError("upstream_unavailable: upstream call failed")
     # EVID-1: a row that cannot be cited fails the whole call explicitly —
     # never a timestamp-only citation, never a silently dropped row. Fixed
     # literal; the log binds identifiers only (INJ-05).
@@ -787,7 +792,11 @@ async def fetch(
     except UpstreamCallFailed:
         raise ToolError("upstream_unavailable: upstream call failed") from None
 
-    rows = result.get("rows", []) or []
+    # SRCH-2: an HTTP 200 error payload or wrong-shaped body is an upstream
+    # failure, never `not_found`.
+    rows = answer_rows(result)
+    if rows is None:
+        raise ToolError("upstream_unavailable: upstream call failed")
 
     # Step 4: zero rows → not_found (FETCH-05 / INJ-05). raise_not_found takes
     # ONLY (database, table) — the URL is NOT an argument. The threat-model
