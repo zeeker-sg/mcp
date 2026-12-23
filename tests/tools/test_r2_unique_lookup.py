@@ -238,6 +238,25 @@ async def test_fetch_row_at_another_url_is_unavailable(
     assert str(exc.value) == UNAVAILABLE
 
 
+@pytest.mark.parametrize("position", ["before", "after"])
+@pytest.mark.usefixtures("clients")
+async def test_a_row_at_another_url_is_not_served_or_counted(
+    httpx_mock: pytest_httpx.HTTPXMock, position: str
+) -> None:
+    """Sibling (R03): only rows stored at exactly the requested URL are
+    matches. A stray row at another URL, before or after the real one, is
+    never served and never makes the URL ambiguous."""
+    from mcp_zeeker.tools.retrieval import fetch
+
+    url = "https://www.elitigation.sg/gd/s/2026_SGHC_1"
+    real = _row(source_url=url)
+    stray = _row(source_url="https://www.elitigation.sg/gd/s/2026_SGHC_2", case_name="Gamma v D")
+    pair = (stray, real) if position == "before" else (real, stray)
+    httpx_mock.add_response(url=_table_url_re("judgments"), json=_rows(*pair))
+    env = await fetch(database=DB, table="judgments", url=url)
+    assert [r["case_name"] for r in env.data] == ["Alpha v Beta"]
+
+
 @pytest.mark.parametrize("locator", ["<absent>", None, "", "unavailable", "https://x:99999/a"])
 @pytest.mark.usefixtures("clients")
 async def test_fetch_row_without_a_usable_public_locator_fails(

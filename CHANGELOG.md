@@ -134,9 +134,10 @@ route, below).
    Hansard reports), `fetch` with a URL that more than one record holds used to return the
    first and log a warning. After, it fails with `invalid_query: more than one record has
    this URL; select one with query_table (see the hit's lookup.if_ambiguous)`. Other
-   URL-keyed tables keep the first-row answer. On every table, a returned row whose stored
-   URL is not exactly the requested one fails with `upstream_unavailable: upstream call
-   failed` instead of being served. A coverage row whose `lookup` is `fetch` gains
+   URL-keyed tables keep the first-row answer. On every table, only rows stored at exactly
+   the requested URL count: a returned row at another URL is never served or counted, and if
+   no row is at exactly that URL the call fails with `upstream_unavailable: upstream call
+   failed` (before: the first row was served whatever URL it held). A coverage row whose `lookup` is `fetch` gains
    `if_ambiguous` (additive): `{"tool": "query_table", "arguments": {"database", "table",
    "filters": [<locator> exact <url>, <title column> exact <title>, <date column> exact
    <date>]}}` — public columns only, values copied from the row's own `url`, `title` and

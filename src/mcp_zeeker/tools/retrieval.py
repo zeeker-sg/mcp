@@ -921,10 +921,12 @@ async def fetch(
     # parameters and the match count. Never bind `url` (INJ-05 / T-03-16). The
     # threat-model grep enforces absence of `url=` on the fetch_ambiguous_url
     # log line.
-    # R03: a row whose stored URL is not exactly the requested one is a wrong
-    # upstream answer, never "the record at this URL" (fixed literal; the
-    # caller's URL is never echoed).
-    if rows[0].get(url_col) != url:
+    # R03: only a row whose stored URL is exactly the requested one is "the
+    # record at this URL". A row at another URL is a wrong upstream answer:
+    # never served and never counted as a match. No exact match at all fails
+    # the call (fixed literal; the caller's URL is never echoed).
+    rows = [r for r in rows if r.get(url_col) == url]
+    if not rows:
         log.warning("fetch_url_mismatch", database=database, table=table)
         raise_upstream_unavailable()
     if len(rows) > 1:
