@@ -161,6 +161,22 @@ returns. Response shape is unchanged — no new key, no new null.
    after  (bm25, limit=3): case note, judgment, second case note
    ```
 
+   Second review (R02): "its own parent record" is decided by the declared
+   parent key, not by the URL. Two records of one table can share a URL
+   (two `about_singapore_law` chapters on one page): when one matched as a
+   record and the other through a passage, the URL fold returned only the
+   first, as `complete` and not `limited`. The parent key is now read
+   privately on both paths (the record query selects it only while the
+   table's passage channel is open) and dropped before the response is
+   built; a hit without a usable key is never merged — there is no fallback
+   to the URL.
+
+   ```text
+   bm25, chapter A matches as a record, chapter B through a passage, one shared URL:
+   before: chapter A                       (coverage: complete, limited false)
+   after:  chapter A, chapter B            (coverage: complete, limited false)
+   ```
+
 8. The `search` tool definition gains the optional input `include_coverage`
    (`boolean`, default `false`) and the optional output property
    `pagination.coverage`; its description explains `failed_tables` and

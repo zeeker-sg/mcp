@@ -324,6 +324,10 @@ class RecordTarget:
     preview: dict[str, str | None]
     fts_table: str
     fts_columns: tuple[str, ...]  # confined index columns, FTS order
+    # SRCH-1: the declared parent-key column (`PassageSearch.key`), set only
+    # while this table's passage channel is open — there is then a passage
+    # list to match record hits against. Private: see `_with_parent_key`.
+    parent_key: str | None = None
 
 
 class ChannelClosed(StrEnum):
@@ -412,9 +416,23 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
                     ClosedChannel(t.name, Channel.PASSAGE, ChannelClosed.PREVIEW_UNRESOLVABLE)
                 )
             continue
+        passage_open = (
+            wants_passage
+            and pt.permits(Operation.SEARCH_PASSAGE)
+            and by_name.get(decl.passage_search.fragment_table) is not None
+            and pt.passage_index is not None
+        )
         if wants_record:
             if pt.permits(Operation.SEARCH_RECORD) and pt.record_index is not None:
-                records.append(RecordTarget(t.name, preview, t.fts_table, pt.record_index))
+                records.append(
+                    RecordTarget(
+                        t.name,
+                        preview,
+                        t.fts_table,
+                        pt.record_index,
+                        parent_key=decl.passage_search.key if passage_open else None,
+                    )
+                )
             else:
                 has_index = bool(t.fts_table) and t.fts_table != t.name
                 cause = ChannelClosed.INDEX_UNCONFINED if has_index else ChannelClosed.INDEX_MISSING
@@ -422,11 +440,7 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
         if wants_passage:
             ps = decl.passage_search
             frag = by_name.get(ps.fragment_table)
-            if (
-                pt.permits(Operation.SEARCH_PASSAGE)
-                and frag is not None
-                and pt.passage_index is not None
-            ):
+            if passage_open:
                 passages.append(
                     FragmentSource(
                         fragment_table=ps.fragment_table,
@@ -696,6 +710,36 @@ def _search_select_columns(
     return select_cols
 
 
+def _with_parent_key(select_cols: list[str], parent_key: str | None) -> list[str]:
+    """The select list plus the table's declared parent key (SRCH-1).
+
+    The parent key (`PassageSearch.key`) is the ONE column search names
+    upstream that need not be a public column: it is the join key the
+    passage rollup already uses, selected here so that a passage hit and a
+    record hit can be recognised as the same parent record
+    (`_fold_passages_into_parents`). It is read privately (`_parent_key`)
+    and never reaches a row: `_normalize_search_rows` emits a fixed key set
+    and renders the citation from approved columns only.
+    """
+    if parent_key is None or parent_key in select_cols:
+        return select_cols
+    return [*select_cols, parent_key]
+
+
+def _parent_key(value: object) -> int | str | None:
+    """A usable parent-key value, or None.
+
+    Usable: an integer or a non-empty string, compared exactly (no
+    coercion). A missing, null, boolean, fractional or structured value is
+    no identity at all — a hit carrying one is never merged with another.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) or (isinstance(value, str) and value):
+        return value
+    return None
+
+
 def build_bm25_sql(
     db: str,
     table: str,
@@ -704,6 +748,8 @@ def build_bm25_sql(
     preview: dict[str, str | None],
     escaped_query: str,
     per_table_limit: int,
+    *,
+    parent_key: str | None = None,
 ) -> tuple[str, dict[str, str]]:
     """Build the per-table BM25-ranked SQL query — pure function (issue #12).
 
@@ -773,7 +819,7 @@ def build_bm25_sql(
     # Weight literals + SELECT list via the shared helpers (Phase 3 factored
     # them out so build_maxp_sql reuses the exact same INJ-validated logic).
     weight_literals = _bm25_weight_literals(db, table, fts_columns)
-    select_cols = _search_select_columns(db, table, preview)
+    select_cols = _with_parent_key(_search_select_columns(db, table, preview), parent_key)
 
     tq = _qi(table)
     fq = _qi(fts_table)
@@ -945,7 +991,9 @@ def build_maxp_sql(
       placeholders, heavy-filtered) via the shared `_search_select_columns`.
     """
     weight_literals = _bm25_weight_literals(db, source.fragment_table, source.fragment_fts_columns)
-    select_cols = _search_select_columns(db, source.parent_table, source.preview)
+    select_cols = _with_parent_key(
+        _search_select_columns(db, source.parent_table, source.preview), source.parent_key
+    )
 
     fq = _qi(source.fragment_fts)
     frq = _qi(source.fragment_table)
@@ -1267,6 +1315,9 @@ class _Answer:
     fetched: int = 0
     capped: bool = False
     error: Exception | None = None
+    # SRCH-1: the parent-key value of each row (same order as `rows`), when
+    # the target was asked for it. Private — never copied into a row.
+    parent_keys: list[int | str | None] | None = None
 
 
 def _as_count(value: object, fetched: int) -> int | None:
@@ -1412,7 +1463,14 @@ async def _one_table(
                 # ONLY as the bound :search_query named parameter — see
                 # build_bm25_sql's INJ-05 contract.
                 sql, sql_params = build_bm25_sql(
-                    db, table, item.record.fts_table, fts_columns, preview, escaped, per_table_limit
+                    db,
+                    table,
+                    item.record.fts_table,
+                    fts_columns,
+                    preview,
+                    escaped,
+                    per_table_limit,
+                    parent_key=item.record.parent_key,
                 )
                 result = await DatasetteClient.current().execute_sql(db, sql, sql_params)
             else:
@@ -1468,11 +1526,15 @@ async def _one_table(
     if rows is None:
         answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
         return
+    key_column = item.record.parent_key if use_sql else None
     answers[item.target] = _Answer(
         rows=rows,
         total=total,
         fetched=len(raw_rows),
         capped=capped,
+        parent_keys=(
+            None if key_column is None else [_parent_key(r.get(key_column)) for r in raw_rows]
+        ),
     )
 
 
@@ -1536,6 +1598,7 @@ async def _one_fragment(
         total=total,
         fetched=len(raw_rows),
         capped=capped,
+        parent_keys=[_parent_key(r.get(source.parent_key)) for r in raw_rows],
     )
 
 
@@ -1666,17 +1729,22 @@ def _rrf_merge(
 
 
 def _fold_passages_into_parents(
-    order: Sequence[ResolvedTarget], lists: dict[tuple[str, str], list[dict]]
+    order: Sequence[ResolvedTarget],
+    lists: dict[tuple[str, str], list[dict]],
+    parent_of: Mapping[int, int | str],
 ) -> None:
     """SRCH-1: a passage hit and its own parent record are ONE piece of
     evidence. Folds them, in place, before a round-robin merge.
 
-    Identity is the one `_rrf_merge` fuses a passage into its parent by: the
-    same database, the same public table and the same non-null URL — and
-    only between a table's record list and that table's OWN passage list.
-    Rows of different tables that share a URL (a judgment and a case note
-    about it) are different evidence and are never folded, and neither are
-    two rows of one list (a shared URL alone does not make two records one).
+    Identity is the parent record itself: the same database, the same public
+    table and the same declared parent key (`parent_of`: `id(row)` → the
+    row's parent-key value, private to the merge) — and only between a
+    table's record list and that table's OWN passage list. A shared URL is
+    never an identity: two chapters published at one URL are two records,
+    and rows of different tables that share a URL (a judgment and a case
+    note about it) are different evidence. A row with no usable key is
+    never folded — there is no fallback to the URL — and neither are two
+    rows of one list.
 
     The copy that ranked better in its own list is kept, with its own
     snippet; an exact rank tie keeps the primary record. The other copy is
@@ -1692,23 +1760,23 @@ def _fold_passages_into_parents(
         records, passages = lists.get(record_key), lists.get(passage_key)
         if not records or not passages:
             continue
-        record_rank: dict[str, int] = {}
+        record_rank: dict[int | str, int] = {}
         for rank, row in enumerate(records):
-            url = row.get("url")
-            if url is not None:
-                record_rank.setdefault(url, rank)
+            key = parent_of.get(id(row))
+            if key is not None:
+                record_rank.setdefault(key, rank)
         drop_records: set[int] = set()
         kept_passages: list[dict] = []
-        folded: set[str] = set()
+        folded: set[int | str] = set()
         for rank, row in enumerate(passages):
-            url = row.get("url")
-            if url is None or url not in record_rank or url in folded:
+            key = parent_of.get(id(row))
+            if key is None or key not in record_rank or key in folded:
                 kept_passages.append(row)
                 continue
-            folded.add(url)
-            if rank < record_rank[url]:
+            folded.add(key)
+            if rank < record_rank[key]:
                 kept_passages.append(row)
-                drop_records.add(record_rank[url])
+                drop_records.add(record_rank[key])
         lists[passage_key] = kept_passages
         if drop_records:
             lists[record_key] = [r for i, r in enumerate(records) if i not in drop_records]
@@ -1827,6 +1895,9 @@ async def execute_plan(
     # tie-breaks). A target with no rows contributes an empty list.
     lists: dict[tuple[str, str], list[dict]] = {}
     origin: dict[int, PlanTarget] = {}
+    # id(row) → its usable parent-key value. Kept beside the rows, never in
+    # them: the rows are the dicts that are served.
+    parent_of: dict[int, int | str] = {}
     totals: list[tuple[str, int]] = []
     for item in order:
         answer = answers.get(item.target)
@@ -1834,6 +1905,10 @@ async def execute_plan(
         lists[_list_key(item)] = rows
         for row in rows:
             origin[id(row)] = item.target
+        if answer is not None and answer.parent_keys is not None:
+            for row, key in zip(rows, answer.parent_keys, strict=True):
+                if key is not None:
+                    parent_of[id(row)] = key
         outcome = by_target[item.target]
         if outcome.completed and outcome.hits is not None and item.total_key is not None:
             totals.append((item.total_key, outcome.hits))
@@ -1850,7 +1925,7 @@ async def execute_plan(
     else:
         # Round-robin has no fusion step: fold a passage into its own parent
         # record first, so one judgment is one row and one result slot.
-        _fold_passages_into_parents(order, lists)
+        _fold_passages_into_parents(order, lists, parent_of)
         candidates = sum(len(rows) for rows in lists.values())
         merged = _round_robin_merge(lists, max(candidates, limit))
     return SearchRun(
@@ -1889,12 +1964,25 @@ async def fan_out_search(
     NEVER raises.
     """
     items: list[ResolvedTarget] = []
+    # Parent-key column per (db, parent table) that has a passage source in
+    # this call — the same rule `declared_search_targets` applies.
+    key_columns = (
+        {(db, s.parent_table): s.parent_key for db, s in fragment_sources or []}
+        if config.passage_search_enabled()
+        else {}
+    )
     for db, table, preview in target_tables:
         fts_table, fts_columns = (fts_info or {}).get((db, table), ("", []))
         items.append(
             ResolvedTarget(
                 PlanTarget("", db, table, Channel.RECORD),
-                record=RecordTarget(table, preview, fts_table, tuple(fts_columns)),
+                record=RecordTarget(
+                    table,
+                    preview,
+                    fts_table,
+                    tuple(fts_columns),
+                    parent_key=key_columns.get((db, table)),
+                ),
                 total_key=f"{db}.{table}",
             )
         )
