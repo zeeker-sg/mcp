@@ -28,9 +28,10 @@ route, below).
   `"<parent URL> at [<paragraph number>]"` (pinpoint omitted when missing) instead of a bare
   retrieval timestamp.
   "Lacks it" means the locator is not a usable link: a string starting with `http://` or
-  `https://` (any case) whose host has no whitespace. A blank, a placeholder
-  (`unavailable`), a relative link or a non-string all fail; path, query and fragment are
-  not inspected and the value is emitted as stored. The same check applies to the parent
+  `https://` (any case) whose host has no whitespace and whose authority is well formed
+  (port 1–65535, a valid host; review 2, R18 — see the PDPC guidance entry below). A blank,
+  a placeholder (`unavailable`), a relative link or a non-string all fail; path, query and
+  fragment are not inspected and the value is emitted as stored. The same check applies to the parent
   URL a passage is cited through. All 20 declared locators are URL columns (`source_url`,
   `decision_url`, `page_url`, `item_url`, `link`, `source_link`). There is no switch to
   relax it.
@@ -71,8 +72,10 @@ route, below).
    ```json
    {"title": "…", "url": "https://www.pdpc.gov.sg/…", "database": "pdpc", "table": "enforcement_decisions", "_citation": "…",
     "collection": "enforcement", "source_type": "enforcement_decision", "summary_origin": "unknown", "text_policy": "unreviewed",
-    "lookup": {"tool": "fetch", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "url": "https://www.pdpc.gov.sg/…"}}}
+    "lookup": {"tool": "fetch", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "url": "https://www.pdpc.gov.sg/…"},
+               "if_ambiguous": {"tool": "query_table", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "filters": […]}}}}
    ```
+   (`if_ambiguous` on fetch routes only: migration note 8.)
 2. **`bm25_rrf` may return more rows per URL.** Before, a judgment, its case summary and its
    extracted issue at one URL collapsed into one row (whichever list ranked it best, scores
    summed). After, three rows, each with its own single-source score. Callers that
