@@ -44,7 +44,7 @@ _KINDS = (
     ("undeclared_columns", "undeclared column (closed until reviewed)"),
     ("unconfined_indexes", "index holds unapproved columns (channel blocked)"),
     ("missing_tables", "declared table missing or hidden upstream"),
-    ("missing_columns", "declared column missing upstream"),
+    ("missing_columns", "declared column or join key missing upstream"),
     ("missing_indexes", "declared search index missing upstream (channel blocked)"),
 )
 

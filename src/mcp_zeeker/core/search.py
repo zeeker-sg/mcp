@@ -92,6 +92,7 @@ from mcp_zeeker import config
 from mcp_zeeker.core.catalog import Operation
 from mcp_zeeker.core.citation import (
     citation_input_columns,
+    citation_locator_column,
     citation_locator_missing,
     synthesize_citation,
 )
@@ -102,6 +103,47 @@ from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
 from mcp_zeeker.core.upstream_limiter import SEARCH, upstream_work_class
 
 log = structlog.get_logger()
+
+
+class ResolvedPreview(dict):
+    """A resolved preview mapping that remembers the PUBLIC columns it was
+    resolved against (PUB-1).
+
+    Behaves exactly like the `{"title", "date", "summary", "url"}` dict it
+    always was. `public_columns` is the `available` set passed to
+    `resolve_preview_columns` — the table's resolved public columns (declared
+    ∩ exposed upstream ∩ not hidden). Everything that later names a column
+    upstream for this target, or reads one back (`_approved_columns`), is
+    confined to it, so the rule travels with the preview through every
+    dispatch path — the search tool, the passage rollup and the index warmer
+    — without a second lookup.
+    """
+
+    __slots__ = ("public_columns",)
+
+    def __init__(self, fields: dict[str, str | None], public_columns: set[str]) -> None:
+        super().__init__(fields)
+        self.public_columns: frozenset[str] = frozenset(public_columns)
+
+
+def _approved_columns(db: str, table: str, preview: dict[str, str | None]) -> frozenset[str]:
+    """The columns of `db.table` search may name upstream and read back
+    (PUB-1) — the ONE approval behind the table-API `_col` list, both SQL
+    select lists and the citation.
+
+    They are the resolved public columns carried by the preview
+    (`ResolvedPreview`). A citation input outside them — hidden by
+    configuration or absent upstream — is left out of the request, and the
+    citation is rendered without it, exactly as when its value is blank. (A
+    non-public MANDATORY locator never gets this far:
+    `resolve_preview_columns` drops the table before dispatch.)
+
+    A caller holding a plain mapping has no upstream resolution; it gets the
+    configuration-level approval instead (declared fields minus hidden —
+    `public_fields`, empty for an undeclared table), never the raw template.
+    """
+    approved = getattr(preview, "public_columns", None)
+    return public_fields(db, table) if approved is None else approved
 
 
 def resolve_preview_columns(
@@ -131,8 +173,11 @@ def resolve_preview_columns(
       3. Otherwise → `None` (field will be null in the preview row).
 
     Returns `None` (drop signal) when `title` or `url` cannot be resolved —
-    including when the override naming it is unavailable, so a table whose
-    locator is not public is never dispatched.
+    including when the override naming it is unavailable — or when the
+    table's declared citation locator (config.CITATION_LOCATOR_COLUMNS) is
+    not in `available`, so a table whose locator is not public is never
+    dispatched: its rows could not be cited, and the locator is never named
+    upstream.
     The caller (`searchable_tables_for`) drops the table from the fan-out
     with a structured `search_table_no_preview_columns` warning.
 
@@ -162,7 +207,12 @@ def resolve_preview_columns(
         out[field] = chosen
     if out.get("title") is None or out.get("url") is None:
         return None
-    return out
+    # PUB-1 / EVID-1: the mandatory locator must itself be a public column —
+    # also when the preview URL resolved from a different column.
+    locator = citation_locator_column(db, table)
+    if locator is not None and locator not in available:
+        return None
+    return ResolvedPreview(out, available)
 
 
 def _fts_indexed_columns(summary: DatabaseSummary, fts_table: str) -> list[str]:
@@ -446,7 +496,8 @@ def _search_select_columns(
     """
     placeholders = citation_input_columns(db, table)
     preview_cols = [c for c in preview.values() if c is not None]
-    added = sorted(placeholders - set(preview_cols))
+    # PUB-1: a citation input that is not a public column is never selected.
+    added = sorted((placeholders - set(preview_cols)) & _approved_columns(db, table, preview))
     select_cols: list[str] = []
     for c in [*preview_cols, *added]:
         if c in config.HEAVY_COLUMNS or c in select_cols:
@@ -810,8 +861,9 @@ def _normalize_search_rows(
     # Fail closed on unreviewed text policy (config.SEARCH_SNIPPET_SUPPRESSED):
     # the key stays present, always null — even if upstream sent a snippet.
     snippet_allowed = f"{db}.{table}" not in config.SEARCH_SNIPPET_SUPPRESSED
-    # PUB-1: the citation reads public fields only, as in query_table / fetch.
-    cite_fields = public_fields(db, table)
+    # PUB-1: the citation reads public fields only, as in query_table / fetch
+    # — the same columns the request was allowed to name.
+    cite_fields = _approved_columns(db, table, preview)
     for r in raw_rows:
         title_col = preview.get("title")
         date_col = preview.get("date")
@@ -956,7 +1008,9 @@ async def _one_table(
                 # (whitelist-shaped reshape).
                 search_placeholders = citation_input_columns(db, table)
                 search_preview_cols = {c for c in preview.values() if c is not None}
-                search_added_columns = search_placeholders - search_preview_cols
+                search_added_columns = (
+                    search_placeholders - search_preview_cols
+                ) & _approved_columns(db, table, preview)  # PUB-1: public columns only
                 params: list[tuple[str, str]] = [
                     ("_search", escaped),
                     ("_size", str(per_table_limit)),
