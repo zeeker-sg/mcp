@@ -12,15 +12,17 @@
 #
 # Eviction tradeoff (RATE-04 / D7-03 — accepted, documented per 07-RESEARCH.md
 # § Bucket Store + Eviction "Critical correctness invariant"):
-#   Under a simultaneous flood of >100,000 unique attacker IPs, the batch LRU
-#   in `_enforce_cap` may evict a legitimate daily-locked bucket. When that IP
-#   re-enters, it gets a fresh BucketState with daily_count=0 — effectively
-#   bypassing its daily ceiling for the rest of the UTC day. This requires
-#   sustained pressure from >100k distinct IPs and is bounded by the 100k cap
-#   itself (the idle sweep never drops a bucket holding today's count, so it
-#   is retained until the store is genuinely full of more recently seen
-#   entries). The cap applies to distinct client keys seen in one UTC day.
-#   Mitigation if observed in production: raise RATE_STORE_CAP
+#   The idle sweep never drops a bucket holding today's count, so the store
+#   holds every client key seen in the current UTC day, up to RATE_STORE_CAP
+#   (100k; ~290-310 B per entry, ~30 MB, ~35 MB peak during an eviction sort).
+#   Once ~100k distinct keys have been seen in ONE UTC day (not necessarily at
+#   once), the batch LRU in `_enforce_cap` evicts the least recently seen
+#   buckets, pinned or not — an idle daily-locked bucket included. When that
+#   key re-enters it gets a fresh BucketState with daily_count=0, bypassing
+#   its daily ceiling for the rest of the UTC day. The requesting key's own
+#   bucket is never evicted. A client able to present ~100k distinct keys
+#   already has a fresh allowance per key, so evicting its own lockout gains
+#   it nothing extra. Mitigation if observed in production: raise RATE_STORE_CAP
 #   (memory permitting) or move bucket state to a shared store (Redis) — both
 #   are v2 territory.
 #
