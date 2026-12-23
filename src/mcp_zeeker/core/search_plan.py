@@ -187,10 +187,10 @@ def build_search_plan(
     before any upstream call):
 
       1. `collections` given with 0 or more than 9 IDs  → COLLECTION_COUNT
-      2. `collections` given together with a NON-EMPTY `databases`
-                                                        → BOTH_SELECTORS
-         (an empty or null `databases` has always meant "no database
-         selector", so it does not conflict with `collections`)
+      2. `collections` given together with a non-null `databases`, even an
+         empty one                                      → BOTH_SELECTORS
+         (PRD SRCH-1: an empty `databases` means the default scope only
+         when `collections` is absent or null)
       3. an ID that is not a collection                 → UNKNOWN_COLLECTION
       4. a collection with no search channel            → QUERY_ONLY_COLLECTION
       5. a `databases` entry that is not allowed        → UnknownDatabase
@@ -206,7 +206,7 @@ def build_search_plan(
     if collections is not None:
         if not 1 <= len(collections) <= MAX_COLLECTION_IDS:
             raise ScopeRejected(ScopeProblem.COLLECTION_COUNT)
-        if requested_dbs:
+        if databases is not None:
             raise ScopeRejected(ScopeProblem.BOTH_SELECTORS)
         wanted = set(collections)
         known = {c.id for c in catalog.collections}

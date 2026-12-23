@@ -170,8 +170,8 @@ def _collections_field_description() -> str:
     searchable = searchable_collection_ids(config.CATALOG, denylist=denylist)
     text = (
         "Optional list of 1-9 collection IDs to search by kind of evidence, instead of "
-        f"`databases`: {', '.join(searchable)}. Pass one selector, not both (an empty "
-        "`databases` list counts as omitted). Duplicates are ignored."
+        f"`databases`: {', '.join(searchable)}. Pass one selector, not both: with "
+        "`collections`, omit `databases` or pass null. Duplicates are ignored."
     )
     query_only = query_only_collection_ids(config.CATALOG, denylist=denylist)
     if query_only:
@@ -363,7 +363,8 @@ def _plan_for(databases: list[str] | None, collections: list[str] | None) -> Sea
             databases=databases,
             collections=collections,
             allowed_databases=config.ALLOWED_DATABASES,
-            passages=config.SEARCH_RANKING != "legacy",
+            # Same decision the collection directory shows (CAT-2).
+            passages=config.passage_search_enabled(),
             max_targets=config.SEARCH_MAX_PLAN_TARGETS,
             denylist=config.SEARCH_DENYLIST_PATTERNS,
         )

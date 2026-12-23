@@ -60,3 +60,12 @@ frozen as-is (`errors/query_table_*`, `errors/list_*_timeout.json`).
    `test_corrections_file_is_well_formed` rejects entries without a `reason` and `pr`.
 4. Updating a text block: the structured content and the text block are both in the
    golden, so a correction must be listed for both pointers.
+
+## `cursor_pages/` (added after the baseline; not part of the frozen golden)
+
+`legacy_3171d2f/` freezes a cursor round trip whose second page is page one with the
+continuation removed, so it cannot tell a correct upstream `_next` token from a wrong one.
+`cursor_pages/<db>__<table>__page2.json` holds a **distinct** second page (synthetic rows,
+`next: null`). `tests/perf/harness.py` serves it when `legacy_env(distinct_page_two=True)`.
+In every mode the mock now accepts only the exact continuation token that page one handed out
+(HTTP 400 and an entry in `FakeUpstream.unexpected_next` otherwise).
