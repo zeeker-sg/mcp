@@ -9,10 +9,12 @@ under test's own memory are not. Nothing here contacted `data.zeeker.sg` or `mcp
 - Re-run after the review fixes (`rfix/E-11`, `3da1a4d`): the virtual-clock command below gives
   every cell of the virtual tables here unchanged, and the same FAIL verdict (exit 1). The
   real-time tables were not re-run (they depend on the machine).
-- Re-run after the second review's fixes (`r2fix/P-11`: one refusal rule for both runners, the
-  search-contract duplicate rule, the bounded pacer): the virtual-clock command below gives a
-  byte-identical report (same cells, same FAIL verdict, exit 1). Nothing in the virtual tables
-  depended on the old rules; the standard query never produced an exempted refusal at 1×.
+- Re-run after the second review's fixes (one refusal rule for both runners, the
+  search-contract duplicate rule, the bounded pacer): the virtual-clock command below gives the
+  same report in every gate cell, with the same FAIL verdict and exit 1. The only line that
+  differs between runs is the peak RSS of the test process (145 MB against 146 MB), which is a
+  measurement, not a computed cell. Nothing in the virtual tables depended on the old rules; the
+  standard query never produced an exempted refusal at 1×.
 - Commit measured: `b25fa1c` on `feat/next-11-load-harness` (base `8d54099`); earlier baseline:
   [baseline-3171d2f.md](baseline-3171d2f.md).
 - `SEARCH_RANKING=legacy` for the `@legacy` rows; `@ranked` rows run the BM25+RRF/passage path
