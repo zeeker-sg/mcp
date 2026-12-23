@@ -29,6 +29,13 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   value or a non-string fails the call or the search target exactly as a
   blank locator does. Path, query and fragment are not inspected (a space in
   the path is accepted) and the value is emitted as stored.
+- An HTTP 200 that is not a table answer — an upstream error payload
+  (`"ok": false` or an `error`), or a missing, null or wrong-shaped `rows` —
+  is an upstream failure on `query_table`, `fetch` and the fragment parent
+  join: `upstream_unavailable: upstream call failed`. Before, `query_table`
+  returned an empty page, `fetch` returned `not_found`, and the parent join
+  answered (and cached for the TTL) "no such parent". `{"rows": []}` is still
+  an empty page / `not_found`.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one
