@@ -426,7 +426,7 @@ The in-process report (no `--target-url`) uses the same codes for three of these
 `PASS` (0) needs the full offline grid to pass: both rankings, every class, catalog sizes
 x1 and x10, the 20–300 ms latency grid, 50 workers and the mixed workload. A run that covers
 less (`--classes`, `--rankings`, `--catalog-sizes`, `--latencies-ms`, `--gate-up-to-ms`,
-`--concurrency`, `--mixed-calls 0`) is `DIAGNOSTIC` (4) and lists what it left out. A row
+`--concurrency`, `--mixed-calls` below 100) is `DIAGNOSTIC` (4) and lists what it left out. A row
 that fails in such a run makes it `FAIL` (1), not `DIAGNOSTIC`: the in-process report has
 no partial gate to protect, so a measured failure is reported as one.
 

@@ -30,6 +30,8 @@ from tests.perf.capacity import (
 GATE_RANKINGS: tuple[str, ...] = ("legacy", "bm25_rrf")
 GATE_CATALOG_SIZES: tuple[int, ...] = (1, 10)
 GATE_LATENCIES_MS: tuple[float, ...] = (20.0, 50.0, 100.0, 200.0, 300.0)
+# The mixed workload's size per cell (the CLI default): a token mix is not it.
+GATE_MIXED_CALLS = 100
 
 
 def gate_class_names() -> list[str]:
@@ -148,6 +150,8 @@ def coverage_gaps(suite: Suite, *, up_to_ms: float | None = None) -> list[str]:
         gaps.append(f"{suite.concurrency} workers (the gate: {CONCURRENCY})")
     if not suite.mixed:
         gaps.append("no mixed workload was run")
+    elif suite.mixed_calls < GATE_MIXED_CALLS:
+        gaps.append(f"a mixed workload of {suite.mixed_calls} calls (the gate: {GATE_MIXED_CALLS})")
     return gaps
 
 
