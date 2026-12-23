@@ -12,7 +12,9 @@
   upstream requests, warm 2 → 0; warm `query_table` 2 → 1 (cursor round trip 4 → 2).
   Payloads are unchanged; `tests/fixtures/contract/expected_corrections.json` records the
   14 lowered dispatch counts. `list_databases` (6 live requests) and `list_tables`
-  (1 summary read per call) are unchanged.
+  (1 summary read per call) are unchanged. A schema document that is not a map
+  of column name to type string is never cached: the call takes the fallback
+  types and the next call reads it again (review R12).
 - **New: `scripts/perf/load_report.py`**, the capacity report for the PRD section 6 gate:
   every non-fragment tool class at concurrency 50 against a mock upstream, cold and warm
   separately, on the reviewed catalog and a 10x catalog, with every answer verified (row
