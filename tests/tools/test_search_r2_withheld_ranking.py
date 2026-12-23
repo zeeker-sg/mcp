@@ -16,7 +16,10 @@ the token length of the WHOLE indexed row. The index covers the withheld
 `summary`, so swapping two summaries' lengths (1 and 100 tokens) reversed two
 otherwise identical title matches — in the order and in `_score`.
 
-Such a table is now ranked on approved metadata: newest first by its public
+With the operator option `SEARCH_WITHHELD_TABLE_ORDER=date` (the default is
+`bm25`, which keeps the behaviour above; see
+tests/tools/test_search_withheld_order_option.py) such a table is ranked on
+approved metadata: newest first by its public
 date column, then by the remaining public columns of the row. `bm25()` is not
 called for it, `_score` is null, and `bm25_rrf` scores it by that position.
 The rule is keyed on the declaration (`withheld_fields`), so a table that
@@ -63,6 +66,15 @@ QUERY = escape_user_query("retention")
 @pytest.fixture(autouse=True)
 def _frozen(monkeypatch) -> None:
     freeze_retrieved_at(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def _date_order(monkeypatch) -> None:
+    """Everything in this file describes `SEARCH_WITHHELD_TABLE_ORDER=date`.
+    The default is `bm25` (tests/tools/test_search_withheld_order_option.py)."""
+    monkeypatch.setattr(
+        config, "SEARCH_METADATA_RANKED_TABLES", config.SEARCH_WITHHELD_FIELD_TABLES
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +330,8 @@ def test_rule_is_keyed_on_the_withheld_declaration() -> None:
         for t in config.CATALOG.tables
         if t.operations and t.record_search is not None and t.withheld_fields
     }
-    assert declared == config.SEARCH_METADATA_RANKED_TABLES == {f"{DB}.{t}" for t in FEEDS}
+    assert declared == config.SEARCH_WITHHELD_FIELD_TABLES == {f"{DB}.{t}" for t in FEEDS}
+    assert config.SEARCH_METADATA_RANKED_TABLES == declared  # this file runs under `date`
 
 
 def test_no_table_with_withheld_fields_has_a_passage_route() -> None:
