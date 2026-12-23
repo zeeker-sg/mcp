@@ -86,6 +86,16 @@ class DatabaseSummary(BaseModel):
     tables: list[TableSummary]
 
 
+# What a column-type read can raise when upstream is down or answers badly.
+COLUMN_TYPES_READ_ERRORS = (
+    UpstreamCallFailed,
+    KeyError,
+    ValueError,  # includes json.JSONDecodeError and .index() misses
+    IndexError,
+    TypeError,
+)
+
+
 def _is_name(value) -> bool:
     return isinstance(value, str) and value != ""
 
@@ -274,38 +284,34 @@ class DatasetteClient:
         resp = await self._request_with_retry("GET", f"/{name}.json")
         return DatabaseSummary.model_validate(resp.json())
 
-    async def get_table_column_types(self, database: str) -> dict[str, dict[str, str]]:
+    async def read_column_types(self, database: str) -> dict[str, dict[str, str]]:
         """Fetch column type map from /{database}/_zeeker_schemas.json.
 
         Returns {table_name: {column_name: sql_type}} for all tables in the DB.
-        Falls back to empty dict if the table is absent, the upstream call
-        fails, OR the response shape is malformed (HTTP 200 with unexpected
-        JSON during a partial outage / schema drift). The caller is expected
-        to merge with config.COLUMN_TYPES as a fallback.
+        RAISES on any failure — an upstream error (UpstreamCallFailed) or a
+        malformed response (KeyError / ValueError / IndexError / TypeError) —
+        so a caching caller can tell "no types" from "could not read". Callers
+        that only want the documented fail-soft map use `get_table_column_types`.
 
         Response shape: {"columns": [...], "rows": [[resource_name, ..., column_definitions, ...]]}
         """
-        # WR-06: wrap BOTH the upstream call AND the JSON-parsing path so any
-        # of UpstreamCallFailed / JSONDecodeError / KeyError / ValueError /
-        # IndexError / TypeError maps to the documented empty-dict fallback.
-        # Previously, a HTTP 200 with a malformed JSON shape (partial outage
-        # or upstream schema drift) propagated an un-mapped exception that
-        # bypassed FastMCP's ToolError mapping and surfaced as a 500-class
-        # error with a Python traceback in the envelope — leaking
-        # implementation details and breaking the D3-12 locked catalog.
-        # json.JSONDecodeError is a subclass of ValueError, so the explicit
-        # list catches it without an extra entry; `.index()` ValueErrors are
-        # the same class and intentionally swept into the fallback.
+        resp = await self._request_with_retry("GET", f"/{database}/_zeeker_schemas.json")
+        return decode_column_types(resp.json())
+
+    async def get_table_column_types(self, database: str) -> dict[str, dict[str, str]]:
+        """Fail-soft `read_column_types`: {} if the table is absent, the
+        upstream call fails, OR the response shape is malformed (HTTP 200 with
+        unexpected JSON during a partial outage / schema drift). The caller is
+        expected to merge with config.COLUMN_TYPES as a fallback.
+        """
+        # WR-06: any of UpstreamCallFailed / JSONDecodeError / KeyError /
+        # ValueError / IndexError / TypeError maps to the documented empty-dict
+        # fallback, so a malformed 200 never surfaces as an un-mapped exception
+        # (a traceback in the envelope would break the D3-12 locked catalog).
+        # json.JSONDecodeError is a subclass of ValueError.
         try:
-            resp = await self._request_with_retry("GET", f"/{database}/_zeeker_schemas.json")
-            return decode_column_types(resp.json())
-        except (
-            UpstreamCallFailed,
-            KeyError,
-            ValueError,  # includes json.JSONDecodeError and .index() misses
-            IndexError,
-            TypeError,
-        ):
+            return await self.read_column_types(database)
+        except COLUMN_TYPES_READ_ERRORS:
             return {}
 
     async def get_table_rows(

@@ -37,7 +37,17 @@ Design:
 - The cache wraps a `DatasetteClient` and delegates the actual HTTP call to it.
   This keeps the cache focused on lifecycle while the client owns transport.
 
-Memory: 4 small `DatabaseSummary` objects — negligible against the <256MB budget.
+PERF-1 — column types. `/{db}/_zeeker_schemas.json` (column SQL types for
+filter coercion and describe_table) is a second entry of the same cache, with
+the same TTL, the same single-flight refresh in its own task and the same
+direct-class slot and ceiling. It is not a visibility input, but the same rule
+holds: an expired copy is never served. A failed read falls back to {} (the
+documented fail-soft contract of `get_table_column_types`; callers merge
+config.COLUMN_TYPES) and is NOT cached, so the next call retries. A 404 is a
+definitive "this database has no schema table" and is cached as {}. Only
+databases in config.ALLOWED_DATABASES are cached (bounded: at most six).
+
+Memory: a few small objects per database — negligible against the <256MB budget.
 """
 
 from __future__ import annotations
@@ -52,7 +62,13 @@ from mcp_zeeker import config
 from mcp_zeeker.core import deadline
 from mcp_zeeker.core.catalog import compute_drift
 from mcp_zeeker.core.config_lookup import hidden_columns_for
-from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient, QueryTimeoutError
+from mcp_zeeker.core.datasette_client import (
+    COLUMN_TYPES_READ_ERRORS,
+    DatabaseSummary,
+    DatasetteClient,
+    QueryTimeoutError,
+    UpstreamCallFailed,
+)
 from mcp_zeeker.core.upstream_limiter import DIRECT, upstream_work_class
 
 log = structlog.get_logger()
@@ -84,6 +100,10 @@ class DatabaseSummaryCache:
         self._refreshes: dict[str, asyncio.Task[DatabaseSummary]] = {}
         # Last drift fingerprint logged per DB (rate limit: one event per change).
         self._drift_logged: dict[str, str] = {}
+        # PERF-1: column types (`_zeeker_schemas.json`), same shape as above.
+        self._types_data: dict[str, dict[str, dict[str, str]]] = {}
+        self._types_last_fetch: dict[str, float] = {}
+        self._types_refreshes: dict[str, asyncio.Task[dict[str, dict[str, str]]]] = {}
 
     @classmethod
     def current(cls) -> DatabaseSummaryCache:
@@ -186,10 +206,77 @@ class DatabaseSummaryCache:
         self._report_drift(db, summary)
         return summary
 
+    # -- column types (PERF-1) ---------------------------------------------
+
+    def _types_fresh(self, db: str) -> dict[str, dict[str, str]] | None:
+        cached = self._types_data.get(db)
+        if (
+            cached is not None
+            and (time.monotonic() - self._types_last_fetch.get(db, 0.0)) < self._ttl
+        ):
+            return cached
+        return None
+
+    async def get_column_types(self, db: str) -> dict[str, dict[str, str]]:
+        """{table: {column: sql_type}} for `db`, cached for one TTL.
+
+        Fail-soft like `DatasetteClient.get_table_column_types`: a failed or
+        malformed read yields {} and is not cached. Never serves an expired
+        copy. Single-flight; a caller that gives up (deadline, disconnect)
+        stops waiting while the shared read completes.
+        """
+        if db not in config.ALLOWED_DATABASES:
+            # Unbounded keys are never cached.
+            try:
+                return await self._client.read_column_types(db)
+            except COLUMN_TYPES_READ_ERRORS:
+                return {}
+        cached = self._types_fresh(db)
+        if cached is not None:
+            return cached
+        task = self._types_refreshes.get(db)
+        if task is None:
+            task = asyncio.get_running_loop().create_task(
+                self._refresh_types(db), context=contextvars.Context()
+            )
+            self._types_refreshes[db] = task
+            task.add_done_callback(lambda done, db=db: self._types_refresh_done(db, done))
+        try:
+            return await asyncio.shield(task)
+        except COLUMN_TYPES_READ_ERRORS:
+            return {}
+
+    def _types_refresh_done(self, db: str, task: asyncio.Task) -> None:
+        if self._types_refreshes.get(db) is task:
+            del self._types_refreshes[db]
+        if not task.cancelled():
+            task.exception()
+
+    async def _refresh_types(self, db: str) -> dict[str, dict[str, str]]:
+        try:
+            with (
+                upstream_work_class(DIRECT),
+                deadline.budget(config.DATABASE_SUMMARY_REFRESH_TIMEOUT_S) as scope,
+            ):
+                try:
+                    types = await self._client.read_column_types(db)
+                except UpstreamCallFailed as exc:
+                    if exc.status != 404:
+                        raise
+                    types = {}  # definitive: this database has no schema table
+            if scope.cancelled_caught:
+                raise QueryTimeoutError("column types refresh exceeded its ceiling")
+        except COLUMN_TYPES_READ_ERRORS:
+            log.warning("column_types_refresh_failed", database=db)
+            raise
+        self._types_data[db] = types
+        self._types_last_fetch[db] = time.monotonic()
+        return types
+
     async def aclose(self) -> None:
         """Cancel any refresh still in flight and wait for it to unwind (its
         upstream slot is released). Called on shutdown and in test teardown."""
-        tasks = list(self._refreshes.values())
+        tasks = [*self._refreshes.values(), *self._types_refreshes.values()]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

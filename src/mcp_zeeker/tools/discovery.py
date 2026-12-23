@@ -37,6 +37,7 @@ from mcp_zeeker.core.envelope import Envelope, Pagination
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
 from mcp_zeeker.core.visibility import (
+    _get_column_types,
     _get_database_summary,
     _resolve_table,
     _visible_tables,
@@ -407,7 +408,8 @@ async def describe_table(
     if not await _permits_structured_query(database, table):
         raise_unknown_table(database, table)
 
-    summary = await DatasetteClient.current().get_database(database)
+    # PERF-1: the same cached summary `_resolve_table` just read (no second fetch).
+    summary = await _get_database_summary(database)
     surface = public_surface(database, summary)
     pt = surface.get(table)
     if pt is None or not pt.permits(Operation.STRUCTURED_QUERY):
@@ -420,7 +422,7 @@ async def describe_table(
     available_columns = list(pt.columns)
     light_columns = [c for c in pt.decl.light if c in available_columns]
 
-    column_types_map = await DatasetteClient.current().get_table_column_types(database)
+    column_types_map = await _get_column_types(database)
     # upstream wins: start from config fallback then overlay upstream
     types_for_table = {
         **config.COLUMN_TYPES.get(f"{database}.{table}", {}),

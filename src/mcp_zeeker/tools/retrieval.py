@@ -82,6 +82,7 @@ from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
 from mcp_zeeker.core.upstream_answer import answer_rows, answer_shows_more
 from mcp_zeeker.core.visibility import (
+    _get_column_types,
     _get_database_summary,
     _resolve_table,
     _visible_columns,
@@ -357,7 +358,7 @@ async def query_table(
     )
 
     # Step 5: merge column types — config fallback overlaid with upstream (D3-08, D2-07)
-    column_types_map = await DatasetteClient.current().get_table_column_types(database)
+    column_types_map = await _get_column_types(database)
     types_for_table = {
         **config.COLUMN_TYPES.get(f"{database}.{table}", {}),
         **column_types_map.get(table, {}),
