@@ -325,9 +325,11 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         # The upstream record index covers title AND summary. The summary is
         # withheld, so matching is restricted to the title (a column-qualified
         # MATCH on the SQL paths, `_search_title=` on the table API): a query
-        # can never match or count a summary. (BM25 still normalises by the
-        # token length of the whole indexed row, so the LENGTH of a summary —
-        # never its content — can move a title match up or down.) `fields`
+        # can never match or count a summary. Nor can a summary's LENGTH move
+        # a hit: BM25 normalises by the token length of the whole indexed
+        # row, so a table with withheld fields is not ranked by it at all
+        # (SEARCH_METADATA_RANKED_TABLES — public date, newest first; the
+        # weights below are then unused). `fields`
         # still names both, so the index is recognised as the reviewed one,
         # while any OTHER index column appearing upstream closes the channel.
         record_search=RecordSearch(
@@ -1584,6 +1586,25 @@ SEARCH_OUTCOMES_FIELDS: tuple[str, ...] = (
     "uncitable_record",
 )
 
+# Locked field set for the `fetch_stray_rows` event (review 2, R03). Emitted
+# by `fetch` whenever upstream returned any row stored at a URL other than the
+# requested one — such rows are never served or counted as matches — including
+# when a match was also found. Validated public names and counts only:
+#   returned_rows  rows upstream returned for the exact URL filter
+#   matched_rows   rows stored at exactly the requested URL
+#   stray_rows     returned_rows - matched_rows
+# NEVER the requested URL, a stray row's URL, or anything else the caller sent.
+FETCH_STRAY_ROWS_FIELDS: tuple[str, ...] = (
+    "request_id",
+    "ip_prefix",
+    "tool",
+    "database",
+    "table",
+    "returned_rows",
+    "matched_rows",
+    "stray_rows",
+)
+
 # Locked field set for the `upstream_admission` event (PERF-1). Emitted by
 # UpstreamClassMiddleware at most ONCE per tool call, and only when at least
 # one of that call's upstream requests had to queue for a slot — so healthy
@@ -1728,6 +1749,22 @@ SEARCH_MATCH_COLUMNS: dict[str, str] = {
     for t in _PUBLIC_TABLES
     if t.record_search is not None and t.record_search.match_fields
 }
+
+# PUB-1 / EVID-1 (second review, R09): "<db>.<table>" of searchable tables
+# that declare withheld fields (the newsroom feeds). Their hits are ordered
+# on approved metadata — the public date, newest first, then the row's other
+# public columns — and carry no relevance score: FTS5's bm25() normalises by
+# the token length of the whole indexed row, so on an index that also holds
+# a withheld field the LENGTH of that field would move a hit and its score,
+# whatever the column weights. Whether length normalisation over withheld
+# text is acceptable is a data steward's decision; until it is made, the
+# score is not computed. Sole reader: core.search (`_metadata_ranked`), which
+# every search and warm query goes through. DERIVED from
+# `TableDecl.withheld_fields`, so a table that gains a withheld field is
+# covered by the declaration alone.
+SEARCH_METADATA_RANKED_TABLES: frozenset[str] = frozenset(
+    t.key for t in _PUBLIC_TABLES if t.record_search is not None and t.withheld_fields
+)
 
 # EVID-1: tables whose rows are distinct records even when they share a URL,
 # so bm25_rrf fusion never collapses two rows of the SAME list for them
@@ -2088,8 +2125,10 @@ def passage_search_enabled() -> bool:
     the ranking mode decides it: off in "legacy". Read at call time
     (SEARCH_RANKING may be overridden). The collection directory reads this
     to show the channels a caller can actually use; the search planner
-    (core/search.py `declared_search_targets` / `fragment_sources_for`)
-    applies the same rule, pinned by tests/test_directory_channels_mode.py.
+    (core/search.py `declared_search_targets` / `fragment_sources_for` /
+    `fan_out_search`) and the index warmer call this same function — one
+    rule, pinned by tests/test_directory_channels_mode.py and
+    tests/tools/test_search_r2_passage_mode.py.
     """
     return SEARCH_RANKING != "legacy"
 

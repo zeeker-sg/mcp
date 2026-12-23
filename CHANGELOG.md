@@ -61,24 +61,41 @@ route, below).
   exact `query_table` filter on the table's citation locator (every row sharing it). Labels
   come from the catalog and the search plan, cost no upstream request, and contain no
   upstream text. See `docs/envelope.md` "Evidence labels on coverage rows".
+  The only row values a label copies are the row's own `url` (its citation locator) and,
+  inside a fetch lookup's `if_ambiguous`, its own `date` when that is a strict ISO-8601
+  calendar date or date-time (checked by shape and by parsing; migration note 8).
 - **Distinct evidence sharing a URL stays separate in `bm25_rrf`.** The fusion identity is
   now (table, URL) — a declared catalog fact, `RecordSearch.fusion_group`, by default the
   table itself. A passage still fuses into its own parent record; an exact score tie at one
   URL lists the primary record (court, regulator, agency, Parliament) first.
   `SEARCH_RRF_SEPARATE_SOURCES=0` restores the previous fusion exactly (rollback switch,
   default on).
+  Second review (R02): "its own parent record" means the same declared parent key, not the
+  same URL. `bm25_rrf` fused a passage of one `about_singapore_law` chapter into the record
+  of another chapter published at the same URL (one row, credited with both matches). For
+  a table that declares a parent key, hits now fuse only on an equal key — read privately
+  on the record and passage paths, dropped before the response — and a hit without a
+  usable key is never fused. Tables without a declared parent key keep the (table, URL)
+  identity. The rollback switch still restores the URL-only fusion exactly.
 - **No uncitable evidence row on any table.** Every public table declares its source
   locator. A search target whose row lacks it fails with `uncitable_record`; `query_table`
   and now `fetch` fail with `upstream_unavailable`. A passage row is cited as
   `"<parent URL> at [<paragraph number>]"` (pinpoint omitted when missing) instead of a bare
   retrieval timestamp.
   "Lacks it" means the locator is not a usable link: a string starting with `http://` or
-  `https://` (any case) whose host has no whitespace. A blank, a placeholder
-  (`unavailable`), a relative link or a non-string all fail; path, query and fragment are
-  not inspected and the value is emitted as stored. The same check applies to the parent
+  `https://` (any case) whose host has no whitespace and whose authority is well formed
+  (port 1–65535, a valid host; review 2, R18 — see the PDPC guidance entry below). A blank,
+  a placeholder (`unavailable`), a relative link or a non-string all fail; path, query and
+  fragment are not inspected and the value is emitted as stored. The same check applies to the parent
   URL a passage is cited through. All 20 declared locators are URL columns (`source_url`,
   `decision_url`, `page_url`, `item_url`, `link`, `source_link`). There is no switch to
   relax it.
+  Second review (R04): search no longer points at a read that cannot be cited. When a
+  table's declared locator is not one of its public columns (hidden by the operator, or
+  missing upstream — the two look the same), its search targets are skipped as before, and
+  the coverage gap now says `"next": "retry_later"` where it said `"next": "query_table"`
+  (`preview_unresolvable` and `index_missing` gaps, record and passage, every ranking mode).
+  With the locator public the recommendation is unchanged.
 - **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
   conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
   rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
@@ -98,9 +115,15 @@ route, below).
   on the table API (`legacy` ranking) and a column-qualified `MATCH` on the ranked SQL paths
   (`bm25`, `bm25_rrf`), for hits, totals and the warm-up queries alike. The restriction is a
   reviewed declaration (`match_fields`); the caller's query is still only a bound parameter.
-  Ranking among title matches still uses the index's BM25 length normalisation, which counts
-  the tokens of the whole indexed row: the length of a summary, never its content, can move a
-  release up or down.
+  Ranking does not use it either (second review, R09): the index's BM25 normalises by the
+  token length of the whole indexed row, so the length of a withheld summary moved a title
+  match up or down — and changed its `_score` — whatever the column weights. A table that
+  declares withheld fields is therefore not ranked by BM25 at all. In `bm25` and `bm25_rrf`
+  its title matches are ordered on approved metadata: `published_date`, newest first
+  (undated last), then title, URL and the row's other public columns; `_score` is `null`,
+  and `_fused_score` reflects that position only. `legacy` is unchanged (the table API never
+  ranked by the index). Whether BM25's length normalisation over withheld text is acceptable
+  is a data steward's decision; until it is made the score is not computed. Migration note 11.
   If the index gains any column that is not declared, or loses the title, the feed's search
   channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 
@@ -116,14 +139,25 @@ route, below).
    ```json
    {"title": "…", "url": "https://www.pdpc.gov.sg/…", "database": "pdpc", "table": "enforcement_decisions", "_citation": "…",
     "collection": "enforcement", "source_type": "enforcement_decision", "summary_origin": "unknown", "text_policy": "unreviewed",
-    "lookup": {"tool": "fetch", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "url": "https://www.pdpc.gov.sg/…"}}}
+    "lookup": {"tool": "fetch", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "url": "https://www.pdpc.gov.sg/…"},
+               "if_ambiguous": {"tool": "query_table", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "filters": […]}}}}
    ```
+   (`if_ambiguous` on fetch routes only: migration note 8.)
 2. **`bm25_rrf` may return more rows per URL.** Before, a judgment, its case summary and its
    extracted issue at one URL collapsed into one row (whichever list ranked it best, scores
    summed). After, three rows, each with its own single-source score. Callers that
    de-duplicated by URL should de-duplicate by `(database, table, url)` or use the labels.
    Legacy and `bm25` ranking are unaffected. The `search` tool description no longer says
    that a document surfacing in multiple sources ranks higher.
+   Second review (R02): two records of a table with a declared parent key that share a URL
+   are two rows as well. Chapter A matching as a record and chapter B through a passage, one
+   shared URL — before: chapter A alone, `_fused_score` 2/61, `complete`, not `limited`;
+   after: chapter A and chapter B, 1/61 each.
+   Second review (R08): plain `bm25` applies the same exact-tie preference, before the
+   limit. Rows at the same rank of their lists that share a URL and have an equal score
+   list the primary record first; nothing else moves (different URLs, unequal scores and
+   `legacy` rows, which have no score, keep their order). A case note and its judgment
+   tied at rank 1, `limit=1` — before: the case note; after: the judgment.
 3. **Newsroom licence and summaries** (corrections in
    `tests/fixtures/contract/expected_corrections.json`, PR 8). Before:
    `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
@@ -174,6 +208,56 @@ route, below).
    `tests/tools/test_newsroom_text_withheld.py` are what pin the title-only match. Whether
    any newsroom text may be served, and whether the summary may be matched on, is an open
    data-steward decision.
+8. **A unique URL lookup never returns another record as this one** (review 2, R03). On the
+   three tables whose URL is a declared one-row key (judgments, PDPC enforcement decisions,
+   Hansard reports), `fetch` with a URL that more than one record holds used to return the
+   first and log a warning. After, it fails with `invalid_query: more than one record has
+   this URL; read them with query_table using an exact filter on the table's URL column`.
+   No record in the current public data shares a URL on those tables, so this is a
+   defensive path. Other URL-keyed tables keep the first-row answer. On every table, only
+   rows stored at exactly the requested URL count: a returned row at another URL is never
+   served or counted (the server logs a counts-only `fetch_stray_rows` event), and if no
+   row is at exactly that URL the call fails with `upstream_unavailable: upstream call
+   failed` (before: the first row was served whatever URL it held). A coverage row whose
+   `lookup` is `fetch` gains `if_ambiguous` (additive): `{"tool": "query_table",
+   "arguments": {"database", "table", "filters": [<locator> exact <url>, <date column>
+   exact <date>]}}`, with the date filter only when the row's `date` is a strict ISO-8601
+   date or date-time. It never carries the title. It may return more than one record, all
+   at that URL and including the hit's own: compare the returned rows' title and date with
+   the hit. Before / after for a judgments hit:
+   `"lookup": {"tool": "fetch", "arguments": {…, "url": "https://www.elitigation.sg/gd/s/2026_SGHC_1"}}` →
+   `"lookup": {"tool": "fetch", "arguments": {…}, "if_ambiguous": {"tool": "query_table",
+   "arguments": {…, "filters": [{"column": "source_url", …}, {"column": "decision_date",
+   …}]}}}`. No frozen golden changes (none fetches an ambiguous URL).
+9. **The citation guard reads the fields the caller receives** (review 2, R04). Before, a row
+   whose locator column was hidden or absent from the public schema, but which upstream
+   returned anyway, passed the guard and was cited without it (`"PDPC guidance: … — "`).
+   After, `query_table` and `fetch` check the locator among the public field values the
+   `_citation` is rendered from, and fail such a row with `upstream_unavailable`.
+10. **A passage is cited only with its parent's stored URL** (review 2, R01). Before, a parent
+    row with an ID but a NULL URL produced `"<the caller's filter value> at [7]"`, and a
+    parent at a different URL was accepted and cached. After, the join validates the parent
+    row (see the PDPC guidance entry below) and the passage cites the URL the parent stores;
+    the caller's spelling of it never appears.
+11. **Newsroom hits are ordered newest first in the ranked modes, with no `_score`** (second
+    review, R09). Applies to the same eight feeds, in `bm25` and `bm25_rrf` only.
+
+    ```text
+    search("law reform", databases=["sg-gov-newsrooms"]), bm25, two title matches in mlaw_news
+    before: ordered by BM25 (which moved with the length of each withheld summary)
+            {"title": "…", "date": "2025-03-02", "_score": -4.89, …}
+            {"title": "…", "date": "2026-01-05", "_score": -4.11, …}
+    after:  ordered by published_date, newest first, then title, then URL
+            {"title": "…", "date": "2026-01-05", "_score": null, …}
+            {"title": "…", "date": "2025-03-02", "_score": null, …}
+    ```
+
+    Which releases match, `total_hits` and per-target `hits` do not change. Callers that
+    sorted or thresholded on `_score` must treat `null` as "no relevance score" for these
+    rows; in `bm25_rrf` a feed's `_fused_score` is `1 / (60 + position)` in that date order.
+    When feeds are interleaved with other sources, a feed's first slot goes to its newest
+    title match rather than its best-scoring one. The `search` tool description still says
+    "BM25 scoring within each source table"; for these eight feeds that is no longer so.
 
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 
@@ -434,6 +518,22 @@ returns. Response shape is unchanged — no new key, no new null.
    after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
    ```
 
+   Second review (R06): the same holds when the answer contradicts its own
+   count. On the ranked (SQL) paths the count is repeated on every row and
+   is now checked on every row, not read from the first: rows that disagree,
+   or a row without a valid count, give an unknown count. And a non-empty
+   `next` continuation means more results exist: the search is `limited`,
+   and a count not larger than the rows returned is not reported.
+
+   ```text
+   ranked, two rows reporting 2 and 9:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   legacy, two rows, count 2, a continuation token:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   ```
+
 7. **Plain `bm25` returns a judgment once when both the judgment and one of
    its passages match.** The round-robin merge used to serve the record hit
    and the passage hit as two rows with the same URL (this was also the
@@ -450,6 +550,23 @@ returns. Response shape is unchanged — no new key, no new null.
    ```text
    before (bm25, limit=3): case note, judgment, judgment            (a second case note is cut off)
    after  (bm25, limit=3): case note, judgment, second case note
+   ```
+
+   Second review (R02): "its own parent record" is decided by the declared
+   parent key, not by the URL. Two records of one table can share a URL
+   (two `about_singapore_law` chapters on one page): when one matched as a
+   record and the other through a passage, the URL fold returned only the
+   first, as `complete` and not `limited`. The parent key is now read
+   privately on both paths (the record query selects it only where it is
+   read: in `bm25` while the table's passage channel is open, in `bm25_rrf`
+   while `SEARCH_RRF_SEPARATE_SOURCES` is on) and dropped before the response is
+   built; a hit without a usable key is never merged — there is no fallback
+   to the URL.
+
+   ```text
+   bm25, chapter A matches as a record, chapter B through a passage, one shared URL:
+   before: chapter A                       (coverage: complete, limited false)
+   after:  chapter A, chapter B            (coverage: complete, limited false)
    ```
 
 8. The `search` tool definition gains the optional input `include_coverage`
@@ -581,6 +698,16 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   `summary: null` in every ranking mode (before: the holding text). The
   issue is still searched and cited (`title` = `question`, `url` =
   `source_url`); no other route changes.
+- **Search citation inputs follow them too (second review, R10).** Search
+  names a column upstream (a SQL select list or a table-API `_col`) only
+  if it is one of the table's resolved public columns. A citation input
+  that is hidden or absent upstream is left out of the request and of the
+  citation; before, it was still requested (and dropped from the response),
+  so a column disappearing upstream failed the whole target. A declared
+  citation locator that is not public closes the table's search channels
+  before dispatch. Record, passage and index-warmer queries, all three
+  ranking modes; hidden and nonexistent send the same requests. Responses
+  are unchanged while every citation input is public.
 - **Operations follow upstream.** If upstream hides or drops a declared
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
@@ -728,7 +855,26 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   whitespace. A placeholder (`unavailable`), a relative link, a host-less
   value or a non-string fails the call or the search target exactly as a
   blank locator does. Path, query and fragment are not inspected (a space in
-  the path is accepted) and the value is emitted as stored.
+  the path is accepted) and the value is emitted as stored. The authority
+  must also be well formed (review 2, R18): when a `:` follows the host the
+  port must be digits in 1–65535, so `:99999`, `:abc`, an empty `:` and `:0`
+  are unusable, as is a malformed host (`exa..mple`, a bad IPv6 literal).
+  Upper-case schemes, userinfo, IPv6 literals with a port and spaces in the
+  path stay usable.
+- The fragment parent join trusts a parent row only when it has a usable
+  stored ID (a non-blank string or an integer) and a usable stored locator
+  that is the URL requested (review 2, R01). A parent row with a missing,
+  blank or wrong-type ID, or a NULL, unusable or different URL, now fails
+  with `upstream_unavailable: upstream call failed` and is not cached, so a
+  corrected upstream is read on the next call; before, a missing ID was
+  cached as "no such parent" for the TTL. A negative answer is cached only
+  for the exact string looked up (a variant spelling that matched nothing no
+  longer hides the stored parent), and a parent URL that matched no parent
+  returns an empty page instead of reading the fragment table unfiltered.
+- `query_table` on `citation_principles` never returns a `key_principle`
+  without both its `source` and its `caution` (review 2, R07): if either
+  column is not public, or a returned row has it missing, blank or not text, the call
+  fails with `upstream_unavailable: upstream call failed`.
 - An HTTP 200 that is not a table answer — an upstream error payload
   (`"ok": false` or an `error`), or a missing, null or wrong-shaped `rows` —
   is an upstream failure on `query_table`, `fetch` and the fragment parent

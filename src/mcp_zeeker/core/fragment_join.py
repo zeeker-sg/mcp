@@ -61,6 +61,7 @@ import anyio
 import structlog
 
 from mcp_zeeker import config
+from mcp_zeeker.core.citation import locator_url_usable
 from mcp_zeeker.core.config_lookup import url_column_for
 from mcp_zeeker.core.datasette_client import (
     DatasetteClient,
@@ -245,6 +246,36 @@ class ParentPKCache:
 
 
 # ---------------------------------------------------------------------------
+# Parent-row validation (R01)
+# ---------------------------------------------------------------------------
+
+
+def _negative_key(url_value: str) -> str:
+    """Cache key of a negative entry: the exact string looked up. The NUL
+    prefix keeps it apart from every normalized-URL (positive) key."""
+    return "\x00" + url_value
+
+
+def _usable_parent_pk(value: object) -> str | None:
+    """The parent's stored ID as the fragment-filter value, or None when it
+    is not a usable ID: only a non-blank string or an integer (not a bool)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+def _is_requested_parent(stored_url: object, normalized: str) -> bool:
+    """True when the parent row's stored locator is a usable link and is the
+    URL that was requested (same normalized form). Anything else cannot be
+    shown to be the requested parent."""
+    return locator_url_usable(stored_url) and normalize_url(str(stored_url)) == normalized
+
+
+# ---------------------------------------------------------------------------
 # compile_filter — SKELETON until Plan 05-02 ships the body
 # ---------------------------------------------------------------------------
 
@@ -330,7 +361,13 @@ async def compile_filter(
     #    lock — would deadlock; mirror the get/set bodies inline within the
     #    locked block.
     async with cache._lock:
-        entry = cache._data.get(database, {}).get(parent_table, {}).get(normalized)
+        table_entries = cache._data.get(database, {}).get(parent_table, {})
+        # A validated parent is cached under the normalized URL (any variant
+        # re-uses it); a negative answer only under the exact string looked
+        # up (R01). The positive entry wins.
+        entry = table_entries.get(normalized)
+        if entry is None or time.monotonic() >= entry[1]:
+            entry = table_entries.get(_negative_key(url_value))
         cache_hit = False
         parent_pk: str | None = None
         if entry is not None:
@@ -373,42 +410,40 @@ async def compile_filter(
             if not rows:
                 # Negative cache (inline set — lock held). Repeat queries with
                 # the same URL inside the TTL re-use the negative entry and
-                # never re-hit upstream (D5-04).
-                cache._data.setdefault(database, {}).setdefault(parent_table, {})[normalized] = (
-                    None,
-                    time.monotonic() + cache._ttl,
-                )
+                # never re-hit upstream (D5-04). R01: keyed by the EXACT
+                # string looked up — the lookup is `__exact`, so a variant
+                # spelling that matched nothing says nothing about the URL
+                # as stored, and must not hide that parent.
+                cache._data.setdefault(database, {}).setdefault(parent_table, {})[
+                    _negative_key(url_value)
+                ] = (None, time.monotonic() + cache._ttl)
                 return ([], None)
 
-            # WR-02 (defensive): upstream schema drift could drop the
-            # parent_pk column from the response (e.g., a `_col=` filter
-            # mismatch we never expected). `.get()` with None fallback
-            # treats the missing-column case as a no-match — same path as
-            # the empty-rows branch above. INJ-05: the warning binds only
-            # the column name (from config, not user input), NEVER the URL.
-            parent_pk = rows[0].get(fragment_parent["parent_pk"])
-            if parent_pk is None:
+            # R01: trust the parent row only when it proves it is the parent
+            # that was requested — a usable stored ID and a stored locator
+            # that is a usable link normalizing to the requested URL. A
+            # malformed or mismatched row (schema drift, a dropped column, a
+            # wrong answer) is an upstream failure: nothing is cached, so a
+            # corrected upstream is read again. INJ-05: the warning binds
+            # only config-sourced identifiers, NEVER the URL or the ID.
+            parent_pk = _usable_parent_pk(rows[0].get(fragment_parent["parent_pk"]))
+            if parent_pk is None or not _is_requested_parent(
+                rows[0].get(parent_url_col), normalized
+            ):
                 log.warning(
-                    "fragment_parent_pk_column_missing",
+                    "fragment_parent_row_invalid",
                     database=database,
                     parent_table=parent_table,
-                    parent_pk_column=fragment_parent["parent_pk"],
                 )
-                cache._data.setdefault(database, {}).setdefault(parent_table, {})[normalized] = (
-                    None,
-                    time.monotonic() + cache._ttl,
-                )
-                return ([], None)
+                raise UpstreamCallFailed("invalid parent row")
             cache._data.setdefault(database, {}).setdefault(parent_table, {})[normalized] = (
                 parent_pk,
                 time.monotonic() + cache._ttl,
             )
-            # Call 1 matched `__exact`, so the stored URL equals url_value; the
-            # row's own column is preferred when upstream returns it.
-            stored = rows[0].get(parent_url_col)
-            cache._locators[(database, parent_table, normalized)] = (
-                stored if isinstance(stored, str) and stored.strip() else url_value
-            )
+            # EVID-1 / R01: the passage locator is the parent's own stored URL,
+            # validated above — never the caller's string. Written together
+            # with the pk so the two cannot disagree.
+            cache._locators[(database, parent_table, normalized)] = rows[0][parent_url_col]
 
             # FRAG-06 — surface a structured warning if Datasette reports more
             # than one matching parent row. The `_size=1` cap above means
