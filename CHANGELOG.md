@@ -105,9 +105,8 @@ route, below).
    - `fetch`: before, the row carried `"summary": "…"`. After, the key is absent.
    - `query_table(columns=["summary"])` or `["content_text"]`, `sort="summary"`, or a filter
      on either column: before, served (`content_text` under `retrieved_content` with a
-     `process-only` `_policy`). After,
-     `unknown_column: Column not found: sg-gov-newsrooms.mlaw_news.summary`, the same error
-     and the same upstream requests as any column that does not exist.
+     `process-only` `_policy`). After, `unknown_column`: the same error and the same
+     upstream requests as any column that does not exist.
    - `describe_table`: before, `columns` / `available_columns` listed `content_text` and
      `summary`, and the description ended "…publication date, summary and the release on the
      agency's website (source_url)." After, neither column is listed and the description

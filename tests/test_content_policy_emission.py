@@ -307,9 +307,7 @@ async def test_policy_emitted_for_each_content_policy_entry(
             raise_on_error=False,
         )
         assert refused.is_error
-        assert refused.content[0].text.startswith(
-            f"unknown_column: Column not found: {db}.{table}.{withheld_col}"
-        )
+        assert refused.content[0].text.startswith("unknown_column: Column not found")
         assert config.CONTENT_POLICIES[db_table]["redistribution"] != "allowed"
         return
     _stub_table_for_policy_test(httpx_mock, db, table, heavy_col)

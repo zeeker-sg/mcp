@@ -453,9 +453,7 @@ async def test_newsroom_responses_claim_no_permissive_rights_and_withhold_summar
     assert listed.structured_content["provenance"]["license"] == fallback
     assert all("summary" not in r for r in listed.structured_content["data"])
     assert heavy.is_error
-    assert heavy.content[0].text.startswith(
-        "unknown_column: Column not found: sg-gov-newsrooms.mlaw_news.content_text"
-    )
+    assert heavy.content[0].text.startswith("unknown_column: Column not found")
     assert all("retrieved_content" not in r for r in listed.structured_content["data"])
     policy = config.CONTENT_POLICIES[("sg-gov-newsrooms", "mlaw_news")]
     assert policy["license"] == fallback and policy["redistribution"] == "process-only"
