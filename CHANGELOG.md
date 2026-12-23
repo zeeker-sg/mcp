@@ -26,6 +26,11 @@ the entries below applied — and an old cursor is still accepted.
 - Rate limiter: a bucket holding today's count is no longer swept by the 15-minute
   idle TTL (a client could pause and come back with a fresh 5,000). Limits are
   unchanged; memory stays bounded by `RATE_STORE_CAP`.
+  Review fix: the pin is decided by the UTC date of the count, not by comparing
+  idle time with the time left to midnight, which swept an 18:00 bucket (including
+  a locked-out one) at 22:00. Once the date changes, yesterday's buckets fall back
+  to the 15-minute idle TTL. Every client seen today is now kept until midnight, so
+  the store holds up to `RATE_STORE_CAP` (100,000, about 30 MB) distinct clients per day.
 - `docs/errors.md`: six databases (was "four"), the real 429 body, the tool-error
   wire shape, every literal, and a "What a client can rely on" section.
 

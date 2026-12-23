@@ -17,9 +17,10 @@
 #   re-enters, it gets a fresh BucketState with daily_count=0 — effectively
 #   bypassing its daily ceiling for the rest of the UTC day. This requires
 #   sustained pressure from >100k distinct IPs and is bounded by the 100k cap
-#   itself (the legitimate bucket's sticky TTL = max(15min, time-to-midnight)
-#   keeps it preferentially retained until the store is genuinely full of
-#   newer entries). Mitigation if observed in production: raise RATE_STORE_CAP
+#   itself (the idle sweep never drops a bucket holding today's count, so it
+#   is retained until the store is genuinely full of more recently seen
+#   entries). The cap applies to distinct client keys seen in one UTC day.
+#   Mitigation if observed in production: raise RATE_STORE_CAP
 #   (memory permitting) or move bucket state to a shared store (Redis) — both
 #   are v2 territory.
 #
@@ -37,8 +38,9 @@
 #   oldest 1% (= 1,000 entries at the 100k cap) when len(store) >= store_cap;
 #   guarantees len(store) <= store_cap at all times (RATE-04).
 # - T-07-06 (Elevation / daily-lock evasion via 15-min idle): _effective_ttl
-#   returns max(15min, seconds_to_utc_midnight) when bucket.daily_exceeded —
-#   pinning the bucket until the next UTC day rolls over (D7-03).
+#   is infinite while the bucket holds a count or lockout for the CURRENT UTC
+#   date — pinning it against the idle sweep until the date changes, decided by
+#   date, not by a duration (D7-03; SAFE-1 review fix).
 # - T-07-08 (Information Disclosure — user input in 429 body): body is built
 #   from FIXED string literals + integer retry_after_seconds + opaque-hex
 #   request_id; scope.body is never read before the 429 fires (INJ-05).
@@ -285,31 +287,31 @@ class RateLimitMiddleware:
         tomorrow = (now_utc + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         return max(1, math.ceil((tomorrow - now_utc).total_seconds()))
 
-    def _effective_ttl(self, bucket: BucketState, now_utc: datetime) -> float:
-        """D7-03 sticky-TTL: daily-locked buckets stay pinned until UTC midnight.
+    @staticmethod
+    def _holds_todays_count(bucket: BucketState, now_utc: datetime) -> bool:
+        """True iff the bucket's daily count or lockout belongs to the current
+        UTC day. Decided by the date the count belongs to, never by comparing
+        durations: a bucket idle since 18:00 is still today's at 22:00."""
+        return bucket.daily_date == now_utc.date() and (
+            bucket.daily_count > 0 or bucket.daily_exceeded
+        )
 
-        Standard idle TTL is `self._idle_ttl_seconds` (15 min). For a bucket
-        whose `daily_exceeded` flag is True, return the LARGER of (15 min,
-        seconds-to-next-utc-midnight) so the bucket cannot be evicted by the
-        idle sweep before its daily counter resets at the UTC date roll. Once
-        the daily reset happens (in `_check_bucket`'s date-comparison block),
-        `daily_exceeded` flips back to False and the effective TTL collapses
-        to the standard 15 min — so an idle bucket that crosses midnight is
-        eligible for normal sweeping again on the next pass.
+    def _effective_ttl(self, bucket: BucketState, now_utc: datetime) -> float:
+        """Idle TTL for the sweep (D7-03 sticky TTL, SAFE-1).
+
+        A bucket holding a count or a lockout for the CURRENT UTC day is
+        never idle-evicted: its TTL is infinite until the UTC date changes.
+        Otherwise a client part-way through its 5,000 — or locked out at
+        5,000 — could go quiet, be swept, and come back with daily_count=0.
+        (Review fix: this used to be max(15 min, time left to midnight),
+        compared with the time ALREADY idle, so a bucket last used at 18:00
+        was swept at 22:00.) Once the date has changed the count is stale
+        (`_check_bucket` resets it on the next request), so the standard
+        15-minute idle TTL applies. Memory stays bounded by RATE_STORE_CAP:
+        the LRU backstop in `_enforce_cap` ignores this pin.
         """
-        # SAFE-1 (PR 12): a bucket holding today's count is pinned until UTC
-        # midnight too, not only a daily-LOCKED one. Otherwise a client part-way
-        # through its 5,000 could pause past the idle TTL, be swept, and come
-        # back with daily_count=0 — an unbounded daily ceiling. Buckets from an
-        # earlier UTC day (or never used) keep the standard idle TTL. Memory
-        # stays bounded by RATE_STORE_CAP (the LRU backstop is unchanged).
-        if bucket.daily_exceeded or (
-            bucket.daily_count > 0 and bucket.daily_date == now_utc.date()
-        ):
-            return max(
-                self._idle_ttl_seconds,
-                float(self._seconds_to_utc_midnight(now_utc)),
-            )
+        if self._holds_todays_count(bucket, now_utc):
+            return math.inf
         return self._idle_ttl_seconds
 
     def _is_expired(self, bucket: BucketState, now_mono: float, now_utc: datetime) -> bool:
@@ -319,8 +321,9 @@ class RateLimitMiddleware:
     def _sweep(self, now_mono: float, now_utc: datetime) -> None:
         """Idle-TTL eviction pass — drop buckets idle past their effective TTL.
 
-        D7-03 sticky-TTL semantics live in `_effective_ttl`: daily-locked
-        buckets are protected until the next UTC midnight. Cap-based eviction
+        D7-03 sticky-TTL semantics live in `_effective_ttl`: a bucket holding
+        a count or lockout for the current UTC day is never swept until the
+        date changes. Cap-based eviction
         is a SEPARATE concern handled by `_enforce_cap` (called from the
         bucket-creation path in `_check_bucket`); `_sweep` only handles
         idleness, not store size. Time-gated by `__call__`'s `_last_sweep_ts`
