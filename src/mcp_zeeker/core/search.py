@@ -82,7 +82,9 @@ References: D4-02 / D4-05 / D4-12 / D4-18, 04-RESEARCH.md §3.1 / §3.2 / §3.7 
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from itertools import zip_longest
 
 import anyio
@@ -100,6 +102,7 @@ from mcp_zeeker.core.config_lookup import public_fields, public_surface
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient, UpstreamCallFailed
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
+from mcp_zeeker.core.search_plan import Channel, PlanTarget, SearchPlan
 from mcp_zeeker.core.upstream_limiter import SEARCH, upstream_work_class
 
 log = structlog.get_logger()
@@ -301,9 +304,9 @@ async def searchable_tables_for(
         for r in targets.records
         if visible is None or r.table in visible
     ]
-    for table, reason in targets.skipped:
-        if reason == "preview_unresolvable":
-            log.warning("search_table_no_preview_columns", database=db, table=table)
+    for closed in targets.skipped:
+        if closed.channel is Channel.RECORD and closed.cause is ChannelClosed.PREVIEW_UNRESOLVABLE:
+            log.warning("search_table_no_preview_columns", database=db, table=closed.table)
     return out
 
 
@@ -318,23 +321,44 @@ class RecordTarget:
     fts_columns: tuple[str, ...]  # confined index columns, FTS order
 
 
+class ChannelClosed(StrEnum):
+    """Why a DECLARED search channel cannot run right now. Internal causes:
+    they are logged privately and mapped to a smaller public vocabulary before
+    anything is served (an unconfined index is drift, reported privately)."""
+
+    SOURCE_MISSING = "source_missing"  # declared table absent or hidden upstream
+    INDEX_MISSING = "index_missing"  # no full-text index upstream for the channel
+    INDEX_UNCONFINED = "index_unconfined"  # index holds a column outside the declared fields
+    PREVIEW_UNRESOLVABLE = "preview_unresolvable"  # no title/url column to build a row from
+
+
+@dataclass(frozen=True)
+class ClosedChannel:
+    """A declared channel that is closed. `table` is always the PUBLIC table
+    (the parent for a passage channel) — never a fragment or index name."""
+
+    table: str
+    channel: Channel
+    cause: ChannelClosed
+
+
 @dataclass(frozen=True)
 class SearchTargets:
     """Declared search targets for one database ∩ one upstream summary.
 
     `records` / `passages` are the channels that may be dispatched (and
-    warmed); `skipped` lists DECLARED channels that are closed right now, as
-    `(table, reason)` with reason in {"closed", "preview_unresolvable"}.
-    Citation inputs need no gate of their own: every citation placeholder is a
-    declared field (config.CATALOG.problems() enforces it), so the citation
-    can never select an undeclared column. Undeclared upstream tables never appear here at
-    all — not even as skipped — so nothing about them can reach a response
-    or a log line.
+    warmed), in upstream table order; `skipped` lists every other DECLARED
+    channel with the reason it is closed — including a declared table that is
+    absent or hidden upstream. Citation inputs need no gate of their own:
+    every citation placeholder is a declared field (config.CATALOG.problems()
+    enforces it), so the citation can never select an undeclared column.
+    Undeclared upstream tables never appear here at all — not even as skipped
+    — so nothing about them can reach a response or a log line.
     """
 
     records: tuple[RecordTarget, ...]
     passages: tuple[FragmentSource, ...]
-    skipped: tuple[tuple[str, str], ...]
+    skipped: tuple[ClosedChannel, ...]
 
 
 def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
@@ -344,44 +368,59 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
     permits `search_record` (declared, public, index confined to declared
     fields), the preview resolves over PUBLIC columns, and every citation
     input is public. A passage channel additionally needs the parent's
-    passage route open (`search_passage`). Later PRs scope this by
-    collection by filtering the returned targets.
+    passage route open (`search_passage`). `resolve_plan` scopes this to one
+    search plan.
     """
     surface = public_surface(db, summary)
+    by_name = {t.name: t for t in summary.tables}
+    passages_on = config.SEARCH_RANKING != "legacy"
     records: list[RecordTarget] = []
     passages: list[FragmentSource] = []
-    skipped: list[tuple[str, str]] = []
+    skipped: list[ClosedChannel] = []
+
+    def wanted(decl) -> tuple[bool, bool]:
+        # D4-04 denylist kept as defence in depth: a fragment table is never
+        # a record target even if one were declared searchable by mistake.
+        record = decl.record_search is not None and not any(
+            decl.table.endswith(pat) for pat in config.SEARCH_DENYLIST_PATTERNS
+        )
+        return record, decl.passage_search is not None and passages_on
+
     for t in summary.tables:
         pt = surface.get(t.name)
         if pt is None:
             continue
         decl = pt.decl
         cols = set(pt.columns)
-        # D4-04 denylist kept as defence in depth: a fragment table is never
-        # a record target even if one were declared searchable by mistake.
-        wants_record = decl.record_search is not None and not any(
-            t.name.endswith(pat) for pat in config.SEARCH_DENYLIST_PATTERNS
-        )
-        wants_passage = decl.passage_search is not None and config.SEARCH_RANKING != "legacy"
+        wants_record, wants_passage = wanted(decl)
         if not (wants_record or wants_passage):
             continue
         preview = resolve_preview_columns(db, t.name, cols)
         if preview is None:
-            skipped.append((t.name, "preview_unresolvable"))
+            if wants_record:
+                skipped.append(
+                    ClosedChannel(t.name, Channel.RECORD, ChannelClosed.PREVIEW_UNRESOLVABLE)
+                )
+            if wants_passage:
+                skipped.append(
+                    ClosedChannel(t.name, Channel.PASSAGE, ChannelClosed.PREVIEW_UNRESOLVABLE)
+                )
             continue
         if wants_record:
             if pt.permits(Operation.SEARCH_RECORD) and pt.record_index is not None:
                 records.append(RecordTarget(t.name, preview, t.fts_table, pt.record_index))
             else:
-                skipped.append((t.name, "closed"))
+                has_index = bool(t.fts_table) and t.fts_table != t.name
+                cause = ChannelClosed.INDEX_UNCONFINED if has_index else ChannelClosed.INDEX_MISSING
+                skipped.append(ClosedChannel(t.name, Channel.RECORD, cause))
         if wants_passage:
             ps = decl.passage_search
-            frag = (
-                next(x for x in summary.tables if x.name == ps.fragment_table)
-                if (pt.permits(Operation.SEARCH_PASSAGE))
-                else None
-            )
-            if frag is not None and pt.passage_index is not None:
+            frag = by_name.get(ps.fragment_table)
+            if (
+                pt.permits(Operation.SEARCH_PASSAGE)
+                and frag is not None
+                and pt.passage_index is not None
+            ):
                 passages.append(
                     FragmentSource(
                         fragment_table=ps.fragment_table,
@@ -394,8 +433,118 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
                     )
                 )
             else:
-                skipped.append((ps.fragment_table, "closed"))
+                has_index = (
+                    frag is not None
+                    and not frag.hidden
+                    and bool(frag.fts_table)
+                    and ps.link in frag.columns
+                    and ps.key in t.columns
+                )
+                cause = ChannelClosed.INDEX_UNCONFINED if has_index else ChannelClosed.INDEX_MISSING
+                skipped.append(ClosedChannel(t.name, Channel.PASSAGE, cause))
+    # Declared search tables that are not public right now (absent or hidden
+    # upstream, or config-hidden): an explicit gap, never a silent omission.
+    for decl in config.CATALOG.tables_in(db):
+        if not decl.operations or decl.table in surface:
+            continue
+        wants_record, wants_passage = wanted(decl)
+        if wants_record:
+            skipped.append(ClosedChannel(decl.table, Channel.RECORD, ChannelClosed.SOURCE_MISSING))
+        if wants_passage:
+            skipped.append(ClosedChannel(decl.table, Channel.PASSAGE, ChannelClosed.SOURCE_MISSING))
     return SearchTargets(tuple(records), tuple(passages), tuple(skipped))
+
+
+@dataclass(frozen=True)
+class ResolvedTarget:
+    """One planned target ∩ live upstream metadata.
+
+    Exactly one of `record` / `passage` / `closed` is set: an executable
+    record dispatch, an executable passage dispatch, or the reason the
+    channel cannot run.
+    """
+
+    target: PlanTarget
+    record: RecordTarget | None = None
+    passage: FragmentSource | None = None
+    closed: ChannelClosed | None = None
+
+    @property
+    def executable(self) -> bool:
+        return self.closed is None
+
+
+def resolve_plan(
+    plan: SearchPlan, summaries: Mapping[str, DatabaseSummary]
+) -> tuple[ResolvedTarget, ...]:
+    """Intersect a frozen plan with upstream metadata, target by target.
+
+    Pure. Returns one ResolvedTarget per planned target, in plan order — the
+    plan is never shortened here. Only tables the plan names are considered,
+    so a table outside the selected scope can never be dispatched.
+    """
+    per_db = {db: declared_search_targets(db, summaries[db]) for db in plan.databases}
+    out: list[ResolvedTarget] = []
+    for target in plan.targets:
+        found = per_db[target.database]
+        if target.channel is Channel.RECORD:
+            record = next((r for r in found.records if r.table == target.table), None)
+            if record is not None:
+                out.append(ResolvedTarget(target, record=record))
+                continue
+        else:
+            passage = next((p for p in found.passages if p.parent_table == target.table), None)
+            if passage is not None:
+                out.append(ResolvedTarget(target, passage=passage))
+                continue
+        cause = next(
+            (
+                s.cause
+                for s in found.skipped
+                if s.table == target.table and s.channel is target.channel
+            ),
+            ChannelClosed.SOURCE_MISSING,
+        )
+        out.append(ResolvedTarget(target, closed=cause))
+    assert len(out) == len(plan.targets)
+    return tuple(out)
+
+
+def log_closed_targets(resolved: Sequence[ResolvedTarget]) -> None:
+    """Structured warning for a planned table with no usable preview columns.
+    Identifiers only (database + public table) — this path never sees the
+    query (INJ-05 / D4-07)."""
+    for r in resolved:
+        if r.closed is not ChannelClosed.PREVIEW_UNRESOLVABLE:
+            continue
+        event = (
+            "search_table_no_preview_columns"
+            if r.target.channel is Channel.RECORD
+            else "search_fragment_parent_no_preview"
+        )
+        log.warning(event, database=r.target.database, table=r.target.table)
+
+
+def dispatch_order(
+    resolved: Sequence[ResolvedTarget], summaries: Mapping[str, DatabaseSummary]
+) -> list[ResolvedTarget]:
+    """Executable targets in the legacy dispatch order: every record target
+    (databases alphabetically, tables in upstream metadata order), then every
+    passage target in the same order. The merge depends on this order, so it
+    is fixed here rather than taken from the plan."""
+    position = {
+        (db, t.name): i for db, summary in summaries.items() for i, t in enumerate(summary.tables)
+    }
+
+    def key(r: ResolvedTarget) -> tuple[int, str, int]:
+        t = r.target
+        return (
+            0 if t.channel is Channel.RECORD else 1,
+            t.database,
+            position.get((t.database, t.table), len(position)),
+        )
+
+    return sorted((r for r in resolved if r.executable), key=key)
 
 
 def _qi(name: str) -> str:
@@ -681,9 +830,9 @@ async def fragment_sources_for(
         summary = await DatasetteClient.current().get_database(db)
     assert summary is not None  # for type checkers; always assigned above
     targets = declared_search_targets(db, summary)
-    for table, reason in targets.skipped:
-        if reason == "preview_unresolvable":
-            log.warning("search_fragment_parent_no_preview", database=db, table=table)
+    for closed in targets.skipped:
+        if closed.channel is Channel.PASSAGE and closed.cause is ChannelClosed.PREVIEW_UNRESOLVABLE:
+            log.warning("search_fragment_parent_no_preview", database=db, table=closed.table)
     return [
         f
         for f in targets.passages
@@ -1223,6 +1372,8 @@ async def fan_out_search(
     per_table_limit: int,
     fts_info: dict[tuple[str, str], tuple[str, list[str]]] | None = None,
     fragment_sources: list[tuple[str, FragmentSource]] | None = None,
+    *,
+    origins: dict[int, tuple[str, str]] | None = None,
 ) -> tuple[list[dict], dict[str, int], int, list[int | None]]:
     """Concurrent per-table FTS fan-out + merge (D4-05 / D4-06 / D4-18).
 
@@ -1272,6 +1423,12 @@ async def fan_out_search(
       all-tables-400 and map to `invalid_query` per D4-09 case (c) /
       04-RESEARCH §3.7; a cancelled target contributes `None`, so a timeout
       can never be misread as an FTS5 syntax error.
+
+    `origins`, when given, is filled with `id(row) -> (db, list key)` for every
+    row a target returned (the list key is the table name for a record list
+    and `FragmentSource.merge_key` for a passage list). The merges return the
+    same row objects, so the caller can tell which target produced each merged
+    row without any extra key on the row itself.
 
     NEVER raises. Failures are aggregated; the orchestrator returns the
     4-tuple regardless. The handler decides whether to promote to
@@ -1343,6 +1500,11 @@ async def fan_out_search(
                     failures,
                     sem,
                 )
+
+    if origins is not None:
+        for list_key, list_rows in out_rows.items():
+            for row in list_rows:
+                origins[id(row)] = list_key
 
     # Issue #12 Phase 2: merge-strategy dispatch. RRF only makes sense when
     # the per-table lists are relevance-ordered (the bm25_rrf SQL path);

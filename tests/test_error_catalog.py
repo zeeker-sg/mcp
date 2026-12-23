@@ -25,8 +25,11 @@ from mcp_zeeker.core.errors import (
     raise_upstream_unavailable,
 )
 from mcp_zeeker.core.middleware.error_enrichment import ErrorEnrichmentMiddleware
+from mcp_zeeker.core.search_plan import ScopeProblem
 from mcp_zeeker.core.visibility import (
+    _INVALID_SCOPE_MESSAGES,
     raise_invalid_query,
+    raise_invalid_search_scope,
     raise_not_found,
     raise_unknown_column,
     raise_unknown_database,
@@ -91,6 +94,7 @@ def test_all_errors_have_stable_code():
         (raise_unsupported_table_for_fetch, ("db", "t"), "unsupported_table_for_fetch"),
         (raise_not_found, ("db", "t"), "not_found"),
         (raise_invalid_query, (), "invalid_query"),
+        *[(raise_invalid_search_scope, (problem,), "invalid_query") for problem in ScopeProblem],
         (raise_query_timeout, (), "query_timeout"),
         (raise_upstream_unavailable, (), "upstream_unavailable"),
     ]
@@ -208,3 +212,27 @@ def test_upstream_4xx_no_echo():
     assert hostile_body not in msg
     assert "DROP TABLE" not in msg
     assert "/search.json" not in msg
+
+
+# ---------------------------------------------------------------------------
+# SRCH-1 — search scope rejections are fixed literals, all documented
+# ---------------------------------------------------------------------------
+
+
+def test_search_scope_literals_are_fixed_and_documented():
+    """Each scope problem has exactly one literal, emitted verbatim by the
+    sole-emission helper, with no format placeholder, and listed in
+    docs/errors.md."""
+    from pathlib import Path
+
+    docs = (Path(__file__).resolve().parent.parent / "docs" / "errors.md").read_text()
+    assert set(_INVALID_SCOPE_MESSAGES) == set(ScopeProblem)
+    assert len(set(_INVALID_SCOPE_MESSAGES.values())) == len(ScopeProblem)
+    for problem in ScopeProblem:
+        with pytest.raises(ToolError) as exc_info:
+            raise_invalid_search_scope(problem)
+        message = str(exc_info.value)
+        assert message == _INVALID_SCOPE_MESSAGES[problem]
+        assert message.split(": ", 1)[0] in CATALOG
+        assert "{" not in message and "}" not in message
+        assert f"`{message}`" in docs, f"docs/errors.md does not list {message!r}"

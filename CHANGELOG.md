@@ -2,6 +2,53 @@
 
 ## [Unreleased]
 
+### Added — Search by collection, with the scope chosen before dispatch (SRCH-1)
+
+`search` takes an optional `collections` argument: 1–9 collection IDs
+(`judgments`, `case-notes`, `commentary`, `headlines`, `enforcement`,
+`guidance`, `newsrooms`, `hansard`), as an array or a JSON-encoded array
+string. `search(query="retention", collections=["guidance", "enforcement"])`
+searches PDPC guidance and enforcement decisions in one call and contacts
+only the `pdpc` database.
+
+- **One plan, built first.** Every search — default, `databases` or
+  `collections` — is turned into a frozen plan of (collection, public table,
+  channel) targets from the declared catalog before any upstream request
+  (`core/search_plan.py`). Only the databases of the plan are contacted, and
+  only its targets are dispatched. A passage target is named by its public
+  parent table.
+- **Selectors.** No selector, `databases: null` or `databases: []` searches
+  the default collections (`zeeker-judgements`, `sglawwatch`,
+  `sg-law-cookies`), as before. `databases` searches the searchable
+  collections of the listed databases, as before. `collections` searches
+  exactly the listed collections. Duplicate IDs are ignored.
+- **Rejected before dispatch**, with code `invalid_query` and a fixed message
+  that never repeats the caller's input (`docs/errors.md`): an empty
+  `collections`, more than 9 IDs, an unknown ID, a query-only collection
+  (`citing-cases` — use `query_table`), `collections` together with any
+  non-null `databases` (an empty `databases` list included), and a scope of more than 32 table/channel pairs
+  (`config.SEARCH_MAX_PLAN_TARGETS`; the plan is never truncated). Today's
+  largest scope is 22 pairs, so the cap is reachable only as the catalog
+  grows. An unknown database still fails with `unknown_database`.
+- **`databases: []` with `collections` is two selectors** (PRD SRCH-1), and
+  is rejected like any other pair, also as the JSON string `"[]"`. With
+  `collections`, omit `databases` or pass `null`. An empty `databases` on its
+  own still means the default scope.
+- **A table is searched only through a collection.** A table that upstream
+  indexes but no collection lists is never planned, so a new feed cannot join
+  a search through index discovery. `Catalog.problems()` now reports a
+  searchable table that belongs to no collection.
+
+#### Migration notes
+
+- Calls without `collections` return the same bytes as before (the frozen
+  payload and dispatch-count goldens pass unchanged). The `search` input
+  schema gains one optional property, `collections`
+  (`array of string | null`, default `null`); the tool description and the
+  served tool definition change accordingly.
+- A duplicate entry in `databases` (for example `["pdpc", "pdpc"]`) used to
+  dispatch that database's tables twice and could count a failure twice in
+  `failed_tables`. It is now searched once.
 ### Added — Collection directory: `list_databases(view="collections")` (CAT-2, SRCH-2, PERF-1)
 
 `list_databases` takes four optional arguments: `view` (`databases`, the default, or
