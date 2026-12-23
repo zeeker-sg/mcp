@@ -314,8 +314,7 @@ class SearchAdmission:
             )
 
     def _permits_came_back(self) -> None:
-        self._grant()
-        self._shed_hopeless()
+        self._settle()
         if self._in_use == 0 and not self._waiters:
             # Idle again: the pace of a past busy period says nothing about
             # the next one, so the next burst starts without an estimate.
@@ -341,22 +340,44 @@ class SearchAdmission:
     # -- admission ---------------------------------------------------------
 
     def _grant(self) -> None:
-        """Admit from the head while the head fits (strict arrival order)."""
+        """Admit from the head while the head fits.
+
+        Fairness rule: strict arrival order. Only the head can be admitted;
+        a waiter behind it starts only once every waiter ahead of it has
+        started or left (refused, cancelled, or out of time). A later, narrower
+        search never overtakes a head that is still waiting, even when it
+        would fit, so a stream of narrow searches cannot starve a wide one.
+        The flip side: whenever a waiter leaves, the one behind may now be
+        the head and fit, so EVERY path that removes a waiter runs a grant
+        pass afterwards (`_settle`, `_abandon`). Between calls the queue is
+        settled: either nobody waits or the head does not fit.
+        """
         while self._waiters and self._in_use + self._waiters[0].weight <= self.width:
             waiter = self._waiters.popleft()
             waiter.token = self._take(waiter.weight, waiter.targets)
             waiter.granted = True
             waiter.event.set()
 
-    def _shed_hopeless(self) -> None:
+    def _settle(self) -> None:
+        """Grant, then refuse hopeless waiters, and grant again whenever a
+        refusal removed someone: the head that was refused may have been the
+        only thing keeping a waiter that fits from starting. Terminates:
+        every repeat follows the removal of at least one waiter."""
+        self._grant()
+        while self._shed_hopeless():
+            self._grant()
+
+    def _shed_hopeless(self) -> bool:
         """Refuse, now, every waiter whose projected start is past its
         latest start time, or leaves it less time than a search's quickest
         target has been taking before its budget ends (see class doc). In
         arrival order, so each waiter is measured against a queue that
-        already excludes the ones refused before it."""
+        already excludes the ones refused before it. Returns whether any
+        waiter was refused (the caller must then grant again)."""
         quick = self._quick_s
         if quick is None or not self._waiters:
-            return
+            return False
+        refused = False
         now = anyio.current_time()
         running = [
             (max(now, holder.granted_at + quick), holder.held)
@@ -381,6 +402,7 @@ class SearchAdmission:
                 self._waiters.remove(waiter)
                 waiter.shed = True
                 waiter.event.set()
+                refused = True
                 # It never runs: the permits it would have waited for are
                 # still held as far as the waiters behind it are concerned.
                 for item in finished:
@@ -389,6 +411,7 @@ class SearchAdmission:
             clock = start
             in_use = left + waiter.weight
             heapq.heappush(running, (start + quick, waiter.weight))
+        return refused
 
     def _abandon(self, waiter: _Waiter) -> None:
         """A waiter is leaving without running (cancelled, or out of time)."""
@@ -418,7 +441,10 @@ class SearchAdmission:
             finish_by=math.inf if run_within_s is None else started + run_within_s,
         )
         self._waiters.append(waiter)
-        self._shed_hopeless()
+        # Refusing a hopeless head here may let this arrival (or a waiter
+        # between) start at once: settle, don't just shed. If this waiter is
+        # granted, the wait below returns immediately.
+        self._settle()
         if waiter.shed:
             raise SearchShed("search capacity is busy")
         try:

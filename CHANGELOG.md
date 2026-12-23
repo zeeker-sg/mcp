@@ -27,6 +27,9 @@ search received a few slots each, so they all ran out of time together.
   as the queue ahead of it, at the pace searches are finishing right now, is longer
   than the time it has. Direct lookups take no admission and keep their reserve; the
   FTS warmer yields while a search is waiting for admission.
+  When a waiting search is refused, the search behind it starts at once if its
+  permits are free (review fix: it used to wait out its budget beside an idle permit).
+  A waiting search that can still be served is never overtaken.
 - **One wave.** `SEARCH_FAN_OUT_CONCURRENCY` now defaults to the plan cap (32, was
   10): admission already limits each search to its own targets, so a search of more
   than 10 targets no longer needs two or three rounds on an idle server.

@@ -517,6 +517,7 @@ def test_random_cancellations_and_timeouts_never_leak_a_permit(seed) -> None:
                 asyncio.get_running_loop().call_later(rng.random() * 0.2, task.cancel)
             assert admission.in_use <= admission.width
             assert admission.in_use == sum(h.held for h in admission._holders.values())
+            assert _head_blocks_or_queue_empty(admission), "a free permit sits idle"
         # Bounded: a leaked permit leaves a waiter blocked forever; fail
         # instead of stalling CI (virtual seconds — the scenario needs < 10).
         await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=600)
