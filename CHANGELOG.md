@@ -57,6 +57,14 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   channel opens only when its FTS index exists upstream and indexes nothing
   but the declared search fields; an index holding any other column blocks
   that channel only (structured query and fetch stay open).
+- **Search preview overrides follow the same restrictions.** A table's
+  reviewed preview mapping (`RecordSearch.preview`) is checked against the
+  resolved public columns and the heavy-field policy before use. An
+  unavailable optional field (`date`, `summary`) is suppressed to null; an
+  unavailable `title` or `url` locator means the table is not searched.
+  Before, an override was taken verbatim, so a hidden `page_url` on a
+  guidance table was still selected and returned in `url`. Hidden and
+  nonexistent columns behave identically, with the same upstream requests.
 - **Operations follow upstream.** If upstream hides or drops a declared
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
@@ -68,6 +76,11 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   no reviewed text policy or parent join; reopening them awaits data-steward
   review. `sg-law-cookies.unresolved_terms` has no record locator, so no
   citation. All four are withheld from every tool.
+- **Each operation needs its own grant.** `describe_table` and `query_table`
+  need the structured-query grant; a table public only for search or fetch
+  fails them like a nonexistent table (same error, same upstream requests)
+  and is not listed by `list_tables` or counted in `table_count`. Every
+  current table has the grant, so no output changes.
 - **No stale visibility.** `DatabaseSummaryCache` no longer serves an
   expired `/{db}.json` summary — not to callers waiting on a refresh, not
   after a failed refresh. The summary decides visibility, so a stale copy
@@ -76,9 +89,13 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
 - **Private drift reporting.** A successful summary refresh that finds drift
   logs one `catalog_drift` event per change of drift fingerprint: database,
   catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
-  never a name. `scripts/catalog_drift.py` (read-only, anonymous) prints the
-  names and exits non-zero on drift; `.github/workflows/catalog-drift.yml`
-  runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
+  never a name. A declared table (or a passage backing table) that
+  upstream marks hidden counts as missing: access is already closed, and the
+  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
+  per-kind counts and the fingerprint and exits non-zero on drift; the
+  names are listed only with the local `--show-names` flag, which is
+  refused when `GITHUB_ACTIONS` or `CI` is set (the job log is public).
+  `.github/workflows/catalog-drift.yml` runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
   (public at 3171d2f), `pending` (only the PDPC guidance search opening,
@@ -134,6 +151,11 @@ Python return value, so they never saw it.
   and the full judgment text (`content_text`) is an explicit opt-in that is
   `process-only` under the table's content policy. `search_cookies` now says
   cookies are derived summaries, not the court's words.
+- `search_cookies` no longer tells the caller to `fetch` a cookie or judgment by
+  `source_url`: neither table declares the URL unique and `fetch` returns only the
+  first match. It now says to use the search hit's `lookup` when it has one, else an
+  `exact` `query_table` filter on `source_url`, and to compare `headline` / `citation`
+  before relying on a row.
 - Prompt errors are fixed literals plus `[request_id: ...]`
   (`ErrorEnrichmentMiddleware.on_get_prompt`): `invalid_query: Missing or invalid
   prompt arguments`, `invalid_query: Unknown prompt`, and `Prompt could not be
@@ -172,6 +194,12 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   target fails (counted in `failed_tables`). The mechanism
   (`config.CITATION_LOCATOR_COLUMNS`) is declared for the two guidance tables
   only.
+- The locator must be a usable link, not merely non-blank: a string that
+  starts with `http://` or `https://` (any case) and has a host with no
+  whitespace. A placeholder (`unavailable`), a relative link, a host-less
+  value or a non-string fails the call or the search target exactly as a
+  blank locator does. Path, query and fragment are not inspected (a space in
+  the path is accepted) and the value is emitted as stored.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one

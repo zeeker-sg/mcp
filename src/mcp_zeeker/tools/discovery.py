@@ -26,7 +26,7 @@ from pydantic import Field, WrapValidator
 from mcp_zeeker import config
 from mcp_zeeker.core import directory
 from mcp_zeeker.core.catalog import Operation
-from mcp_zeeker.core.config_lookup import PublicTable, public_surface
+from mcp_zeeker.core.config_lookup import PublicTable, public_surface, public_table
 from mcp_zeeker.core.datasette_client import (
     DatabaseSummary,
     DatasetteClient,
@@ -37,6 +37,7 @@ from mcp_zeeker.core.envelope import Envelope, Pagination
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
 from mcp_zeeker.core.visibility import (
+    _get_database_summary,
     _resolve_table,
     _visible_tables,
     raise_unknown_database,
@@ -121,6 +122,22 @@ def _supports_fragments(surface: dict[str, PublicTable], table: str) -> bool:
         f.permits(Operation.PARENT_JOIN) and f.decl.fragment_of.parent_table == table
         for f in surface.values()
     )
+
+
+def _structured_tables(surface: dict[str, PublicTable]) -> set[str]:
+    """PUB-1: the public tables open to structured query (describe_table /
+    query_table). `list_tables` and `list_databases.table_count` list and
+    count only these, so a table public through another operation alone
+    (e.g. search-only) is never offered for a call that would fail."""
+    return {name for name, pt in surface.items() if pt.permits(Operation.STRUCTURED_QUERY)}
+
+
+async def _permits_structured_query(database: str, table: str) -> bool:
+    """Read from the same cached summary `_resolve_table` just read (no
+    extra upstream request)."""
+    summary = await _get_database_summary(database)
+    pt = public_table(database, table, summary)
+    return pt is not None and pt.permits(Operation.STRUCTURED_QUERY)
 
 
 @dataclass(frozen=True)
@@ -302,7 +319,8 @@ async def list_databases(
         _cache_available = False
     for name, summary in zip(config.ALLOWED_DATABASES, summaries, strict=True):
         # PUB-1: count only public tables (declared ∩ upstream-visible).
-        visible_count = len(public_surface(name, summary))
+        # PUB-1: count exactly what list_tables lists (structured-query tables).
+        visible_count = len(_structured_tables(public_surface(name, summary)))
         # D6-03: per-row license + license_url. license_url empty-string
         # collapses to None for clean JSON wire payload (mirrors envelope
         # factories — see core/envelope.py).
@@ -344,7 +362,7 @@ async def list_tables(
         raise_unknown_database(database)
 
     summary = await DatasetteClient.current().get_database(database)
-    surface = public_surface(database, summary)
+    surface = _structured_tables(public_surface(database, summary))
 
     rows = []
     for t in summary.tables:
@@ -382,11 +400,17 @@ async def describe_table(
     and nonexistent tables (D2-15, Pitfall 1). Do NOT add a pre-check.
     """
     await _resolve_table(database, table)
+    # PUB-1: schema is a structured-query surface. A table public only through
+    # another operation (e.g. search-only) fails here — from the same cached
+    # summary the gate read, before any further upstream request — exactly
+    # like a nonexistent table.
+    if not await _permits_structured_query(database, table):
+        raise_unknown_table(database, table)
 
     summary = await DatasetteClient.current().get_database(database)
     surface = public_surface(database, summary)
     pt = surface.get(table)
-    if pt is None:
+    if pt is None or not pt.permits(Operation.STRUCTURED_QUERY):
         # The summary changed between the gate and this read: same error a
         # nonexistent table gets.
         raise_unknown_table(database, table)
