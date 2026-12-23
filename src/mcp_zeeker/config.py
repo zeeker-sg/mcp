@@ -1609,6 +1609,22 @@ UPSTREAM_ADMISSION_FIELDS: tuple[str, ...] = (
     "queued",
 )
 
+# Locked field set for the `upstream_pool_timeout` event (PERF-1 capacity gate:
+# "zero pool timeouts"). Emitted by the upstream client (core/http_client.py)
+# once per upstream connection-pool acquisition timeout, BEFORE the exception
+# is translated (the caller still sees `query_timeout` / the usual failure).
+# Healthy load adds no log volume. Fixed label and counts only:
+#   work_class           direct | search | background
+#   pool_timeouts_total  this process's running total (delta over a soak window
+#                        = timeouts in that window, if the process did not restart)
+# NEVER a URL, query, filter value, table name or anything the caller sent.
+UPSTREAM_POOL_TIMEOUT_FIELDS: tuple[str, ...] = (
+    "request_id",
+    "ip_prefix",
+    "work_class",
+    "pool_timeouts_total",
+)
+
 # ---------------------------------------------------------------------------
 # Phase 3 — retrieval defaults (D3-17, CFG-01/02)
 # ---------------------------------------------------------------------------
