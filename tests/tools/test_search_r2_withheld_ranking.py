@@ -317,6 +317,19 @@ def test_rule_is_keyed_on_the_withheld_declaration() -> None:
     assert declared == config.SEARCH_METADATA_RANKED_TABLES == {f"{DB}.{t}" for t in FEEDS}
 
 
+def test_no_table_with_withheld_fields_has_a_passage_route() -> None:
+    """The limit of this rule, pinned: it covers the RECORD channel. Passage
+    hits are ranked by bm25 over passage text, so a table that declared
+    withheld fields AND a passage route would need its own decision — none
+    does today, and this fails the day one is added."""
+    both = [
+        t.key
+        for t in config.CATALOG.tables
+        if t.operations and t.withheld_fields and t.passage_search is not None
+    ]
+    assert both == []
+
+
 def test_other_tables_keep_bm25() -> None:
     """Control: a table with no withheld field is still ranked by bm25."""
     key = "pdpc.guidance_by_topic"
