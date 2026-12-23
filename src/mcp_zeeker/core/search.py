@@ -492,8 +492,11 @@ class ResolvedTarget:
     record dispatch, an executable passage dispatch, or the reason the
     channel cannot run.
 
-    `queryable` says whether `query_table` can reach the public table right
-    now (it decides the `next` action offered for a gap). `total_key` is the
+    `queryable` says whether `query_table` can serve a citable row of the
+    public table right now: structured query is open AND the table's declared
+    citation locator is one of its public columns (it decides the `next`
+    action offered for a gap — a read that cannot be cited is a dead end, so
+    it is never recommended). `total_key` is the
     `upstream_total_hits` key of an executable target — always a publicly
     named table, or None when there is no public name to report under.
     """
@@ -536,7 +539,16 @@ def resolve_plan(
             continue
         surface = surfaces[target.database]
         public = surface.get(target.table)
-        queryable = public is not None and public.permits(Operation.STRUCTURED_QUERY)
+        # EVID-1: a row is cited through its declared locator. With that
+        # column hidden or missing upstream (not a resolved public column)
+        # `query_table` cannot return a citable row either. A table that
+        # declares no locator has no such precondition.
+        locator = citation_locator_column(target.database, target.table)
+        queryable = (
+            public is not None
+            and public.permits(Operation.STRUCTURED_QUERY)
+            and (locator is None or locator in public.column_set)
+        )
         if target.channel is Channel.RECORD:
             record = next((r for r in found.records if r.table == target.table), None)
             if record is not None:

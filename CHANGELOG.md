@@ -40,6 +40,12 @@ route, below).
   URL a passage is cited through. All 20 declared locators are URL columns (`source_url`,
   `decision_url`, `page_url`, `item_url`, `link`, `source_link`). There is no switch to
   relax it.
+  Second review (R04): search no longer points at a read that cannot be cited. When a
+  table's declared locator is not one of its public columns (hidden by the operator, or
+  missing upstream — the two look the same), its search targets are skipped as before, and
+  the coverage gap now says `"next": "retry_later"` where it said `"next": "query_table"`
+  (`preview_unresolvable` and `index_missing` gaps, record and passage, every ranking mode).
+  With the locator public the recommendation is unchanged.
 - **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
   conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
   rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
