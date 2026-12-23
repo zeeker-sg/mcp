@@ -18,6 +18,14 @@ services:
       # upstream content past the strip-columns catalogue lockdown.
       # Set in the host .env; empty → anonymous-tier (stripped) access.
       ZEEKER_FULL_ACCESS_TOKEN: ${ZEEKER_FULL_ACCESS_TOKEN:-}
+      # Search ranking: legacy | bm25 | bm25_rrf. Empty → bm25_rrf when the
+      # owner token above is set, legacy otherwise. `legacy` is the way back
+      # to the pre-ranking search without changing the image.
+      SEARCH_RANKING: ${SEARCH_RANKING:-}
+      # Order of the newsroom feeds in ranked search: bm25 | date. Empty →
+      # bm25. `date` orders them newest first with a null score, so the
+      # length of a withheld summary cannot move a hit. See .env.example.
+      SEARCH_WITHHELD_TABLE_ORDER: ${SEARCH_WITHHELD_TABLE_ORDER:-}
       # Wall-clock budget (seconds) for the whole per-search upstream fan-out.
       # Targets still in flight when it expires are cancelled and reported in
       # the envelope's `failed_tables`. Raise it if

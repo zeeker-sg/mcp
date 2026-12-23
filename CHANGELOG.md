@@ -81,6 +81,12 @@ route, below).
   unchanged (the table API never ranked by the index). Whether BM25's length normalisation
   over withheld text is acceptable is a data steward's decision; `date` is the setting that
   removes it. Migration note 11.
+  `docker-compose.yml` now passes `SEARCH_WITHHELD_TABLE_ORDER` and `SEARCH_RANKING` through
+  from the host `.env` (third review): before, neither could be set in the production
+  deployment, so there was no way to choose `date` or to go back to `legacy` without a new
+  image. An empty or blank `SEARCH_RANKING` now means "unset" (ranked with the owner token,
+  `legacy` without it); before, an empty value read as "not legacy" and selected the
+  owner-only SQL path. Surrounding spaces are dropped. `.env.example` documents both.
   If the index gains any column that is not declared, or loses the title, the feed's search
   channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 
@@ -179,7 +185,14 @@ route, below).
    unique-URL tables, a stray row that took one of the two slots of the lookup makes the
    answer `upstream_unavailable` too, unless the answer's own count shows that every
    matching row was returned: otherwise a second record at exactly that URL could have
-   been hidden. A coverage row whose
+   been hidden. The same holds with no stray row (third review): one record at exactly
+   the URL is served only when the answer does not itself say further rows match. A
+   `filtered_table_rows_count` above the rows returned, a continuation token (`next`),
+   the truncation flag, or a count that is not a non-negative integer or null makes the
+   answer `upstream_unavailable` (the server logs `fetch_inconsistent_answer` with the
+   database and table only). A null or absent count is the upstream's own count query
+   timing out and says nothing, so one row with no token and no truncation is still
+   served; two rows at exactly the URL keep the `invalid_query` error. A coverage row whose
    `lookup` is `fetch` gains `if_ambiguous` (additive): `{"tool": "query_table",
    "arguments": {"database", "table", "filters": [<locator> exact <url>, <date column>
    exact <date>]}}`, with the date filter only when the row's `date` is a strict ISO-8601
