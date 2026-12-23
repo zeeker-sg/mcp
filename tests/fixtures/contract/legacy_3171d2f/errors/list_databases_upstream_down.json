@@ -1,0 +1,14 @@
+{
+  "calls": [
+    {
+      "arguments": {},
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "upstream_unavailable: Database catalog not returned. Failed: sg-parliament (upstream unavailable). Responded: zeeker-judgements, pdpc, sg-gov-newsrooms, sglawwatch, sg-law-cookies."
+      ],
+      "tool": "list_databases"
+    }
+  ],
+  "catalog_code": "upstream_unavailable"
+}

@@ -1,0 +1,48 @@
+[
+  {
+    "arguments": {
+      "columns": [
+        "citation",
+        "case_name"
+      ],
+      "database": "zeeker-judgements",
+      "table": "judgments"
+    },
+    "is_error": false,
+    "structured_content": {
+      "data": [
+        {
+          "_citation": "NG KAI HOE RAYMOND v Wong Peng Kong [2026] SGDC 136 (SGDC, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGDC_136",
+          "case_name": "NG KAI HOE RAYMOND v Wong Peng Kong",
+          "citation": "[2026] SGDC 136"
+        },
+        {
+          "_citation": "QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA [2026] SGCA 19 (SGCA, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGCA_19",
+          "case_name": "QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA",
+          "citation": "[2026] SGCA 19"
+        }
+      ],
+      "pagination": {
+        "failed_tables": 0,
+        "next_cursor": "MzM2YWFjMGU3MDkyNWE4OXwy",
+        "next_offset": null,
+        "total": null,
+        "truncated": false,
+        "upstream_total_hits": {}
+      },
+      "provenance": {
+        "attribution": "Zeeker (zeeker.sg) — curated Singapore legal datasets",
+        "database": "zeeker-judgements",
+        "license": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "retrieved_at": "2026-01-01T00:00:00Z",
+        "source": "data.zeeker.sg",
+        "table": "judgments"
+      }
+    },
+    "text_blocks": [
+      "{\"data\":[{\"citation\":\"[2026] SGDC 136\",\"case_name\":\"NG KAI HOE RAYMOND v Wong Peng Kong\",\"_citation\":\"NG KAI HOE RAYMOND v Wong Peng Kong [2026] SGDC 136 (SGDC, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGDC_136\"},{\"citation\":\"[2026] SGCA 19\",\"case_name\":\"QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA\",\"_citation\":\"QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA [2026] SGCA 19 (SGCA, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGCA_19\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":{\"total\":null,\"next_offset\":null,\"next_cursor\":\"MzM2YWFjMGU3MDkyNWE4OXwy\",\"truncated\":false,\"upstream_total_hits\":{},\"failed_tables\":0}}"
+    ],
+    "tool": "query_table"
+  }
+]

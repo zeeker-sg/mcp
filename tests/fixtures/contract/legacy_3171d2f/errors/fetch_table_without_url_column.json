@@ -1,0 +1,18 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "database": "pdpc",
+        "table": "enforcement_decisions_fragments",
+        "url": "https://example.com/x"
+      },
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "unsupported_table_for_fetch: Table pdpc.enforcement_decisions_fragments has no URL column"
+      ],
+      "tool": "fetch"
+    }
+  ],
+  "catalog_code": "unsupported_table_for_fetch"
+}

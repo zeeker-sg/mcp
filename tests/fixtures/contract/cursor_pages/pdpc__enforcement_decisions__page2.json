@@ -1,0 +1,42 @@
+{
+ "database": "pdpc",
+ "table": "enforcement_decisions",
+ "is_view": false,
+ "human_description_en": "",
+ "rows": [
+  {
+   "rowid": 3,
+   "title": "Voluntary Undertaking by Synthetic Page Two Alpha Pte Ltd",
+   "organisation": "Synthetic Page Two Alpha Pte Ltd",
+   "decision_type": "Voluntary Undertakings",
+   "decision_date": "2026-04-08",
+   "decision_url": "https://www.pdpc.gov.sg/organisations/regulations-decisions/enforcement-decisions/voluntary-undertaking-by-synthetic-page-two-alpha-pte-ltd",
+   "penalty_amount": null,
+   "summary": ""
+  },
+  {
+   "rowid": 4,
+   "title": "Voluntary Undertaking by Synthetic Page Two Beta Pte Ltd",
+   "organisation": "Synthetic Page Two Beta Pte Ltd",
+   "decision_type": "Voluntary Undertakings",
+   "decision_date": "2026-04-08",
+   "decision_url": "https://www.pdpc.gov.sg/organisations/regulations-decisions/enforcement-decisions/voluntary-undertaking-by-synthetic-page-two-beta-pte-ltd",
+   "penalty_amount": null,
+   "summary": ""
+  }
+ ],
+ "truncated": false,
+ "filtered_table_rows_count": 381,
+ "columns": [
+  "rowid",
+  "title",
+  "organisation",
+  "decision_type",
+  "decision_date",
+  "decision_url",
+  "penalty_amount",
+  "summary"
+ ],
+ "next": null,
+ "next_url": null
+}

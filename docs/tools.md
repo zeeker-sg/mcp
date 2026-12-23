@@ -477,3 +477,25 @@ row fails with `upstream_unavailable`. `fetch` does not support the guidance tab
 The row comes back as `{"title": "Deemed Consent Checklist", "_citation": "PDPC guidance:
 Deemed Consent Checklist (2021-02-01) — https://www.pdpc.gov.sg/-/media/…"}` — citation
 inputs are fetched internally and not added to the projection.
+
+---
+
+## Prompts
+
+Two optional prompts route a client to the right tools. They fetch nothing and run no
+tool; each renders **one `user` message**: maintained instructions first, then a marker
+line, then your `query` verbatim as the last thing in the message (data, not
+instructions).
+
+| Prompt | Argument | Routes to |
+|--------|----------|-----------|
+| `search_judgements` | `query` (required) | `zeeker-judgements.judgments`: an exact neutral citation goes first to `query_table` (`exact` filter on `citation`); a `contains` match is only a candidate to inspect; metadata and `source_url` first, `content_text` only as an explicit, process-only opt-in |
+| `search_cookies` | `query` (required) | `sg-law-cookies` (derived summaries, not the court's words; follow `source_url` to the underlying source; a row is never identified by `source_url` alone: use the hit's `lookup` if it has one, else an `exact` `query_table` filter on `source_url`; either way, compare `headline` / `citation` across the rows returned) |
+
+Prompt failures never echo the prompt name, the query or the rendered text. They
+return a fixed message with the request ID: `invalid_query: Missing or invalid prompt
+arguments`, `invalid_query: Unknown prompt`, or `Prompt could not be rendered`. A
+non-string argument value is rejected earlier by the MCP SDK as `Invalid request
+parameters`, without the request ID in the message (the `X-Request-ID` response header
+still carries it). See [Prompt errors](errors.md#prompt-errors). Prompt requests count
+against the same per-IP rate limit as tool calls.
