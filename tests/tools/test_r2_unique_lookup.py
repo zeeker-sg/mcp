@@ -199,9 +199,8 @@ def _rows(*rows: dict) -> dict:
     return {"rows": list(rows), "next": None, "truncated": False}
 
 
-async def test_fetch_two_rows_at_a_unique_url_fails(
-    clients, httpx_mock: pytest_httpx.HTTPXMock
-) -> None:
+@pytest.mark.usefixtures("clients")
+async def test_fetch_two_rows_at_a_unique_url_fails(httpx_mock: pytest_httpx.HTTPXMock) -> None:
     """Invariant (R03): two records at a declared-unique URL — `fetch` fails
     with the fixed literal instead of returning the first."""
     from mcp_zeeker.tools.retrieval import fetch
@@ -224,8 +223,9 @@ async def test_fetch_two_rows_at_a_unique_url_fails(
         "https://www.elitigation.sg/gd/s/2026_SGHC_1/",
     ],
 )
+@pytest.mark.usefixtures("clients")
 async def test_fetch_row_at_another_url_is_unavailable(
-    clients, httpx_mock: pytest_httpx.HTTPXMock, stored: str
+    httpx_mock: pytest_httpx.HTTPXMock, stored: str
 ) -> None:
     """Invariant (R03, R01 for fetch): a returned row whose stored URL is not
     exactly the requested URL is a wrong upstream answer — never emitted, and
@@ -239,8 +239,9 @@ async def test_fetch_row_at_another_url_is_unavailable(
 
 
 @pytest.mark.parametrize("locator", ["<absent>", None, "", "unavailable", "https://x:99999/a"])
+@pytest.mark.usefixtures("clients")
 async def test_fetch_row_without_a_usable_public_locator_fails(
-    clients, httpx_mock: pytest_httpx.HTTPXMock, locator
+    httpx_mock: pytest_httpx.HTTPXMock, locator
 ) -> None:
     """Sibling (R04 for fetch): a row whose public locator is absent, NULL or
     unusable fails; an extra URL-looking column does not rescue it."""
@@ -259,8 +260,9 @@ async def test_fetch_row_without_a_usable_public_locator_fails(
     assert str(exc.value) == UNAVAILABLE
 
 
+@pytest.mark.usefixtures("clients")
 async def test_fetch_with_hidden_locator_is_unsupported(
-    clients, httpx_mock: pytest_httpx.HTTPXMock, monkeypatch
+    httpx_mock: pytest_httpx.HTTPXMock, monkeypatch
 ) -> None:
     """Sibling (R04 for fetch): with the locator hidden, fetch is closed
     before any table-rows request."""
@@ -273,7 +275,8 @@ async def test_fetch_with_hidden_locator_is_unsupported(
     assert not [r for r in httpx_mock.get_requests() if r.url.path.endswith("/judgments.json")]
 
 
-async def test_fetch_single_row_is_unchanged(clients, httpx_mock: pytest_httpx.HTTPXMock) -> None:
+@pytest.mark.usefixtures("clients")
+async def test_fetch_single_row_is_unchanged(httpx_mock: pytest_httpx.HTTPXMock) -> None:
     """Control: one row at exactly the requested URL is returned as before."""
     from mcp_zeeker.tools.retrieval import fetch
 
@@ -283,3 +286,24 @@ async def test_fetch_single_row_is_unchanged(clients, httpx_mock: pytest_httpx.H
     assert envelope.data[0]["source_url"] == url
     assert url in envelope.data[0]["_citation"]
     assert SENTINEL not in json.dumps(envelope.model_dump(mode="json"))
+
+
+async def test_non_unique_table_keeps_the_legacy_first_row() -> None:
+    """Scope (R03): only a declared-unique URL is advertised as unique. On a
+    URL-keyed table without that declaration (headlines), fetch keeps the
+    legacy first-row answer; its search lookup is the plain query_table route,
+    which returns every record sharing the URL."""
+    up = FilteringUpstream(rows=0)
+    shared = "https://example.test/sglawwatch/headlines/shared"
+    rows = []
+    for i in range(2):
+        row = snapshot_row("sglawwatch", "headlines", i)
+        row["source_link"] = shared
+        rows.append(row)
+    up.set_rows("sglawwatch", "headlines", RECORD, rows)
+    async with catalog_env(up) as env:
+        fetched = await env.client.call_tool(
+            "fetch", {"database": "sglawwatch", "table": "headlines", "url": shared}
+        )
+    assert len(fetched.structured_content["data"]) == 1
+    assert fetched.structured_content["data"][0]["title"] == rows[0]["title"]
