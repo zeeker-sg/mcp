@@ -673,3 +673,23 @@ def test_real_fts5_hostile_queries_would_reach_the_summary_on_the_whole_index() 
             continue
         leaked += bool({r["rowid"] for r in rows} & {1, 3})
     assert leaked >= 8
+
+
+def test_snippet_reentry_keeps_the_title_restriction_if_snippets_are_enabled(
+    monkeypatch,
+) -> None:
+    """The newsroom feeds have no snippet today (`NULL AS _snippet`), so the
+    snippet re-entry's MATCH is not exercised by the requests above. Should a
+    feed ever get a snippet, its re-entry must match the title column too,
+    never the whole index (the summary)."""
+    monkeypatch.setattr(
+        config,
+        "SEARCH_SNIPPET_SUPPRESSED",
+        config.SEARCH_SNIPPET_SUPPRESSED - {f"{DB}.mlaw_news"},
+    )
+    sql, _ = _newsroom_sql(escape_user_query("retention"))
+    assert "NULL AS _snippet" not in sql
+    assert sql.count(" MATCH ") >= 2
+    assert sql.count('"mlaw_news_fts"."title" MATCH :search_query') == sql.count(" MATCH ")
+    rows = _newsroom_db().execute(sql, {"search_query": escape_user_query(SUMMARY_CANARY)})
+    assert [r["source_url"] for r in rows.fetchall()] == ["https://x.test/2"]
