@@ -73,6 +73,14 @@ FIRST_PAGE_SAYS_MORE = {
     "count_is_bool": _page([_row()], filtered_table_rows_count=True),
 }
 
+# Signs of a further page that never reach the caller: `next_url` without
+# `next`, and values of `next` / `truncated` the tool reads as "none".
+FIRST_PAGE_SAYS_MORE |= {
+    "only_next_url": _page([_row()], filtered_table_rows_count=1, next_url=NEXT_URL),
+    "truncated_is_empty_text": _page([_row()], filtered_table_rows_count=1, truncated=""),
+    "token_is_zero": _page([_row()], filtered_table_rows_count=1, next=0),
+}
+
 FIRST_PAGE_COMPLETE = {
     "count_matches": (_page([_row()], filtered_table_rows_count=1), 1),
     "count_null": (_page([_row()], filtered_table_rows_count=None), 1),
