@@ -328,9 +328,10 @@ class RecordTarget:
     preview: dict[str, str | None]
     fts_table: str
     fts_columns: tuple[str, ...]  # confined index columns, FTS order
-    # SRCH-1: the declared parent-key column (`PassageSearch.key`), set only
-    # while this table's passage channel is open — there is then a passage
-    # list to match record hits against. Private: see `_with_parent_key`.
+    # SRCH-1: the declared parent-key column (`PassageSearch.key`), set when
+    # the table declares a passage route, passage search is enabled and
+    # upstream has the column — record hits are then identified by it, in
+    # the fold and in fusion. Private: see `_with_parent_key`.
     parent_key: str | None = None
 
 
@@ -434,7 +435,11 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
                         preview,
                         t.fts_table,
                         pt.record_index,
-                        parent_key=decl.passage_search.key if passage_open else None,
+                        parent_key=(
+                            decl.passage_search.key
+                            if wants_passage and decl.passage_search.key in t.columns
+                            else None
+                        ),
                     )
                 )
             else:
@@ -1695,6 +1700,8 @@ def _rrf_merge(
     rows_by_table: dict[tuple[str, str], list[dict]],
     limit: int,
     k: int = 60,
+    *,
+    parent_of: Mapping[int, int | str | None] | None = None,
 ) -> list[dict]:
     """Reciprocal Rank Fusion merge — issue #12 Phase 2 (SEARCH_RANKING="bm25_rrf").
 
@@ -1720,6 +1727,18 @@ def _rrf_merge(
     sharing that url are distinct records and keep their own identity
     (EVID-1: a shared URL alone does not make two records one). Every other
     list fuses repeated urls as before.
+
+    SRCH-1 (second review, R02): `parent_of` maps `id(row)` → the row's
+    parent-key value for every row of a list that was asked for its declared
+    parent key (a passage list, and the record list of a table that declares
+    one). With the switch on, such a row's identity is (fusion group, parent
+    key) instead of the URL: a passage fuses into its record only when both
+    are the SAME parent record, and two records published at one URL are
+    never one document, within a list or across lists. A row whose key is
+    unusable (None) is its own identity — there is no fallback to the URL.
+    Rows not in `parent_of` (tables with no declared parent key, and every
+    direct caller) keep the URL identity above. Off = the 3171d2f URL-only
+    identity, exactly: `parent_of` is ignored.
 
     When duplicates merge, the KEPT row is the one from the list where the
     doc ranked best (lowest rank; first-encountered wins exact rank ties via
@@ -1753,8 +1772,16 @@ def _rrf_merge(
             # For declared tables a URL repeated within the same list is a
             # different record and keeps its own identity (fusion stays
             # ACROSS lists only).
-            if url is None or (distinct and url in seen_in_list):
-                identity: object = id(row)
+            if separate and parent_of is not None and id(row) in parent_of:
+                # A keyed row: the parent record itself is the identity. The
+                # 3-tuple can never equal a (group, url) pair.
+                parent = parent_of[id(row)]
+                key = f"{row.get('database')}.{row.get('table')}"
+                identity: object = (
+                    id(row) if parent is None else (groups.get(key, key), "parent", parent)
+                )
+            elif url is None or (distinct and url in seen_in_list):
+                identity = id(row)
             else:
                 if separate:
                     key = f"{row.get('database')}.{row.get('table')}"
@@ -1810,7 +1837,7 @@ def _rrf_merge(
 def _fold_passages_into_parents(
     order: Sequence[ResolvedTarget],
     lists: dict[tuple[str, str], list[dict]],
-    parent_of: Mapping[int, int | str],
+    parent_of: Mapping[int, int | str | None],
 ) -> None:
     """SRCH-1: a passage hit and its own parent record are ONE piece of
     evidence. Folds them, in place, before a round-robin merge.
@@ -1994,9 +2021,10 @@ async def execute_plan(
     # tie-breaks). A target with no rows contributes an empty list.
     lists: dict[tuple[str, str], list[dict]] = {}
     origin: dict[int, PlanTarget] = {}
-    # id(row) → its usable parent-key value. Kept beside the rows, never in
+    # id(row) → its parent-key value (None when unusable), for every row of
+    # a list that was asked for the key. Kept beside the rows, never in
     # them: the rows are the dicts that are served.
-    parent_of: dict[int, int | str] = {}
+    parent_of: dict[int, int | str | None] = {}
     totals: list[tuple[str, int]] = []
     for item in order:
         answer = answers.get(item.target)
@@ -2006,8 +2034,7 @@ async def execute_plan(
             origin[id(row)] = item.target
         if answer is not None and answer.parent_keys is not None:
             for row, key in zip(rows, answer.parent_keys, strict=True):
-                if key is not None:
-                    parent_of[id(row)] = key
+                parent_of[id(row)] = key
         outcome = by_target[item.target]
         if outcome.completed and outcome.hits is not None and item.total_key is not None:
             totals.append((item.total_key, outcome.hits))
@@ -2020,7 +2047,7 @@ async def execute_plan(
     # return when asked for `limit` directly.
     if config.SEARCH_RANKING == "bm25_rrf":
         candidates = sum(len(rows) for rows in lists.values())
-        merged = _rrf_merge(lists, max(candidates, limit))
+        merged = _rrf_merge(lists, max(candidates, limit), parent_of=parent_of)
     else:
         # Round-robin has no fusion step: fold a passage into its own parent
         # record first, so one judgment is one row and one result slot.

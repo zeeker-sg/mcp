@@ -21,6 +21,13 @@ route, below).
   URL lists the primary record (court, regulator, agency, Parliament) first.
   `SEARCH_RRF_SEPARATE_SOURCES=0` restores the previous fusion exactly (rollback switch,
   default on).
+  Second review (R02): "its own parent record" means the same declared parent key, not the
+  same URL. `bm25_rrf` fused a passage of one `about_singapore_law` chapter into the record
+  of another chapter published at the same URL (one row, credited with both matches). For
+  a table that declares a parent key, hits now fuse only on an equal key — read privately
+  on the record and passage paths, dropped before the response — and a hit without a
+  usable key is never fused. Tables without a declared parent key keep the (table, URL)
+  identity. The rollback switch still restores the URL-only fusion exactly.
 - **No uncitable evidence row on any table.** Every public table declares its source
   locator. A search target whose row lacks it fails with `uncitable_record`; `query_table`
   and now `fetch` fail with `upstream_unavailable`. A passage row is cited as
@@ -78,6 +85,10 @@ route, below).
    de-duplicated by URL should de-duplicate by `(database, table, url)` or use the labels.
    Legacy and `bm25` ranking are unaffected. The `search` tool description no longer says
    that a document surfacing in multiple sources ranks higher.
+   Second review (R02): two records of a table with a declared parent key that share a URL
+   are two rows as well. Chapter A matching as a record and chapter B through a passage, one
+   shared URL — before: chapter A alone, `_fused_score` 2/61, `complete`, not `limited`;
+   after: chapter A and chapter B, 1/61 each.
 3. **Newsroom licence and summaries** (corrections in
    `tests/fixtures/contract/expected_corrections.json`, PR 8). Before:
    `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",

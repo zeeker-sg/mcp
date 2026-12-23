@@ -371,6 +371,7 @@ async def test_parent_key_never_reaches_the_response(keyed) -> None:
         "license",
         "license_url",
         "_citation",
+        *(["_fused_score"] if keyed == "bm25_rrf" else []),
     }
 
 
