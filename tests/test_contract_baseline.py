@@ -427,7 +427,31 @@ _NARROWINGS = [
     ),
     (_out({}, []), _out({"b": _INT}, ["b"]), "new required property"),
     ({"type": "integer"}, {"type": "integer", "not": {"const": 0}}, "uncompared keyword"),
+    ({"type": "integer"}, {"type": "integer", "anyOf": [{"minimum": 1}]}, "anyOf added"),
+    (
+        {"type": "object"},
+        {"type": "object", "properties": {"x": {"type": "string"}}},
+        "typed property on an open object",
+    ),
 ]
+
+
+@pytest.mark.parametrize("against", ["legacy", "served"])
+async def test_gate_rejects_a_typed_property_on_the_open_row_shape(current_tools, against):
+    """`data[]` rows are open objects: a legacy row could carry any key with any
+    value, so naming a key with a type narrows what a row may hold."""
+    old = LEGACY_TOOLS["search"]["outputSchema"]
+    base = current_tools["search"]["outputSchema"] if against == "served" else old
+    new = json.loads(json.dumps(base))
+    rows = _deref_data_items(new)
+    assert rows.get("additionalProperties", True) is not False
+    rows.setdefault("properties", {})["title"] = {"type": "string"}
+    errs = _out_errors(old, new)
+    assert any("data[].title" in e for e in errs), errs
+
+
+def _deref_data_items(schema):
+    return schema["properties"]["data"]["items"]
 
 
 @pytest.mark.parametrize("old_frag,new_frag,keyword", _NARROWINGS, ids=[k for *_, k in _NARROWINGS])
