@@ -129,8 +129,8 @@ Python return value, so they never saw it.
 - `search_cookies` no longer tells the caller to `fetch` a cookie or judgment by
   `source_url`: neither table declares the URL unique and `fetch` returns only the
   first match. It now says to use the search hit's `lookup` when it has one, else an
-  `exact` `query_table` filter on `source_url`, and to compare `headline` / `citation`
-  before relying on a row.
+  `exact` `query_table` filter on `source_url`, and on either route (a cookie's `lookup`
+  is itself that filter) to compare `headline` / `citation` before relying on a row.
 - Prompt errors are fixed literals plus `[request_id: ...]`
   (`ErrorEnrichmentMiddleware.on_get_prompt`): `invalid_query: Missing or invalid
   prompt arguments`, `invalid_query: Unknown prompt`, and `Prompt could not be
@@ -175,6 +175,13 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   value or a non-string fails the call or the search target exactly as a
   blank locator does. Path, query and fragment are not inspected (a space in
   the path is accepted) and the value is emitted as stored.
+- An HTTP 200 that is not a table answer — an upstream error payload
+  (`"ok": false` or an `error`), or a missing, null or wrong-shaped `rows` —
+  is an upstream failure on `query_table`, `fetch` and the fragment parent
+  join: `upstream_unavailable: upstream call failed`. Before, `query_table`
+  returned an empty page, `fetch` returned `not_found`, and the parent join
+  answered (and cached for the TTL) "no such parent". `{"rows": []}` is still
+  an empty page / `not_found`.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one
