@@ -349,7 +349,7 @@ class SearchAdmission:
         would fit, so a stream of narrow searches cannot starve a wide one.
         The flip side: whenever a waiter leaves, the one behind may now be
         the head and fit, so EVERY path that removes a waiter runs a grant
-        pass afterwards (`_settle`, `_abandon`). Between calls the queue is
+        pass afterwards (`_settle`, also from `_abandon`). Between calls the queue is
         settled: either nobody waits or the head does not fit.
         """
         while self._waiters and self._in_use + self._waiters[0].weight <= self.width:
@@ -421,8 +421,11 @@ class SearchAdmission:
             self._in_use -= self._holders.pop(waiter.token).held
         elif not waiter.shed:
             self._waiters.remove(waiter)
-        # It may have been the head that everyone behind was waiting on.
-        self._grant()
+        # It may have been the head that everyone behind was waiting on, and
+        # the new head may be one that can no longer finish in its budget:
+        # settle (grant, refuse the hopeless, grant again), as every other
+        # path that removes a waiter or returns permits does.
+        self._settle()
 
     async def _acquire(
         self, weight: int, targets: int, max_wait_s: float | None, run_within_s: float | None
