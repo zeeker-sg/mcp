@@ -216,6 +216,14 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   channel opens only when its FTS index exists upstream and indexes nothing
   but the declared search fields; an index holding any other column blocks
   that channel only (structured query and fetch stay open).
+- **Search preview overrides follow the same restrictions.** A table's
+  reviewed preview mapping (`RecordSearch.preview`) is checked against the
+  resolved public columns and the heavy-field policy before use. An
+  unavailable optional field (`date`, `summary`) is suppressed to null; an
+  unavailable `title` or `url` locator means the table is not searched.
+  Before, an override was taken verbatim, so a hidden `page_url` on a
+  guidance table was still selected and returned in `url`. Hidden and
+  nonexistent columns behave identically, with the same upstream requests.
 - **Operations follow upstream.** If upstream hides or drops a declared
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
@@ -331,6 +339,12 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   target fails (counted in `failed_tables`). The mechanism
   (`config.CITATION_LOCATOR_COLUMNS`) is declared for the two guidance tables
   only.
+- The locator must be a usable link, not merely non-blank: a string that
+  starts with `http://` or `https://` (any case) and has a host with no
+  whitespace. A placeholder (`unavailable`), a relative link, a host-less
+  value or a non-string fails the call or the search target exactly as a
+  blank locator does. Path, query and fragment are not inspected (a space in
+  the path is accepted) and the value is emitted as stored.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one
