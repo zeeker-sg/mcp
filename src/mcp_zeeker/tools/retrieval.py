@@ -80,7 +80,7 @@ from mcp_zeeker.core.errors import raise_upstream_unavailable
 from mcp_zeeker.core.filter_compiler import Filter, compile_filters
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
-from mcp_zeeker.core.upstream_answer import answer_rows
+from mcp_zeeker.core.upstream_answer import answer_rows, answer_shows_more
 from mcp_zeeker.core.visibility import (
     _get_column_types,
     _get_database_summary,
@@ -121,15 +121,15 @@ def _principle_context_columns(database: str, table: str, heavy: list[str]) -> t
 
 def _window_settled(result: dict, returned: int) -> bool:
     """True when a table-rows answer shows it returned EVERY matching row: a
-    `filtered_table_rows_count` that is an integer equal to the rows returned
-    and no continuation (R03). Only presence and counts are read."""
+    `filtered_table_rows_count` that is an integer equal to the rows returned,
+    no continuation and no truncation (R03; third review for the truncation
+    flag). Only presence and counts are read."""
     count = result.get("filtered_table_rows_count")
-    token = result.get("next")
     return (
         isinstance(count, int)
         and not isinstance(count, bool)
         and count == returned
-        and (token is None or token == "")
+        and not answer_shows_more(result, returned)
     )
 
 
@@ -919,7 +919,14 @@ async def fetch(
     # Step 4: zero rows → not_found (FETCH-05 / INJ-05). raise_not_found takes
     # ONLY (database, table) — the URL is NOT an argument. The threat-model
     # grep (T-03-15) enforces this from the visibility-helper side.
+    # Third review: `not_found` is a claim that no record has this URL, so the
+    # answer must not say otherwise. Zero rows with a positive count, a
+    # continuation token or the truncation flag is an upstream failure (fixed
+    # literal; the log binds identifiers only). A null count says nothing.
     if not rows:
+        if answer_shows_more(result, 0):
+            log.warning("fetch_inconsistent_answer", database=database, table=table)
+            raise_upstream_unavailable()
         raise_not_found(database, table)
 
     # Step 5: compute the emit column set. `visible` is _visible_columns() which
@@ -966,6 +973,16 @@ async def fetch(
     # URL, so a declared-unique lookup cannot be answered from it.
     if pt.decl.unique_url and len(rows) != returned and not _window_settled(result, returned):
         log.warning("fetch_url_mismatch", database=database, table=table)
+        raise_upstream_unavailable()
+    # Third review: one record at exactly this URL is "the" record only when
+    # the same answer does not say further rows match. A count above the rows
+    # returned, a continuation token or the truncation flag says so, and the
+    # lookup fails (fixed literal; identifiers only in the log). A null count
+    # is Datasette's own count query timing out and says nothing, so one row
+    # of a two-row window with no token is a complete answer. Two rows at this
+    # URL keep the ambiguity error below.
+    if pt.decl.unique_url and len(rows) == 1 and answer_shows_more(result, returned):
+        log.warning("fetch_inconsistent_answer", database=database, table=table)
         raise_upstream_unavailable()
     if len(rows) > 1:
         log.warning(
