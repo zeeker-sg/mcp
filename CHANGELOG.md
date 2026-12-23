@@ -38,8 +38,10 @@
   finite (rate > 0). `--server-log` counts `upstream_pool_timeout` events inside the run's
   recorded window (no server record = unknown); "last minus first `pool_timeouts_total`"
   is gone from the instructions (it read one timeout as zero). Rows sharing a URL are
-  duplicates only when every field but the score is equal. Operator tooling only: no tool
-  response changes.
+  duplicates only when every field but the score is equal. An in-process run that covers
+  less than the full offline grid (`--classes`, `--rankings`, `--catalog-sizes`,
+  `--latencies-ms`, ...) reports `DIAGNOSTIC` (exit 4) instead of `PASS`; a failing row
+  in it is still `FAIL`. Operator tooling only: no tool response changes.
 - **New log event `upstream_pool_timeout`** (`config.UPSTREAM_POOL_TIMEOUT_FIELDS`:
   `work_class`, `pool_timeouts_total`; counts only). The upstream client logs one per
   connection-pool acquisition timeout, before the error is translated; the error a caller
