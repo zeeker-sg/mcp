@@ -1557,6 +1557,55 @@ def _rrf_merge(
     return out
 
 
+def _fold_passages_into_parents(
+    order: Sequence[ResolvedTarget], lists: dict[tuple[str, str], list[dict]]
+) -> None:
+    """SRCH-1: a passage hit and its own parent record are ONE piece of
+    evidence. Folds them, in place, before a round-robin merge.
+
+    Identity is the one `_rrf_merge` fuses a passage into its parent by: the
+    same database, the same public table and the same non-null URL — and
+    only between a table's record list and that table's OWN passage list.
+    Rows of different tables that share a URL (a judgment and a case note
+    about it) are different evidence and are never folded, and neither are
+    two rows of one list (a shared URL alone does not make two records one).
+
+    The copy that ranked better in its own list is kept, with its own
+    snippet; an exact rank tie keeps the primary record. The other copy is
+    removed, so its merge slot goes to the next row. Called before the limit
+    is applied, so `clipped` counts evidence, not copies.
+    """
+    for item in order:
+        if item.passage is None:
+            continue
+        db = item.target.database
+        passage_key = (db, item.passage.merge_key)
+        record_key = (db, item.passage.parent_table)
+        records, passages = lists.get(record_key), lists.get(passage_key)
+        if not records or not passages:
+            continue
+        record_rank: dict[str, int] = {}
+        for rank, row in enumerate(records):
+            url = row.get("url")
+            if url is not None:
+                record_rank.setdefault(url, rank)
+        drop_records: set[int] = set()
+        kept_passages: list[dict] = []
+        folded: set[str] = set()
+        for rank, row in enumerate(passages):
+            url = row.get("url")
+            if url is None or url not in record_rank or url in folded:
+                kept_passages.append(row)
+                continue
+            folded.add(url)
+            if rank < record_rank[url]:
+                kept_passages.append(row)
+                drop_records.add(record_rank[url])
+        lists[passage_key] = kept_passages
+        if drop_records:
+            lists[record_key] = [r for i, r in enumerate(records) if i not in drop_records]
+
+
 def _list_key(item: ResolvedTarget) -> tuple[str, str]:
     """Merge-input key of an executable target: `(db, table)` for a record
     list, `(db, "<fragment>→<parent>")` for a passage list — distinct, so a
@@ -1687,10 +1736,14 @@ async def execute_plan(
     # baseline. The merges are asked for every candidate so the number they
     # would have returned is known; the first `limit` rows are what they
     # return when asked for `limit` directly.
-    candidates = sum(len(rows) for rows in lists.values())
     if config.SEARCH_RANKING == "bm25_rrf":
+        candidates = sum(len(rows) for rows in lists.values())
         merged = _rrf_merge(lists, max(candidates, limit))
     else:
+        # Round-robin has no fusion step: fold a passage into its own parent
+        # record first, so one judgment is one row and one result slot.
+        _fold_passages_into_parents(order, lists)
+        candidates = sum(len(rows) for rows in lists.values())
         merged = _round_robin_merge(lists, max(candidates, limit))
     return SearchRun(
         hits=tuple(Hit(row=row, target=origin[id(row)]) for row in merged[:limit]),

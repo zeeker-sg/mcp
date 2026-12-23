@@ -101,9 +101,51 @@ returns. Response shape is unchanged — no new key, no new null.
    (`"<db>.<table>_fragments"`, a public table name).
 
 5. **A malformed upstream answer fails its target** (`upstream_error`)
-   instead of aborting the search with an unformatted error.
+   instead of aborting the search with an unformatted error — and instead of
+   counting as zero hits. A search answer must be an object whose `rows` is
+   a list of objects and which is not an upstream error payload
+   (`"ok": false` or a non-empty `error`). Only `{"rows": []}` is a zero.
 
-6. The `search` tool definition gains the optional input `include_coverage`
+   Both guidance targets answering HTTP 200 with `{"ok": false, "error": "busy"}`:
+
+   ```text
+   before: {"data": [], "pagination": {"upstream_total_hits": {"pdpc.guidance_by_topic": 0, "pdpc.regulatory_guidance": 0}, "failed_tables": 0}}
+           (with coverage: query_status "complete", two completed targets with hits 0)
+   after:  error  upstream_unavailable: all search targets failed [request_id: …]
+           (one such target beside a good one: its rows are absent, "failed_tables": 1,
+            with coverage: partial, failed / upstream_error / retry_later)
+   ```
+
+6. **An impossible hit count is reported as unknown.** A count that is
+   negative, not an integer, or smaller than the number of rows the same
+   answer returned is treated exactly like a missing count (note 4): the
+   rows are kept, the `upstream_total_hits` entry is absent, and coverage
+   shows `hits: null` with `limited: true`.
+
+   ```text
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": -1}   (coverage: hits -1, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   ```
+
+7. **Plain `bm25` returns a judgment once when both the judgment and one of
+   its passages match.** The round-robin merge used to serve the record hit
+   and the passage hit as two rows with the same URL (this was also the
+   3171d2f behaviour of `SEARCH_RANKING=bm25`), so the copy could push
+   another source out of the limit. A passage hit now folds into its own
+   parent record — same database, same table, same URL — before the limit
+   is applied; the copy that ranked better in its own list is kept (a tie
+   keeps the record). Rows of different tables that share a URL (a judgment
+   and a case note) stay separate, as do two rows of one list.
+   `upstream_total_hits` is unchanged (record and passage totals are still
+   reported separately). `legacy` has no passage lists and `bm25_rrf`
+   already fused them; neither changes.
+
+   ```text
+   before (bm25, limit=3): case note, judgment, judgment            (a second case note is cut off)
+   after  (bm25, limit=3): case note, judgment, second case note
+   ```
+
+8. The `search` tool definition gains the optional input `include_coverage`
    (`boolean`, default `false`) and the optional output property
    `pagination.coverage`; its description explains `failed_tables` and
    coverage. The `search_timing` log event is now also emitted when a search
