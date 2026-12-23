@@ -211,7 +211,12 @@ async def test_lookup_followed_literally_retrieves_that_row(ranking, collection)
         assert rows
         for row in rows:
             lookup = row["lookup"]
-            assert set(lookup) == {"tool", "arguments"}, "a public tool route exists"
+            # A fetch route also names its exact query_table fallback for a
+            # shared URL (review 2, R03); every other route is tool+arguments.
+            expected = {"tool", "arguments"}
+            if lookup.get("tool") == "fetch":
+                expected.add("if_ambiguous")
+            assert set(lookup) == expected, "a public tool route exists"
             decl = config.CATALOG.table(row["database"], row["table"])
             locator = config.CITATION_LOCATOR_COLUMNS[(row["database"], row["table"])]
             if lookup["tool"] == "fetch":
@@ -236,6 +241,18 @@ async def test_lookup_followed_literally_retrieves_that_row(ranking, collection)
             # Every row returned is that source; the searched row is among them.
             assert all(_same_record(g, row, locator) for g in got)
             assert any(g.get("_citation") == row["_citation"] for g in got)
+            if "if_ambiguous" in lookup:
+                alt = lookup["if_ambiguous"]
+                assert alt["tool"] == "query_table"
+                assert alt["arguments"]["filters"][0] == {
+                    "column": locator,
+                    "op": "exact",
+                    "value": row["url"],
+                }
+                narrowed = await env.client.call_tool(alt["tool"], alt["arguments"])
+                assert [g["_citation"] for g in narrowed.structured_content["data"]] == [
+                    row["_citation"]
+                ]
 
 
 async def test_guidance_lookup_returns_every_record_sharing_the_page_not_an_arbitrary_one(
@@ -302,7 +319,15 @@ async def test_labels_hold_no_private_name_hidden_column_or_upstream_text(rankin
     rows = result.structured_content["data"]
     assert rows
     for row in rows:
-        labels = json.dumps({k: row[k] for k in LABEL_KEYS})
+        lookup = dict(row["lookup"])
+        # Review 2 (R03): a fetch route's `if_ambiguous` filters copy the
+        # hit's OWN public title/date values (already on the row) — the only
+        # row text a label may carry. Check that, then check the rest.
+        alt = lookup.pop("if_ambiguous", None)
+        if alt is not None:
+            own = {row.get("url"), row.get("title"), row.get("date")}
+            assert all(f["value"] in own for f in alt["arguments"]["filters"])
+        labels = json.dumps({**{k: row[k] for k in LABEL_KEYS}, "lookup": lookup})
         assert marker not in labels
         for name in forbidden:
             assert not re.search(rf"\b{re.escape(name)}\b", labels), name

@@ -856,7 +856,10 @@ async def fetch(
          For fragment tables (currently unreachable via fetch because none are in
          URL_COLUMNS), the parent_fk would also be stripped — defensive coverage.
       6. len(rows) > 1 → log.warning("fetch_ambiguous_url", database=..., table=...,
-         match_count=...). URL is NEVER bound (INJ-05). Return the FIRST row.
+         match_count=...). URL is NEVER bound (INJ-05). On a table whose URL
+         is a declared unique key the call then fails (R03, invalid_query);
+         elsewhere the FIRST row is returned. A row whose stored URL is not
+         exactly `url` is upstream_unavailable (R03).
       7. Reshape row to emit_cols (sorted) and wrap in Envelope.for_rows — no
          pagination (single-row response).
     """
@@ -917,6 +920,12 @@ async def fetch(
     # parameters and the match count. Never bind `url` (INJ-05 / T-03-16). The
     # threat-model grep enforces absence of `url=` on the fetch_ambiguous_url
     # log line.
+    # R03: a row whose stored URL is not exactly the requested one is a wrong
+    # upstream answer, never "the record at this URL" (fixed literal; the
+    # caller's URL is never echoed).
+    if rows[0].get(url_col) != url:
+        log.warning("fetch_url_mismatch", database=database, table=table)
+        raise_upstream_unavailable()
     if len(rows) > 1:
         log.warning(
             "fetch_ambiguous_url",
@@ -924,6 +933,14 @@ async def fetch(
             table=table,
             match_count=len(rows),
         )
+        # R03: where the URL is advertised as a unique key, an ambiguous URL
+        # fails instead of silently returning the first record. Other
+        # URL-keyed tables keep the legacy first-row answer.
+        if pt.decl.unique_url:
+            raise ToolError(
+                "invalid_query: more than one record has this URL; "
+                "select one with query_table (see the hit's lookup.if_ambiguous)"
+            )
 
     # Step 7: reshape the first row into a single emit_cols-keyed dict.
     # `sorted(emit_cols)` gives deterministic key order — useful for snapshot

@@ -150,9 +150,14 @@ no `null` is added.
 
 `lookup` is one of:
 
-- `{"tool": "fetch", "arguments": {"database", "table", "url"}}` — only where the table's URL
-  is a reviewed one-row-per-URL key (judgments, PDPC enforcement decisions, Hansard reports)
-  and `fetch` is open for the table right now;
+- `{"tool": "fetch", "arguments": {"database", "table", "url"}, "if_ambiguous": {...}}` —
+  only where the table's URL is a reviewed one-row-per-URL key (judgments, PDPC enforcement
+  decisions, Hansard reports) and `fetch` is open for the table right now. If more than one
+  record turns out to share that URL, `fetch` fails with `invalid_query` instead of returning
+  one of them; `if_ambiguous` is then the route to this record: `{"tool": "query_table",
+  "arguments": {"database", "table", "filters": [<locator> exact <url>, <title column> exact
+  <title>, <date column> exact <date>]}}`, built only from public columns and this row's own
+  `url`, `title` and `date` values (a blank value is left out);
 - `{"tool": "query_table", "arguments": {"database", "table", "filters": [{"column": <citation
   locator>, "op": "exact", "value": <url>}]}}` — every other table. It returns every row that
   shares the locator (for example several guidance records on one page), never an arbitrary
@@ -193,6 +198,22 @@ Example — `search(query="retention", collections=["guidance", "enforcement"], 
           "database": "pdpc",
           "table": "enforcement_decisions",
           "url": "https://example.test/pdpc/enforcement_decisions/0"
+        },
+        "if_ambiguous": {
+          "tool": "query_table",
+          "arguments": {
+            "database": "pdpc",
+            "table": "enforcement_decisions",
+            "filters": [
+              {
+                "column": "decision_url",
+                "op": "exact",
+                "value": "https://example.test/pdpc/enforcement_decisions/0"
+              },
+              {"column": "title", "op": "exact", "value": "enforcement_decisions title 0"},
+              {"column": "decision_date", "op": "exact", "value": "2026-01-01"}
+            ]
+          }
         }
       }
     },
