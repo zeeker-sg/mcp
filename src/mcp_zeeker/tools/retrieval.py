@@ -926,7 +926,20 @@ async def fetch(
     # record at this URL". A row at another URL is a wrong upstream answer:
     # never served and never counted as a match. No exact match at all fails
     # the call (fixed literal; the caller's URL is never echoed).
+    returned = len(rows)
     rows = [r for r in rows if r.get(url_col) == url]
+    if len(rows) != returned:
+        # Counts and validated names only (config.FETCH_STRAY_ROWS_FIELDS):
+        # never the requested or the stray URL.
+        log.warning(
+            "fetch_stray_rows",
+            tool="fetch",
+            database=database,
+            table=table,
+            returned_rows=returned,
+            matched_rows=len(rows),
+            stray_rows=returned - len(rows),
+        )
     if not rows:
         log.warning("fetch_url_mismatch", database=database, table=table)
         raise_upstream_unavailable()
@@ -943,7 +956,7 @@ async def fetch(
         if pt.decl.unique_url:
             raise ToolError(
                 "invalid_query: more than one record has this URL; "
-                "select one with query_table (see the hit's lookup.if_ambiguous)"
+                "read them with query_table using an exact filter on the table's URL column"
             )
 
     # Step 7: reshape the first row into a single emit_cols-keyed dict.

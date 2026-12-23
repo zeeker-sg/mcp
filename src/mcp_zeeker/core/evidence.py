@@ -19,11 +19,14 @@ retrieve or verify it:
                         and fetch is open right now. Such a lookup also
                         carries `if_ambiguous`: {"tool": "query_table",
                         "arguments": {database, table, filters: [locator
-                        exact url, + the hit's own title / date columns
-                        exact]}} (R03) — public columns only, values copied
-                        from the hit — the route that selects this record
-                        when its URL turns out to be shared (fetch then
-                        fails rather than return another record);
+                        exact url, + the hit's own date column exact, only
+                        when the date is a strict ISO-8601 date or
+                        date-time]}} (R03) — the route to use when the URL
+                        turns out to be shared (fetch then fails rather than
+                        return another record). It may return several
+                        records, all at that URL and including this one; the
+                        caller compares their title and date (data) with
+                        the hit. It never carries the title or other text;
                       {"tool": "query_table", "arguments": {database, table,
                         filters: [{column: <locator>, op: "exact", value}]}}
                         otherwise — it returns every row sharing that source
@@ -33,14 +36,17 @@ retrieve or verify it:
 Everything is derived from the catalog declaration of the row's table and
 the plan target that produced it, plus the resolver's view of the table in
 the search's own discovery snapshot. No upstream request, no upstream text:
-the only values copied from the row are its own `url` (its citation locator)
-and, inside `if_ambiguous`, its own public `title` and `date` values.
+the only value copied from the row is its own `url` (its citation locator),
+and, inside `if_ambiguous`, its own `date` when that is a strict ISO-8601
+calendar date or date-time (checked by shape and by parsing).
 Legacy responses never call this module.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from datetime import date, datetime
 from enum import StrEnum
 
 from mcp_zeeker import config
@@ -75,9 +81,11 @@ class TableLabels:
     text_policy: str
     route: LookupRoute
     locator: str | None
-    # R03: (hit field, public column) pairs that narrow a shared URL to one
-    # record; set only on a FETCH route whose table permits query_table.
-    disambiguators: tuple[tuple[str, str], ...] | None = None
+    # R03: the public date column that narrows a shared URL (None: locator
+    # only); `if_ambiguous` is offered only on a FETCH route whose table
+    # permits query_table on the locator.
+    disambiguate: bool = False
+    date_column: str | None = None
 
     def lookup(self, url: object, row: dict | None = None) -> dict:
         if not isinstance(url, str) or not url:
@@ -89,12 +97,11 @@ class TableLabels:
                 "tool": "fetch",
                 "arguments": {"database": self.database, "table": self.table, "url": url},
             }
-            if self.disambiguators is not None:
+            if self.disambiguate:
                 filters = [{"column": self.locator, "op": "exact", "value": url}]
-                for field, column in self.disambiguators:
-                    value = (row or {}).get(field)
-                    if _filter_value(value):
-                        filters.append({"column": column, "op": "exact", "value": value})
+                date = (row or {}).get("date")
+                if self.date_column is not None and _iso_date(date):
+                    filters.append({"column": self.date_column, "op": "exact", "value": date})
                 out["if_ambiguous"] = {
                     "tool": "query_table",
                     "arguments": {
@@ -138,23 +145,22 @@ def table_labels(database: str, table: str, public: PublicTable | None) -> Table
         route = LookupRoute.QUERY_TABLE
     else:
         route = LookupRoute.PUBLISHER
-    disambiguators = None
+    disambiguate = False
+    date_column = None
     if (
         route is LookupRoute.FETCH
         and public is not None
         and locator in public.column_set
         and public.permits(Operation.STRUCTURED_QUERY)
     ):
-        # The hit's own title and date, through the same reviewed preview
-        # mapping search used to fill them (public columns only).
+        # The hit's own date, through the same reviewed preview mapping
+        # search used to fill it (public column only). Never the title: a
+        # lookup is executed by callers, so it carries no free upstream text.
+        disambiguate = True
         preview = resolve_preview_columns(database, table, set(public.column_set)) or {}
-        disambiguators = tuple(
-            (field, column)
-            for field in ("title", "date")
-            if (column := preview.get(field)) is not None
-            and column in public.column_set
-            and column != locator
-        )
+        column = preview.get("date")
+        if column is not None and column in public.column_set and column != locator:
+            date_column = column
     return TableLabels(
         database=database,
         table=table,
@@ -163,17 +169,33 @@ def table_labels(database: str, table: str, public: PublicTable | None) -> Table
         text_policy=decl.text_policy,
         route=route,
         locator=locator,
-        disambiguators=disambiguators,
+        disambiguate=disambiguate,
+        date_column=date_column,
     )
 
 
-def _filter_value(value: object) -> bool:
-    """A hit value usable as an exact filter: a non-blank string or a number."""
-    if isinstance(value, bool):
+_ISO_DATE = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"(?:T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?)?",
+    re.ASCII,
+)
+
+
+def _iso_date(value: object) -> bool:
+    """True only for a strict ISO-8601 calendar date (`YYYY-MM-DD`) or
+    date-time (`YYYY-MM-DDThh:mm[:ss[.ffffff]][Z|±hh:mm]`) that also parses.
+    Anything else — free text, a number, an impossible date — is not copied
+    into a lookup (R03)."""
+    if not isinstance(value, str) or _ISO_DATE.fullmatch(value) is None:
         return False
-    if isinstance(value, (int, float)):
-        return True
-    return isinstance(value, str) and bool(value.strip())
+    try:
+        if "T" in value:
+            datetime.fromisoformat(value.replace("Z", "+00:00"))
+        else:
+            date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def labelled_row(row: dict, collection: str, labels: TableLabels) -> dict:

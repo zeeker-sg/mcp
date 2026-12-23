@@ -98,8 +98,10 @@ route, below).
   (judgments, PDPC enforcement decisions, Hansard reports) and fetch is open; otherwise an
   exact `query_table` filter on the table's citation locator (every row sharing it). Labels
   come from the catalog and the search plan, cost no upstream request, and contain no
-  upstream text other than the row's own `url` (and, in a fetch lookup's `if_ambiguous`,
-  its own `title` and `date`; migration note 8). See `docs/envelope.md` "Evidence labels on coverage rows".
+  upstream text. See `docs/envelope.md` "Evidence labels on coverage rows".
+  The only row values a label copies are the row's own `url` (its citation locator) and,
+  inside a fetch lookup's `if_ambiguous`, its own `date` when that is a strict ISO-8601
+  calendar date or date-time (checked by shape and by parsing; migration note 8).
 - **Distinct evidence sharing a URL stays separate in `bm25_rrf`.** The fusion identity is
   now (table, URL) — a declared catalog fact, `RecordSearch.fusion_group`, by default the
   table itself. A passage still fuses into its own parent record; an exact score tie at one
@@ -216,25 +218,27 @@ route, below).
    `tests/tools/test_newsroom_text_withheld.py` are what pin the title-only match. Whether
    any newsroom text may be served, and whether the summary may be matched on, is an open
    data-steward decision.
-8. **A unique URL lookup returns the selected record or fails** (review 2, R03). On the three
-   tables whose URL is a declared one-row key (judgments, PDPC enforcement decisions,
+8. **A unique URL lookup never returns another record as this one** (review 2, R03). On the
+   three tables whose URL is a declared one-row key (judgments, PDPC enforcement decisions,
    Hansard reports), `fetch` with a URL that more than one record holds used to return the
    first and log a warning. After, it fails with `invalid_query: more than one record has
-   this URL; select one with query_table (see the hit's lookup.if_ambiguous)`. Other
-   URL-keyed tables keep the first-row answer. On every table, only rows stored at exactly
-   the requested URL count: a returned row at another URL is never served or counted, and if
-   no row is at exactly that URL the call fails with `upstream_unavailable: upstream call
-   failed` (before: the first row was served whatever URL it held). A coverage row whose `lookup` is `fetch` gains
-   `if_ambiguous` (additive): `{"tool": "query_table", "arguments": {"database", "table",
-   "filters": [<locator> exact <url>, <title column> exact <title>, <date column> exact
-   <date>]}}` — public columns only, values copied from the row's own `url`, `title` and
-   `date`, a blank one left out. Before / after for a judgments hit:
+   this URL; read them with query_table using an exact filter on the table's URL column`.
+   No record in the current public data shares a URL on those tables, so this is a
+   defensive path. Other URL-keyed tables keep the first-row answer. On every table, only
+   rows stored at exactly the requested URL count: a returned row at another URL is never
+   served or counted (the server logs a counts-only `fetch_stray_rows` event), and if no
+   row is at exactly that URL the call fails with `upstream_unavailable: upstream call
+   failed` (before: the first row was served whatever URL it held). A coverage row whose
+   `lookup` is `fetch` gains `if_ambiguous` (additive): `{"tool": "query_table",
+   "arguments": {"database", "table", "filters": [<locator> exact <url>, <date column>
+   exact <date>]}}`, with the date filter only when the row's `date` is a strict ISO-8601
+   date or date-time. It never carries the title. It may return more than one record, all
+   at that URL and including the hit's own: compare the returned rows' title and date with
+   the hit. Before / after for a judgments hit:
    `"lookup": {"tool": "fetch", "arguments": {…, "url": "https://www.elitigation.sg/gd/s/2026_SGHC_1"}}` →
    `"lookup": {"tool": "fetch", "arguments": {…}, "if_ambiguous": {"tool": "query_table",
-   "arguments": {…, "filters": [{"column": "source_url", …}, {"column": "case_name", …},
-   {"column": "decision_date", …}]}}}`. No frozen golden changes (none fetches an
-   ambiguous URL). Whether the deployed data holds duplicate URLs on those three tables is
-   a release check.
+   "arguments": {…, "filters": [{"column": "source_url", …}, {"column": "decision_date",
+   …}]}}}`. No frozen golden changes (none fetches an ambiguous URL).
 9. **The citation guard reads the fields the caller receives** (review 2, R04). Before, a row
    whose locator column was hidden or absent from the public schema, but which upstream
    returned anyway, passed the guard and was cited without it (`"PDPC guidance: … — "`).
