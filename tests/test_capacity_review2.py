@@ -44,12 +44,14 @@ OTHER_SCOPE = [m for p, m in _INVALID_SCOPE_MESSAGES.items() if p is not ScopePr
 def _restore_logging():
     """`load_report.run_in_process` silences logging for the process (its
     `_quiet_logs`); undo that after each test so later log assertions still see
-    their events."""
+    their events. Loggers are not cached while these tests run: a lazy logger
+    first used under the silenced config would otherwise keep it for good."""
     import logging
 
     import structlog
 
     old, level = structlog.get_config(), logging.root.manager.disable
+    structlog.configure(cache_logger_on_first_use=False)
     yield
     structlog.configure(**old)
     logging.disable(level)
