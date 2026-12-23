@@ -1216,10 +1216,18 @@ class _Answer:
     error: Exception | None = None
 
 
-def _as_count(value: object) -> int | None:
-    """An upstream count, or None when upstream did not report one (a count
-    that timed out upstream is null — unknown, never zero)."""
+def _as_count(value: object, fetched: int) -> int | None:
+    """An upstream match count, or None when it is unknown.
+
+    Unknown: upstream did not report one (a count that timed out upstream is
+    null — never zero), or reported one that cannot be true — not an integer,
+    negative, or smaller than the `fetched` rows the same answer returned.
+    An unknown count keeps the usable rows; it is reported as null in
+    coverage, left out of `upstream_total_hits`, and sets `limited`.
+    """
     if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 0 or value < fetched:
         return None
     return value
 
@@ -1344,12 +1352,12 @@ async def _one_table(
         # `count(*) OVER ()` in build_bm25_sql computed the full MATCH count
         # BEFORE LIMIT — identical on every returned row. No row at all means
         # the query matched nothing: a true zero.
-        total = _as_count(raw_rows[0].get("_total")) if raw_rows else 0
+        total = _as_count(raw_rows[0].get("_total"), len(raw_rows)) if raw_rows else 0
     else:
         # filtered_table_rows_count is present on every table response
         # (04-RESEARCH Probe 6), but null when upstream's own count timed
         # out: that is unknown, not zero.
-        total = _as_count(result.get("filtered_table_rows_count"))
+        total = _as_count(result.get("filtered_table_rows_count"), len(raw_rows))
     rows = _normalized_rows(db, table, preview, raw_rows, scored=use_sql)
     if rows is None:
         answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
@@ -1417,7 +1425,7 @@ async def _one_fragment(
         return
     answers[item.target] = _Answer(
         rows=rows,
-        total=_as_count(raw_rows[0].get("_total")) if raw_rows else 0,
+        total=_as_count(raw_rows[0].get("_total"), len(raw_rows)) if raw_rows else 0,
         fetched=len(raw_rows),
         capped=bool(result.get("truncated")),
     )
