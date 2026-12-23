@@ -61,12 +61,14 @@ import anyio
 import structlog
 
 from mcp_zeeker import config
+from mcp_zeeker.core.citation import locator_url_usable
 from mcp_zeeker.core.config_lookup import url_column_for
 from mcp_zeeker.core.datasette_client import (
     DatasetteClient,
     UpstreamCallFailed,  # noqa: F401 — re-exported for handler-side except-bubble symmetry
 )
 from mcp_zeeker.core.filter_compiler import Filter
+from mcp_zeeker.core.upstream_answer import answer_rows, answer_shows_more
 
 log = structlog.get_logger()
 
@@ -234,6 +236,36 @@ class ParentPKCache:
 
 
 # ---------------------------------------------------------------------------
+# Parent-row validation (R01)
+# ---------------------------------------------------------------------------
+
+
+def _negative_key(url_value: str) -> str:
+    """Cache key of a negative entry: the exact string looked up. The NUL
+    prefix keeps it apart from every normalized-URL (positive) key."""
+    return "\x00" + url_value
+
+
+def _usable_parent_pk(value: object) -> str | None:
+    """The parent's stored ID as the fragment-filter value, or None when it
+    is not a usable ID: only a non-blank string or an integer (not a bool)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str) and value.strip():
+        return value
+    return None
+
+
+def _is_requested_parent(stored_url: object, normalized: str) -> bool:
+    """True when the parent row's stored locator is a usable link and is the
+    URL that was requested (same normalized form). Anything else cannot be
+    shown to be the requested parent."""
+    return locator_url_usable(stored_url) and normalize_url(str(stored_url)) == normalized
+
+
+# ---------------------------------------------------------------------------
 # compile_filter — SKELETON until Plan 05-02 ships the body
 # ---------------------------------------------------------------------------
 
@@ -319,7 +351,13 @@ async def compile_filter(
     #    lock — would deadlock; mirror the get/set bodies inline within the
     #    locked block.
     async with cache._lock:
-        entry = cache._data.get(database, {}).get(parent_table, {}).get(normalized)
+        table_entries = cache._data.get(database, {}).get(parent_table, {})
+        # A validated parent is cached under the normalized URL (any variant
+        # re-uses it); a negative answer only under the exact string looked
+        # up (R01). The positive entry wins.
+        entry = table_entries.get(normalized)
+        if entry is None or time.monotonic() >= entry[1]:
+            entry = table_entries.get(_negative_key(url_value))
         cache_hit = False
         parent_pk: str | None = None
         if entry is not None:
@@ -353,37 +391,70 @@ async def compile_filter(
             resp = await DatasetteClient.current().get_table_rows(
                 database, parent_table, call1_params
             )
-            rows = resp.get("rows") or []
+            # SRCH-2: an error payload or wrong-shaped body is an upstream
+            # failure — never "no such parent", never negatively cached.
+            rows = answer_rows(resp)
+            if rows is None:
+                raise UpstreamCallFailed("unexpected upstream shape")
 
             if not rows:
+                # Third review: zero rows is "no such parent" only when the
+                # same answer does not say otherwise. A positive count, a
+                # continuation token or the truncation flag on an empty page
+                # is an upstream failure: nothing is cached, so the next call
+                # reads the parent again. A null count (Datasette's count
+                # query timed out) says nothing and stays a genuine miss.
+                # INJ-05: config-sourced identifiers only.
+                if answer_shows_more(resp, 0):
+                    log.warning(
+                        "fragment_parent_row_invalid",
+                        database=database,
+                        parent_table=parent_table,
+                    )
+                    raise UpstreamCallFailed("inconsistent parent answer")
                 # Negative cache (inline set — lock held). Repeat queries with
                 # the same URL inside the TTL re-use the negative entry and
-                # never re-hit upstream (D5-04).
-                cache._data.setdefault(database, {}).setdefault(parent_table, {})[normalized] = (
-                    None,
-                    time.monotonic() + cache._ttl,
-                )
+                # never re-hit upstream (D5-04). R01: keyed by the EXACT
+                # string looked up — the lookup is `__exact`, so a variant
+                # spelling that matched nothing says nothing about the URL
+                # as stored, and must not hide that parent.
+                cache._data.setdefault(database, {}).setdefault(parent_table, {})[
+                    _negative_key(url_value)
+                ] = (None, time.monotonic() + cache._ttl)
                 return ([], None)
 
-            # WR-02 (defensive): upstream schema drift could drop the
-            # parent_pk column from the response (e.g., a `_col=` filter
-            # mismatch we never expected). `.get()` with None fallback
-            # treats the missing-column case as a no-match — same path as
-            # the empty-rows branch above. INJ-05: the warning binds only
-            # the column name (from config, not user input), NEVER the URL.
-            parent_pk = rows[0].get(fragment_parent["parent_pk"])
-            if parent_pk is None:
+            # R01: trust the parent row only when it proves it is the parent
+            # that was requested — a usable stored ID and a stored locator
+            # that is a usable link normalizing to the requested URL. A
+            # malformed or mismatched row (schema drift, a dropped column, a
+            # wrong answer) is an upstream failure: nothing is cached, so a
+            # corrected upstream is read again. INJ-05: the warning binds
+            # only config-sourced identifiers, NEVER the URL or the ID.
+            parent_pk = _usable_parent_pk(rows[0].get(fragment_parent["parent_pk"]))
+            if parent_pk is None or not _is_requested_parent(
+                rows[0].get(parent_url_col), normalized
+            ):
                 log.warning(
-                    "fragment_parent_pk_column_missing",
+                    "fragment_parent_row_invalid",
                     database=database,
                     parent_table=parent_table,
-                    parent_pk_column=fragment_parent["parent_pk"],
                 )
-                cache._data.setdefault(database, {}).setdefault(parent_table, {})[normalized] = (
-                    None,
-                    time.monotonic() + cache._ttl,
+                raise UpstreamCallFailed("invalid parent row")
+            # R01 (verifier V1): the match count is part of the same answer and
+            # is validated before anything is cached. Null (Datasette's own
+            # count timed out) reads as one match; anything but a non-negative
+            # integer is a malformed answer — never parsed, never cached.
+            raw_count = resp.get("filtered_table_rows_count")
+            if raw_count is not None and (
+                isinstance(raw_count, bool) or not isinstance(raw_count, int) or raw_count < 0
+            ):
+                log.warning(
+                    "fragment_parent_row_invalid",
+                    database=database,
+                    parent_table=parent_table,
                 )
-                return ([], None)
+                raise UpstreamCallFailed("invalid parent answer")
+            match_count = max(raw_count or 1, 1)
             cache._data.setdefault(database, {}).setdefault(parent_table, {})[normalized] = (
                 parent_pk,
                 time.monotonic() + cache._ttl,
@@ -393,7 +464,6 @@ async def compile_filter(
             # than one matching parent row. The `_size=1` cap above means
             # `rows` is single-element; `filtered_table_rows_count` reflects
             # the unconstrained match count.
-            match_count = int(resp.get("filtered_table_rows_count") or 1)
             if match_count > 1:
                 selected_match_value = rows[0].get(fragment_parent["parent_match_order_by"])
                 # INJ-05: bind the BLAKE2b hash of the normalized URL, NOT

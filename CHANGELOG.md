@@ -45,6 +45,120 @@ Python return value, so they never saw it.
 Migration: none for tool callers. A client that previously (incorrectly) saw
 -32603 on `prompts/get` now receives one `user` message.
 
+### Fixed — PDPC guidance was unsearchable and uncitable (EVID-1)
+
+`search(query='"Deemed Consent Checklist"', databases=["pdpc"])` returned zero
+rows and zero failures: both guidance tables (`pdpc.guidance_by_topic`,
+`pdpc.regulatory_guidance`) use `page_url`, which is not a default preview URL
+candidate, so they were dropped before dispatch. `query_table` on them returned
+a `_citation` holding only the retrieval timestamp (all 125 rows).
+
+- Both tables now have an explicit search preview (`url` = `page_url`, `date` =
+  `published_date`), citation template (`PDPC guidance: <title>
+  (<published_date>) — <page_url>`, `PDPC regulatory guidance: …`), light
+  projection (`title`, `topic`, `published_date`, `page_url`, `pdf_url`),
+  table description and column descriptions. A missing `pdf_url` never
+  affects the citation; a blank date drops its segment.
+- Narrow projections (`columns=["title"]`) return only the requested fields
+  plus a usable `_citation`; citation inputs are fetched internally.
+- A guidance row without a `page_url` is never emitted with a locator-less
+  citation: `query_table` fails with `upstream_unavailable`, and the search
+  target fails (counted in `failed_tables`). The mechanism
+  (`config.CITATION_LOCATOR_COLUMNS`) is declared for the two guidance tables
+  only.
+- The locator must be a usable link, not merely non-blank: a string that
+  starts with `http://` or `https://` (any case) and has a host with no
+  whitespace. A placeholder (`unavailable`), a relative link, a host-less
+  value or a non-string fails the call or the search target exactly as a
+  blank locator does. Path, query and fragment are not inspected (a space in
+  the path is accepted) and the value is emitted as stored. The authority
+  must also be well formed (review 2, R18): when a `:` follows the host the
+  port must be digits in 1–65535, so `:99999`, `:abc`, an empty `:` and `:0`
+  are unusable, as is a malformed host (`exa..mple`, a bad IPv6 literal).
+  Upper-case schemes, userinfo, IPv6 literals with a port and spaces in the
+  path stay usable.
+  The whole value must also be one printable line (found in verification of
+  review 2): a control character, a line or paragraph break, an invisible
+  format character (zero-width, bidirectional override) or any whitespace
+  other than a plain space makes it unusable, wherever it sits. No link in
+  the public data has one (20 tables read in full on 23 December 2026).
+- The fragment parent join trusts a parent row only when it has a usable
+  stored ID (a non-blank string or an integer) and a usable stored locator
+  that is the URL requested (review 2, R01). A parent row with a missing,
+  blank or wrong-type ID, or a NULL, unusable or different URL, now fails
+  with `upstream_unavailable: upstream call failed` and is not cached, so a
+  corrected upstream is read on the next call; before, a missing ID was
+  cached as "no such parent" for the TTL. A negative answer is cached only
+  for the exact string looked up (a variant spelling that matched nothing no
+  longer hides the stored parent), and a parent URL that matched no parent
+  returns an empty page instead of reading the fragment table unfiltered
+  (a `cursor` that does not decode for the request is still
+  `invalid_cursor`, as before).
+  The parent answer's match count is checked in the same step: a
+  `filtered_table_rows_count` that is not a non-negative integer or null is
+  also `upstream_unavailable` and nothing is cached. Before, a count `int()`
+  cannot parse (text, a list, an object) failed as `Tool call failed` after
+  the parent had been cached, so the next call was served from that answer;
+  a numeric string, a fraction, a boolean or a negative count was coerced
+  and accepted, and is now `upstream_unavailable` too.
+- `query_table` on `citation_principles` never returns a `key_principle`
+  without both its `source` and its `caution` (review 2, R07): if either
+  column is not public, or a returned row has it missing, blank or not text, the call
+  fails with `upstream_unavailable: upstream call failed`.
+- An HTTP 200 that is not a table answer — an upstream error payload
+  (`"ok": false` or an `error`), or a missing, null or wrong-shaped `rows` —
+  is an upstream failure on `query_table`, `fetch` and the fragment parent
+  join: `upstream_unavailable: upstream call failed`. Before, `query_table`
+  returned an empty page, `fetch` returned `not_found`, and the parent join
+  answered (and cached for the TTL) "no such parent". `{"rows": []}` is still
+  an empty page / `not_found`.
+- An empty answer that contradicts itself is an upstream failure on the
+  fragment parent join and on `fetch` (third review): zero rows together with
+  a positive `filtered_table_rows_count`, a continuation token (`next`), the
+  truncation flag, or a count that is not a non-negative integer or null is
+  `upstream_unavailable: upstream call failed`. Before, the parent join
+  cached "no such parent" for the TTL and `fetch` returned `not_found`, so a
+  recovered upstream was not read again and a caller was told the record does
+  not exist. Zero rows with a zero, null or absent count, no token and no
+  truncation is still a genuine miss (a null count is Datasette's own count
+  query timing out). `query_table` applies the same rule to a
+  first page only (found in verification): with no cursor sent, no
+  continuation token and no truncation, the rows returned are handed to the
+  caller as the whole answer, so a row count above them is
+  `upstream_unavailable` (the server logs `query_table_inconsistent_answer`
+  with the database and table only). This is the route `fetch`'s ambiguity
+  error names. A page that carries a token or `truncated: true` reaches the
+  caller as before, and on a continuation page zero rows with a positive count
+  is still an ordinary last page. `next_url` without `next` counts as a
+  continuation token on all three paths. In 12 filtered first-page reads of
+  the public tables on 23 December every count equalled the rows returned.
+- `bm25_rrf` fusion no longer collapses two rows of the same guidance table
+  that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
+  table fuses exactly as before — e.g. several matching issues of one
+  judgment in `sg-law-cookies.judgment_issues` still collapse into one row —
+  and fusion across lists (passage → parent) is unchanged.
+- Not widened pending data-steward review of the guidance text policy:
+  guidance `summary` is left out of the default projection and search
+  preview (`summary: null`) but is NOT withheld — an explicit
+  `columns=["summary"]` still returns it, as before; guidance
+  `match_context` is always null; the two guidance passage routes
+  (`*_fragments`) stay out of search and the FTS warmer (direct
+  `query_table` on those tables is unchanged); and `fetch` on the guidance
+  tables still returns `unsupported_table_for_fetch`.
+
+**Migration notes.**
+
+- `search(databases=["pdpc"])` now returns guidance rows alongside enforcement
+  decisions, and `pagination.upstream_total_hits` gains the keys
+  `pdpc.guidance_by_topic` and `pdpc.regulatory_guidance`. Callers that
+  assumed every pdpc row was an enforcement decision should check `table`.
+- `query_table` on either guidance table without `columns` now returns the
+  light set above instead of every visible column: `summary` and
+  `imported_on` are no longer in the default projection (request them in
+  `columns` if needed).
+- Guidance `_citation` values change from a bare retrieval timestamp to a
+  full citation.
+
 ### Fixed — GET /mcp/ status probe 405'd on Starlette 1.10; status body advertised the stale 2025-06-18 protocol
 
 The lightweight GET /mcp/ status JSON (for clients that probe the endpoint

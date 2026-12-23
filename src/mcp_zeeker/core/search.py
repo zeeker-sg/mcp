@@ -89,7 +89,11 @@ import anyio
 import structlog
 
 from mcp_zeeker import config
-from mcp_zeeker.core.citation import placeholder_columns, synthesize_citation
+from mcp_zeeker.core.citation import (
+    citation_input_columns,
+    citation_locator_missing,
+    synthesize_citation,
+)
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient, UpstreamCallFailed
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
@@ -331,6 +335,16 @@ def _snippet_subquery(fts_quoted: str, rowid_ref: str) -> str:
     )
 
 
+def _snippet_or_null(db: str, table: str, fts_quoted: str, rowid_ref: str) -> str:
+    """`match_context` source expression: the snippet subquery, or a literal
+    NULL for tables listed in config.SEARCH_SNIPPET_SUPPRESSED (no reviewed
+    text policy — the extract is not even computed upstream). `table` is the
+    table whose rows the query returns (the PARENT on the passage path)."""
+    if f"{db}.{table}" in config.SEARCH_SNIPPET_SUPPRESSED:
+        return "NULL"
+    return _snippet_subquery(fts_quoted, rowid_ref)
+
+
 def _search_select_columns(
     db: str,
     table: str,
@@ -345,8 +359,7 @@ def _search_select_columns(
     Deduped; config.HEAVY_COLUMNS is filtered defensively so heavy text can
     NEVER enter the select list (D3-04 defense-in-depth).
     """
-    template = config.CITATION_TEMPLATES.get((db, table), config.DEFAULT_CITATION_TEMPLATE)
-    placeholders = placeholder_columns(template)
+    placeholders = citation_input_columns(db, table)
     preview_cols = [c for c in preview.values() if c is not None]
     added = sorted(placeholders - set(preview_cols))
     select_cols: list[str] = []
@@ -456,7 +469,7 @@ def build_bm25_sql(
     sql = (
         f"SELECT {select_list}, "  # noqa: S608 — identifiers from upstream metadata only
         f"_ranked._score AS _score, _ranked._total AS _total, "
-        f"{_snippet_subquery(fq, '_ranked._rid')} AS _snippet "
+        f"{_snippet_or_null(db, table, fq, '_ranked._rid')} AS _snippet "
         f"FROM ({ranked}) _ranked "
         f"JOIN {tq} ON {tq}.rowid = _ranked._rid "
         f"ORDER BY _score ASC LIMIT {n}"
@@ -666,7 +679,7 @@ def build_maxp_sql(
     sql = (
         f"SELECT {select_list}, "  # noqa: S608 — identifiers from config/upstream metadata only
         f"_parents._score AS _score, _parents._total AS _total, "
-        f"{_snippet_subquery(fq, '_parents._best_rid')} AS _snippet "
+        f"{_snippet_or_null(db, source.parent_table, fq, '_parents._best_rid')} AS _snippet "
         f"FROM ({parents}) _parents "
         f"JOIN {pq} p ON p.{pk} = _parents._pid "
         f"ORDER BY _score ASC LIMIT {n}"
@@ -741,6 +754,9 @@ def _normalize_search_rows(
         license_text, license_url_val = MetadataCache.current().license_for_sync(db)
     except RuntimeError:
         license_text, license_url_val = config.LICENSES.get(db, ("", ""))
+    # Fail closed on unreviewed text policy (config.SEARCH_SNIPPET_SUPPRESSED):
+    # the key stays present, always null — even if upstream sent a snippet.
+    snippet_allowed = f"{db}.{table}" not in config.SEARCH_SNIPPET_SUPPRESSED
     for r in raw_rows:
         title_col = preview.get("title")
         date_col = preview.get("date")
@@ -763,7 +779,9 @@ def _normalize_search_rows(
                 # fragment path). None on legacy (no SQL context upstream).
                 # This is upstream DOCUMENT TEXT — the envelope's data-not-
                 # instructions labeling covers it like every other text field.
-                "match_context": _clean_snippet(r.get("_snippet")) if scored else None,
+                "match_context": (
+                    _clean_snippet(r.get("_snippet")) if scored and snippet_allowed else None
+                ),
                 # D6-03: per-row license + license_url. Empty-string license_url
                 # collapses to None for clean wire payload.
                 "license": license_text,
@@ -778,6 +796,41 @@ def _normalize_search_rows(
             }
         )
     return normalized
+
+
+class UncitableRecord(Exception):
+    """A search target returned a row with no source locator (EVID-1).
+
+    Recorded in the fan-out `failures` list so the target counts towards
+    `failed_tables` and stays out of `upstream_total_hits`. `status` is None
+    — never 400 — so an all-uncitable search maps to upstream_unavailable,
+    not invalid_query.
+    """
+
+    status: int | None = None
+
+
+def _record_uncitable(
+    db: str,
+    row_table: str,
+    raw_rows: list[dict],
+    target_table: str,
+    failures: list[Exception],
+) -> bool:
+    """Fail the target when any row of `row_table` lacks its declared
+    citation locator (config.CITATION_LOCATOR_COLUMNS). Returns True when the
+    target was failed. The log binds identifiers and the error class only —
+    never row content or the query (INJ-05)."""
+    if not any(citation_locator_missing(db, row_table, r) for r in raw_rows):
+        return False
+    failures.append(UncitableRecord())
+    log.warning(
+        "search_table_failed",
+        database=db,
+        table=target_table,
+        error_class=UncitableRecord.__name__,
+    )
+    return True
 
 
 async def _one_table(
@@ -841,10 +894,7 @@ async def _one_table(
                 # fixed key set, so the augmented columns are naturally not
                 # leaked at the row top level — no strip needed
                 # (whitelist-shaped reshape).
-                search_template = config.CITATION_TEMPLATES.get(
-                    (db, table), config.DEFAULT_CITATION_TEMPLATE
-                )
-                search_placeholders = placeholder_columns(search_template)
+                search_placeholders = citation_input_columns(db, table)
                 search_preview_cols = {c for c in preview.values() if c is not None}
                 search_added_columns = search_placeholders - search_preview_cols
                 params: list[tuple[str, str]] = [
@@ -866,6 +916,9 @@ async def _one_table(
     # Normalize per D4-12 / D4-21 via the shared helper (Phase 3 of #12
     # factored it out so `_one_fragment` produces the identical row shape).
     raw_rows = result.get("rows") or []
+    # EVID-1: a row that cannot be cited fails this target explicitly.
+    if _record_uncitable(db, table, raw_rows, table, failures):
+        return
     out_rows[(db, table)] = _normalize_search_rows(db, table, preview, raw_rows, scored=use_sql)
     if use_sql:
         # Issue #12: the SQL endpoint has no filtered_table_rows_count.
@@ -927,6 +980,8 @@ async def _one_fragment(
         )
         return
     raw_rows = result.get("rows") or []
+    if _record_uncitable(db, source.parent_table, raw_rows, source.fragment_table, failures):
+        return
     out_rows[(db, source.merge_key)] = _normalize_search_rows(
         db, source.parent_table, source.preview, raw_rows, scored=True
     )
@@ -982,7 +1037,12 @@ def _rrf_merge(
     adds fragment lists), and a doc appearing in several sources accumulates
     contributions from each, ranking it higher. Rows with a null `url` are
     their own identity (keyed by object id — an int, so it can never collide
-    with a str url key) and NEVER merge with anything.
+    with a str url key) and NEVER merge with anything. Within ONE list, only
+    the first row with a given url takes part in fusion for tables listed in
+    config.SEARCH_RRF_DISTINCT_WITHIN_LIST; later rows of the same list
+    sharing that url are distinct records and keep their own identity
+    (EVID-1: a shared URL alone does not make two records one). Every other
+    list fuses repeated urls as before.
 
     When duplicates merge, the KEPT row is the one from the list where the
     doc ranked best (lowest rank; first-encountered wins exact rank ties via
@@ -999,12 +1059,21 @@ def _rrf_merge(
     # identity → {"row": best-ranked row, "score": running RRF sum,
     #             "best_rank": best (lowest) rank seen for this doc}
     fused: dict[object, dict] = {}
-    for rows in rows_by_table.values():
+    for (list_db, list_table), rows in rows_by_table.items():
+        distinct = f"{list_db}.{list_table}" in config.SEARCH_RRF_DISTINCT_WITHIN_LIST
+        seen_in_list: set[str] = set()
         for rank, row in enumerate(rows, start=1):
             url = row.get("url")
             # Null-url rows key on id(row) (int) — disjoint from str url keys,
             # so they can never merge with a url'd row or with each other.
-            identity: object = url if url is not None else id(row)
+            # For declared tables a URL repeated within the same list is a
+            # different record and keeps its own identity (fusion stays
+            # ACROSS lists only).
+            if url is None or (distinct and url in seen_in_list):
+                identity: object = id(row)
+            else:
+                identity = url
+                seen_in_list.add(url)
             contribution = 1.0 / (k + rank)
             entry = fused.get(identity)
             if entry is None:

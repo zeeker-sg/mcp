@@ -25,9 +25,13 @@ foundation here keeps the contract trivial to audit.
 
 from __future__ import annotations
 
+import ipaddress
+import re
 import string
+import unicodedata
 from collections import defaultdict
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from mcp_zeeker import config
 
@@ -70,7 +74,142 @@ def synthesize_citation(database: str, table: str, row: dict, retrieved_at: date
         row.get("paragraph_number") or ""
     ).strip():
         template = template.replace(" at [{paragraph_number}]", "")
+    for field, segment in config.CITATION_OPTIONAL_SEGMENTS.get((database, table), {}).items():
+        if _is_blank(row.get(field)):
+            template = template.replace(segment, "")
     return template.format_map(_SafeDict(row, retrieved_at))
+
+
+def _is_blank(value: object) -> bool:
+    return value is None or not str(value).strip()
+
+
+def citation_locator_column(database: str, table: str) -> str | None:
+    """The column a row of `database.table` must carry to be citable, or None.
+
+    EVID-1: sole reader of `config.CITATION_LOCATOR_COLUMNS`. Tables without a
+    declaration keep their existing behaviour.
+    """
+    return config.CITATION_LOCATOR_COLUMNS.get((database, table))
+
+
+# Scheme and authority of an absolute http(s) URL, anchored at the first
+# character: the authority runs to the first "/", "?" or "#".
+_HTTP_AUTHORITY = re.compile(r"https?://([^/?#]*)", re.IGNORECASE)
+
+
+def locator_url_usable(value: object) -> bool:
+    """True when `value` is a source locator a reader can follow (EVID-1).
+
+    The rule, and nothing stricter: a `str` that starts with `http://` or
+    `https://` (any case) and has a well-formed authority: a non-empty host,
+    no whitespace, and a numeric port in 1–65535 when a `:` follows the host
+    (R18 — `:99999`, `:abc`, an empty `:` and `:0` are unusable). Path, query
+    and fragment are not inspected — real publisher
+    links carry spaces there and must stay citable. The value is never
+    normalised, stripped or re-encoded; callers emit it as stored.
+
+    Because it is emitted as stored into a citation and a `lookup`, it must
+    be one printable line: a control character, a line or paragraph break, an
+    invisible format character (zero-width, bidirectional override) or any
+    whitespace other than a plain space makes the whole value unusable,
+    wherever it sits. Plain spaces and non-ASCII letters stay usable.
+
+    A blank value, a placeholder such as "unavailable", a relative link, a
+    scheme-less host and any non-string are all unusable.
+    """
+    if not isinstance(value, str):
+        return False
+    if any(_unsafe_in_locator(ch) for ch in value):
+        return False
+    match = _HTTP_AUTHORITY.match(value)
+    if match is None:
+        return False
+    authority = match.group(1)
+    if not authority or any(ch.isspace() for ch in authority):
+        return False
+    if not _authority_well_formed(authority):
+        return False
+    try:
+        return bool(urlsplit(value).hostname)
+    except ValueError:
+        return False
+
+
+def _unsafe_in_locator(ch: str) -> bool:
+    """A character that may not appear anywhere in a locator: control (Cc),
+    format (Cf), line or paragraph separator (Zl, Zp), or whitespace other
+    than U+0020."""
+    if ch == " ":
+        return False
+    return ch.isspace() or unicodedata.category(ch) in {"Cc", "Cf", "Zl", "Zp"}
+
+
+def _authority_well_formed(authority: str) -> bool:
+    """R18: `[userinfo@]host[:port]` with a well-formed host and, when a `:`
+    follows the host, a numeric port in 1–65535 (no empty port, no `:0`).
+
+    The host is a bracketed IPv6 literal or dot-separated labels of letters,
+    digits, `-` and `_` (one trailing dot allowed). Userinfo is tolerated as
+    stored (a reader can still follow the link). Pure check, never a rewrite.
+    """
+    if "\\" in authority:
+        return False
+    hostport = authority.rpartition("@")[2]
+    if hostport.startswith("["):
+        end = hostport.find("]")
+        if end == -1:
+            return False
+        try:
+            ipaddress.IPv6Address(hostport[1:end])
+        except ValueError:
+            return False
+        rest = hostport[end + 1 :]
+        if rest == "":
+            return True
+        if not rest.startswith(":"):
+            return False
+        return _port_valid(rest[1:])
+    host, sep, port = hostport.partition(":")
+    if sep and not _port_valid(port):
+        return False
+    return _reg_name_valid(host)
+
+
+def _port_valid(port: str) -> bool:
+    return port.isascii() and port.isdigit() and 1 <= int(port) <= 65535
+
+
+def _reg_name_valid(host: str) -> bool:
+    if host.endswith("."):
+        host = host[:-1]
+    if not host:
+        return False
+    return all(
+        label and all(ch.isalnum() or ch in "-_" for ch in label) for label in host.split(".")
+    )
+
+
+def citation_locator_missing(database: str, table: str, row: dict) -> bool:
+    """True when `row` lacks a usable declared source locator — blank, NULL, a
+    placeholder, a relative link or a non-string (`locator_url_usable`) — so
+    no safe citation can be built for it. Callers fail the retrieval call or
+    the search target explicitly instead of emitting the row. Every declared
+    locator is a URL column."""
+    locator = citation_locator_column(database, table)
+    return locator is not None and not locator_url_usable(row.get(locator))
+
+
+def citation_input_columns(database: str, table: str) -> set[str]:
+    """Upstream columns a `_citation` for `database.table` needs: the
+    template's placeholders plus the declared locator column. Callers fetch
+    these internally and strip any the caller did not request."""
+    template = config.CITATION_TEMPLATES.get((database, table), config.DEFAULT_CITATION_TEMPLATE)
+    columns = placeholder_columns(template)
+    locator = citation_locator_column(database, table)
+    if locator is not None:
+        columns.add(locator)
+    return columns
 
 
 def placeholder_columns(template: str) -> set[str]:

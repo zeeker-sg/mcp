@@ -1,0 +1,28 @@
+{
+  "database": "pdpc",
+  "table": "guidance_by_topic",
+  "rows": [
+    {
+      "rowid": 47,
+      "title": "Deemed Consent Checklist",
+      "topic": "Templates",
+      "published_date": "2021-02-01",
+      "page_url": "https://www.pdpc.gov.sg/-/media/files/pdpc/pdf-files/advisory-guidelines/ag-on-key-concepts/annex-b--assessment-checklist-for-deemed-consent-by-notification-1-feb-2021.pdf",
+      "pdf_url": "",
+      "summary": ""
+    }
+  ],
+  "truncated": false,
+  "filtered_table_rows_count": 1,
+  "columns": [
+    "rowid",
+    "title",
+    "topic",
+    "published_date",
+    "page_url",
+    "pdf_url",
+    "summary"
+  ],
+  "next": null,
+  "_capture": "GET /pdpc/guidance_by_topic.json?_search=%22Deemed%20Consent%20Checklist%22&_col=title,topic,published_date,page_url,pdf_url,summary&_shape=objects&_size=2 on 2026-12-22."
+}
