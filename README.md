@@ -235,8 +235,15 @@ failure cannot pass. The exit code is the verdict. **Offline numbers are not pro
 evidence**: see [evidence/next/capacity-offline.md](evidence/next/capacity-offline.md) for
 the results, what they do not show, and the operator's sizing procedure.
 `--target-url` runs the same workload over the real transport against a **staging** host
-only (production is refused, there is no override); see
+only (production is refused, there is no override). A run's exit code is 0 only for a
+complete gate run with every criterion known and passing; an incomplete, diagnostic or
+server-figures-missing run exits non-zero (`INVALID`, `DIAGNOSTIC`, `NOT_ESTABLISHED`).
+`--dry-run` sends nothing and prints no verdict (0 when the plan fits). See
 [docs/rate-limits.md](docs/rate-limits.md#capacity-testing).
+
+When an upstream request times out waiting for a free connection in the upstream pool, the
+server logs one `upstream_pool_timeout` event (work class and running total only) before the
+error is translated; the error the caller sees is unchanged.
 
 ## Testing
 

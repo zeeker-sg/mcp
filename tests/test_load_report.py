@@ -747,10 +747,13 @@ async def test_http_run_aggregates_a_real_transport_run(monkeypatch) -> None:
         assert report.burst["search_collection@legacy"].n == 3
         assert report.burst["search_collection@legacy"].complete == 3
         assert report.requests_sent == 7
+        findings = report.findings()
+        assert not findings.invalid and not findings.failed, findings
+        # A 0-second, 2-worker, class-subset run with a cap is a diagnostic, never the gate.
         status, reasons = report.verdict()
-        assert status == "PASS", reasons
+        assert status == "DIAGNOSTIC", reasons
         md = ch.render_http_markdown(report)
-        assert "Verdict: PASS" in md and "LIVE-TRANSPORT" in md
+        assert "Verdict: DIAGNOSTIC" in md and "NOT THE GATE" in md and "LIVE-TRANSPORT" in md
 
 
 async def test_http_run_stops_on_the_first_429_and_is_invalid_not_failed(monkeypatch) -> None:
@@ -815,7 +818,13 @@ async def test_http_steady_state_is_paced_and_classified_per_class(monkeypatch) 
         steady = sum(s.n for s in report.steady.values())
         assert 0 < steady <= 11
         assert all(s.complete == s.n for s in report.steady.values())
-        assert report.verdict()[0] == "PASS"
+        findings = report.findings()
+        assert not findings.failed, findings
+        assert report.stopped_for is None
+        # Paced, short and capped: diagnostic, never the gate (and ~10 draws that
+        # miss a class of the mix do not turn a diagnostic run INVALID).
+        assert len(findings.diagnostic) >= 3 and not findings.invalid, findings
+        assert report.verdict()[0] == "DIAGNOSTIC"
 
 
 async def test_a_wrong_http_answer_fails_the_run(monkeypatch) -> None:
@@ -832,4 +841,5 @@ async def test_a_wrong_http_answer_fails_the_run(monkeypatch) -> None:
         upstream.set_hits("pdpc", "enforcement_decisions", "record", rows=0)
         report = await ch.run_http(client, target, plan, classes=qt)
         assert report.references["query_table"] is None, "an empty answer is no reference"
-        assert report.verdict()[0] == "FAIL"
+        assert any(r.startswith("query_table/cold") for r in report.findings().failed)
+        assert report.verdict()[0] == "DIAGNOSTIC"  # a cold-only class subset

@@ -49,6 +49,8 @@ def verdict(suite: Suite, *, up_to_ms: float | None = None) -> tuple[bool, list[
     rows = _evaluated(all_rows(suite, up_to_ms=up_to_ms), results)
     failing = [r for r in rows if not r.passed]
     why: list[str] = []
+    if not rows:
+        why.append("no class/phase row was evaluated: nothing was measured against the gate")
     if failing:
         classes = sorted({r.cls for r in failing})
         why.append(
@@ -130,7 +132,8 @@ def detail_table(suite: Suite, *, catalog_x: int, latency_ms: float, mixed: bool
             lines.append(
                 f"| {r.cls} | {phase} | {s.n} | {s.complete} | {s.incorrect} | {s.partial} "
                 f"| {s.refused} | {errs} | {s.cancelled} | {lat} | {req} | {s.peak_in_flight} "
-                f"| {s.peak_queued_sampled} | {s.pool_timeouts} | {'yes' if s.drained else 'NO'} |"
+                f"| {s.peak_queued_sampled} | {s.pool_timeouts + s.server_pool_timeouts} "
+                f"| {'yes' if s.drained else 'NO'} |"
             )
     return "\n".join(lines)
 
@@ -194,8 +197,10 @@ def render_markdown(suite: Suite, *, up_to_ms: float | None = None) -> str:
     out += [
         "",
         f"- RSS: {rss_text} ({'ok' if rss_ok else 'over'} against {GATE_RSS_MB:.0f} MB, indicative only)",  # noqa: E501
-        "- pool timeouts: 0 by construction offline (MockTransport has no connection pool); "
-        "meaningful only against a real server (--target-url)",
+        "- pool timeouts: read from the server's own upstream client (counted before the "
+        "timeout is translated to `query_timeout`); MockTransport has no connection pool, so "
+        "offline they are 0 unless injected. The staging figure must come from the server's "
+        "`upstream_pool_timeout` log events (see --server-metrics)",
         "- queue peak* is sampled when an upstream request starts or ends: a lower bound",
         "",
         f"## Verdict: {'PASS' if ok else 'FAIL'}",

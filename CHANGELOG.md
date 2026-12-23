@@ -22,6 +22,18 @@
   override, no bypass header, stops on the first 429, quota arithmetic first). Results:
   `evidence/next/capacity-offline.md`. Offline numbers are not production evidence; the
   30-minute staging soak is still open.
+- **The staging verdict cannot be a false PASS (review).** `--target-url` now reports one
+  of `PASS` (exit 0), `FAIL` (1), `INVALID` (3: stopped early by the request budget, a 429
+  or a harness error, nothing sent, a requested phase or class missing), `DIAGNOSTIC` (4:
+  asked for less than the gate, e.g. `--cold-only`) or `NOT_ESTABLISHED` (5: everything
+  measured passes but a server-side figure is unknown). The steady-state mix is a seeded,
+  unbounded stream (it ran out at call 100,001 before). `--rss-from-admin-metrics` is
+  removed (it sent the soak bypass token); the server's pool-timeout count and peak RSS
+  are operator inputs (`--server-metrics`, `--from-run`).
+- **New log event `upstream_pool_timeout`** (`config.UPSTREAM_POOL_TIMEOUT_FIELDS`:
+  `work_class`, `pool_timeouts_total`; counts only). The upstream client logs one per
+  connection-pool acquisition timeout, before the error is translated; the error a caller
+  sees is unchanged. The in-process capacity run reads the same count.
 ### Changed — Evidence a caller can cite and tell apart (EVID-1)
 
 Catalog revision `2026-12-23.2` (`2026-12-23.1` plus the newsroom text withheld on every
