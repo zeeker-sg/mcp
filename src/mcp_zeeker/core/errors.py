@@ -135,3 +135,22 @@ def raise_search_unavailable() -> NoReturn:
     The literal predates SRCH-2 (it was raised inline by tools/search.py).
     """
     raise ToolError("upstream_unavailable: all search targets failed")
+
+
+def raise_search_shed() -> NoReturn:
+    """Single emission point for a search refused at admission (PERF-1): the
+    server could not start it within its deadline. Nothing was dispatched.
+    Retrying later (or with a narrower scope) is the right response.
+
+    INJ-05: FIXED literal.
+    """
+    raise ToolError("upstream_unavailable: search capacity is busy; retry later")
+
+
+def raise_search_deadline() -> NoReturn:
+    """Single emission point for a search cut by its request deadline before
+    it could return anything (PERF-1). Raised by DeadlineMiddleware.
+
+    INJ-05: FIXED literal.
+    """
+    raise ToolError("upstream_unavailable: search did not finish in time; retry later")

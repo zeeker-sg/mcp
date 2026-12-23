@@ -208,6 +208,14 @@ class CatalogUpstream:
     def slow(self, db: str, table: str, channel: str, seconds: float) -> None:
         self._slow[(db, table, channel)] = seconds
 
+    def slow_summary(self, db: str, seconds: float) -> None:
+        """Delay the `/{db}.json` metadata read."""
+        self._slow[(db, None, "summary")] = seconds
+
+    def hang_summary(self, db: str) -> None:
+        """The `/{db}.json` metadata read never answers."""
+        self._fail[(db, None, "summary")] = "hang"
+
     # -- what was asked ----------------------------------------------------
     def dispatched(self) -> list[tuple[str | None, str | None, str]]:
         return [s.target for s in self.seen if s.kind in (RECORD, PASSAGE)]
@@ -399,6 +407,7 @@ async def catalog_env(upstream: CatalogUpstream | None = None) -> AsyncIterator[
             async with Client(mcp) as client:
                 yield CatalogEnv(upstream=upstream, client=client, http=http)
         finally:
+            await DatabaseSummaryCache.current().aclose()
             ParentPKCache.reset(pk_token)
             DatabaseSummaryCache.reset(dsc_token)
             DatasetteClient.reset(dc_token)

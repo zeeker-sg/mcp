@@ -17,9 +17,9 @@ rate-limit middleware **before** any tool is called — it is never a ToolError.
 | `invalid_query` | `core/visibility.py:raise_invalid_query`, `core/visibility.py:raise_invalid_search_scope`, `tools/search.py`, `core/directory.py` | Empty search query, every dispatched search target rejected the query (HTTP 400), or an invalid search scope (see [Search scope errors](#search-scope-errors)); for `list_databases`: unsupported `view`, `q` empty or over 100 characters, `limit` outside 1–20, or `q`/`limit`/`cursor` supplied with the live `databases` view | The query is malformed or empty, or the requested scope cannot be searched |
 | `unsupported_table_for_fetch` | `core/visibility.py:raise_unsupported_table_for_fetch` | `fetch` called on a table without a URL column | This table does not support single-record fetch by URL |
 | `not_found` | `core/visibility.py:raise_not_found` | `fetch` called with a URL that matches no row | No record was found at the given URL |
-| `query_timeout` | `core/errors.py:raise_query_timeout`, `core/datasette_client.py` | Upstream Datasette request timed out | The upstream query exceeded the server's timeout budget |
+| `query_timeout` | `core/errors.py:raise_query_timeout` (raised by `core/middleware/deadline.py`) | A `list_tables`, `describe_table`, `query_table` or `fetch` call ran past its request deadline (see [Deadlines and busy search capacity](#deadlines-and-busy-search-capacity)) | The call did not finish within the server's time budget |
 | `rate_limited` | `core/middleware/rate_limit.py` (ASGI 429 body only — **never a ToolError**) | Request count exceeds burst, sustained, or daily limit | See [Rate Limits](rate-limits.md) for retry semantics |
-| `upstream_unavailable` | `core/errors.py:raise_upstream_unavailable`, `core/errors.py:raise_search_unavailable`, `tools/retrieval.py:263,493,716` | Upstream Datasette returned 5xx or failed after retry; or no planned `search` target completed (see [Search with no completed target](#search-with-no-completed-target)) | The upstream data source is temporarily unavailable |
+| `upstream_unavailable` | `core/errors.py:raise_upstream_unavailable`, `core/errors.py:raise_search_unavailable`, `core/errors.py:raise_search_shed`, `core/errors.py:raise_search_deadline`, `tools/retrieval.py:263,493,716` | Upstream Datasette returned 5xx, timed out or failed after retry; no planned `search` target completed (see [Search with no completed target](#search-with-no-completed-target)); or a `search` could not be started or finished in time (see [Deadlines and busy search capacity](#deadlines-and-busy-search-capacity)) | The upstream data source is temporarily unavailable, or the server is too busy to run the search right now |
 
 ## Error Response Shape
 
@@ -66,6 +66,26 @@ Both carry the request ID. When at least one target completes the call succeeds;
 are counted in `pagination.failed_tables` and listed in `pagination.coverage`
 (see [the envelope reference](envelope.md#search-coverage)). HTTP transport errors and the
 `rate_limited` 429 are unchanged.
+
+## Deadlines and busy search capacity
+
+Every tool call has one end-to-end deadline. When it runs out, or when a search cannot be
+started in time, the call fails with one of these fixed messages (plus the request ID). No
+new error code is involved.
+
+| Message | Tool | When | What to do |
+|---------|------|------|------------|
+| `query_timeout: Query timed out` | `list_tables`, `describe_table`, `query_table`, `fetch` | The call as a whole ran past its deadline (12 s by default). A single upstream request that times out on its own still fails as before, with `upstream_unavailable` | Retry; for `query_table`, narrow the filter or lower `limit` |
+| `upstream_unavailable: search capacity is busy; retry later` | `search` | The server is running as many searches as its upstream capacity allows, and this one could not be started within its time budget. Nothing was searched | Retry after a short pause, or search fewer collections or databases |
+| `upstream_unavailable: search did not finish in time; retry later` | `search` | The whole call ran past its deadline before a response could be built (rare: search normally stops its own work earlier and returns what completed) | Retry, with a narrower scope |
+| `upstream_unavailable: upstream call failed` | `list_databases` | The whole call ran past its deadline (its per-database probes normally time out first, with their own message) | Retry |
+
+A `search` whose time runs out **after** some targets completed is not an error: it returns
+the completed targets' results, counts the rest in `pagination.failed_tables`, and reports
+each of them in `pagination.coverage` as `failed` with reason `deadline`.
+
+These are worst-case bounds, not expected latencies. A request cancelled because the client
+disconnected produces no error at all.
 
 ## Prompt errors
 

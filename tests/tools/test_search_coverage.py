@@ -12,6 +12,7 @@ test here depends on the FTS-sidecar shim), in every ranking mode.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
 import json
@@ -949,7 +950,7 @@ def _logged_reason(error_class: str) -> str:
     return "upstream_error"
 
 
-async def check_random_scenario(seed: int) -> str:
+async def check_random_scenario(seed: int, *, prepare=None, settle_s: float = 0.0) -> str:
     """Run one random scenario and assert the SRCH-2 invariants. Returns how
     the call ended ("complete" / "partial" / "unavailable" / "invalid").
 
@@ -960,18 +961,30 @@ async def check_random_scenario(seed: int) -> str:
     real-time deadline miss, identified positively: the only difference from
     the expectation is that targets which should have answered ended
     failed/deadline (plus what follows arithmetically). That case raises
-    `DeadlineMiss`, last."""
+    `DeadlineMiss`, last.
+
+    `prepare(rng, plan, upstream, expected)` may add faults (and correct
+    `expected`) before the call; `settle_s` waits that long after the call
+    before the drain checks (a metadata refresh abandoned by the search ends
+    at its own ceiling, not with the search)."""
     rng = random.Random(seed)
     scope, selector, plan, upstream, expected = random_scenario(rng)
     limit = rng.choice([1, 5, 20, 100])
+    if prepare is not None:
+        prepare(rng, plan, upstream, expected)
     async with catalog_env(upstream) as env:
         with capture_logs(processors=[structlog.contextvars.merge_contextvars]) as logs:
             result = await env.client.call_tool(
                 "search", {"query": QUERY, "limit": limit, **scope}, raise_on_error=False
             )
+        if settle_s:
+            await asyncio.sleep(settle_s)
         if env.limiter.in_flight_total or env.limiter.queued_total:
             # pytest.fail, not assert: a leak is never forgiven by the replay below.
             pytest.fail(f"limiter not drained (seed {seed})")
+        admission = env.limiter.search_admission
+        if (admission.in_use, admission.waiting) != (0, 0):
+            pytest.fail(f"search admission not drained (seed {seed})")
     if upstream.in_flight:
         pytest.fail(f"upstream requests not drained (seed {seed})")
     text = result.content[0].text
@@ -1098,6 +1111,49 @@ async def test_random_plans_and_failures_keep_the_invariants(ranking, block, mon
     for i in range(12):
         seed = RANKINGS.index(ranking) * 1000 + block * 100 + i
         endings.add(await run_with_timing_replay(seed, monkeypatch))
+    assert endings <= {"complete", "partial", "unavailable", "invalid"}
+
+
+def _hang_one_summary(rng, plan, upstream, expected) -> None:
+    """Injected deadline fault: one planned database's metadata never
+    answers. Discovery gives up on it at its budget; its targets are
+    skipped and the rest of the plan runs."""
+    database = rng.choice(plan.databases)
+    upstream._fail.pop(("summary", database), None)
+    upstream.hang_summary(database)
+    for target in plan.targets:
+        if target.database == database:
+            key = (target.database, target.table, target.channel.value)
+            upstream._fail.pop(key, None)
+            expected[key] = "skipped"
+
+
+@pytest.mark.parametrize("injected", ["request_deadline", "hung_metadata", "both"])
+@pytest.mark.parametrize("block", range(3))
+def test_random_plans_keep_the_invariants_when_time_runs_out(
+    ranking, block, injected, monkeypatch
+) -> None:
+    """PERF-1: the same invariants as above, with the budgets left at their
+    defaults and time running out for a different reason each time — the
+    fan-out budget (a hung target), the request deadline (shorter than the
+    fan-out budget), the discovery budget (hung metadata). Exactly one
+    outcome per planned tuple, a search with no completed target is an
+    error, and every limiter and admission counter drains. Virtual clock:
+    the multi-second budgets cost no real time."""
+    from tests.perf.virtual_clock import run_virtual
+
+    if injected in ("request_deadline", "both"):
+        # Fan-out is cut by the request deadline (less the merge reserve),
+        # not by its own 2.0 s budget.
+        monkeypatch.setitem(config.TOOL_DEADLINES_S, "search", 0.8)
+    prepare = _hang_one_summary if injected in ("hung_metadata", "both") else None
+    settle_s = config.DATABASE_SUMMARY_REFRESH_TIMEOUT_S + 0.1 if prepare else 0.0
+    endings = set()
+    for i in range(10):
+        seed = 50_000 + RANKINGS.index(ranking) * 1000 + block * 100 + i
+        endings.add(
+            run_virtual(lambda s=seed: check_random_scenario(s, prepare=prepare, settle_s=settle_s))
+        )
     assert endings <= {"complete", "partial", "unavailable", "invalid"}
 
 

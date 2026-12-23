@@ -20,6 +20,9 @@ import random
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from mcp_zeeker import config
+from mcp_zeeker.core import deadline
+
 
 class UpstreamCallFailed(Exception):
     """Raised when the upstream Datasette request fails after retry policy.
@@ -214,7 +217,17 @@ class DatasetteClient:
                 raise UpstreamCallFailed(str(exc)) from exc
             if resp.status_code in (502, 503):
                 if attempt == 0:
-                    await asyncio.sleep(0.25 + random.random() * 0.25)
+                    backoff = 0.25 + random.random() * 0.25
+                    # PERF-1: never sleep into the caller's deadline, and
+                    # never retry when what is left cannot cover the back-off
+                    # plus an attempt — return the failure now instead.
+                    left = deadline.remaining()
+                    if left is not None and left < backoff + config.UPSTREAM_RETRY_MIN_ATTEMPT_S:
+                        raise UpstreamCallFailed(
+                            f"upstream {resp.status_code} on {url}; no time left to retry",
+                            status=resp.status_code,
+                        )
+                    await asyncio.sleep(backoff)
                     continue
                 # ERR-04 / 07-05: second-attempt 502/503 — retry exhausted.
                 # The "retry exhausted" marker lets callers (and tests)
