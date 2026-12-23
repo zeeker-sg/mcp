@@ -80,6 +80,12 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   refused when `GITHUB_ACTIONS` or `CI` is set (the job log is public).
   `.github/workflows/catalog-drift.yml` runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.
+- **Malformed column types take the fallback.** A `_zeeker_schemas.json`
+  body whose `column_definitions` is not a map of column name to type string
+  (for example the JSON text `[]`, a list of pairs, a non-string type, `null`
+  or a JSON string of JSON) is now a failed read: `describe_table` and
+  `query_table` answer with the fallback types (`config.COLUMN_TYPES`, else
+  `TEXT`) instead of an unmapped tool error.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
   (public at 3171d2f), `pending` (only the PDPC guidance search opening,
   served in its metadata-only safe form) or `withdrawn`. No reviewer is
