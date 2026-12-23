@@ -801,6 +801,29 @@ SEARCH_TIMING_FIELDS: tuple[str, ...] = (
     "post_filter_ms",
 )
 
+# Locked field set for the `upstream_admission` event (PERF-1). Emitted by
+# UpstreamClassMiddleware at most ONCE per tool call, and only when at least
+# one of that call's upstream requests had to queue for a slot — so healthy
+# load adds no log volume. Kept distinct from LOG_FIELDS (locked tool_call
+# schema) — same pattern as SEARCH_TIMING_FIELDS. Aggregate counts only:
+#   work_class        — the class the tool's upstream work ran under
+#   upstream_requests — upstream requests this call issued
+#   queued_requests   — how many of them waited for a slot
+#   wait_ms_max       — longest single slot wait in this call
+#   in_flight/queued  — process-wide limiter gauges when the call finished
+# NEVER a query, URL, URL parameter or filter value.
+UPSTREAM_ADMISSION_FIELDS: tuple[str, ...] = (
+    "request_id",
+    "ip_prefix",
+    "tool",
+    "work_class",
+    "upstream_requests",
+    "queued_requests",
+    "wait_ms_max",
+    "in_flight",
+    "queued",
+)
+
 # ---------------------------------------------------------------------------
 # Phase 3 — retrieval defaults (D3-17, CFG-01/02)
 # ---------------------------------------------------------------------------
@@ -928,6 +951,106 @@ SEARCH_FAN_OUT_TIMEOUT_S: float = (
     if _FAN_OUT_TIMEOUT_RAW.replace(".", "", 1).isdigit() and float(_FAN_OUT_TIMEOUT_RAW) > 0
     else 2.0
 )
+
+# ---------------------------------------------------------------------------
+# PERF-1 — Upstream concurrency (process-wide limiter, core/upstream_limiter.py)
+# ---------------------------------------------------------------------------
+# Every upstream request (tools, metadata/discovery probes, passage searches,
+# parent-PK lookups, the FTS warmer) holds one slot of ONE process-wide
+# limiter for the whole request, body read included. The total is split:
+#
+#   UPSTREAM_MAX_CONCURRENCY = UPSTREAM_DIRECT_RESERVED     (direct lookups)
+#                            + UPSTREAM_BACKGROUND_MAX      (FTS warmer)
+#                            + UPSTREAM_SEARCH_MAX          (derived: the rest)
+#
+# Direct lookups (list_tables / describe_table / query_table / fetch) may use
+# any free slot; the reserve is never available to search or background work,
+# so a burst of broad searches cannot delay a direct lookup. Background work
+# never waits: it is refused while user work queues. User work is never
+# rejected by the limiter — it waits inside its caller's budget (the search
+# fan-out timeout), so a queued target that runs out of budget is reported
+# as a failure, never as zero hits.
+#
+# Capacity arithmetic (state it when tuning): with per-request latency L and
+# T targets per search, the search share completes about
+# UPSTREAM_SEARCH_MAX × SEARCH_FAN_OUT_TIMEOUT_S / (L × T) whole searches per
+# budget window. The upstream Datasette's own concurrency is the real ceiling;
+# raising these numbers past it only moves the queue upstream, where it can
+# no longer be cancelled or prioritised.
+#
+# Env overrides below; a non-integer or out-of-range value falls back to the
+# default (or, for the reserve/background shares, to a value derived from the
+# total) so a bad env value can never disable the bound.
+
+
+def _int_env(name: str, default: int, minimum: int) -> int:
+    raw = os.getenv(name, "").strip()
+    try:
+        value = int(raw) if raw.isdigit() else None
+    except ValueError:  # isdigit() accepts e.g. "²" and >4300-digit strings
+        value = None
+    if value is not None and value >= minimum:
+        return value
+    return default
+
+
+# Total concurrent upstream requests per process. 64 replaces the old
+# effective ceiling of 150 pooled connections (which 50 concurrent searches
+# could exhaust — per-call fan-out × concurrent calls was unbounded). Minimum
+# 3: one slot each for direct, search and background.
+UPSTREAM_MAX_CONCURRENCY: int = _int_env("UPSTREAM_MAX_CONCURRENCY", 64, 3)
+
+# Slots only direct lookups may use. Default: a quarter of the total (16 of
+# 64), derived so lowering only UPSTREAM_MAX_CONCURRENCY keeps the split
+# proportional instead of collapsing the search share.
+_DIRECT_RESERVED_DEFAULT: int = max(1, UPSTREAM_MAX_CONCURRENCY // 4)
+_DIRECT_RESERVED: int = _int_env("UPSTREAM_DIRECT_RESERVED", _DIRECT_RESERVED_DEFAULT, 1)
+UPSTREAM_DIRECT_RESERVED: int = (
+    _DIRECT_RESERVED
+    if _DIRECT_RESERVED <= UPSTREAM_MAX_CONCURRENCY - 2
+    else _DIRECT_RESERVED_DEFAULT
+)
+
+# Slots background work (the FTS warmer, which dispatches one target at a
+# time) may hold. The smallest share.
+_BACKGROUND_MAX: int = _int_env("UPSTREAM_BACKGROUND_MAX", 1, 1)
+UPSTREAM_BACKGROUND_MAX: int = (
+    _BACKGROUND_MAX
+    if _BACKGROUND_MAX <= UPSTREAM_MAX_CONCURRENCY - UPSTREAM_DIRECT_RESERVED - 1
+    else 1
+)
+
+# Derived — not an env knob. Broad work (search fan-out incl. passages,
+# list_databases probes, any caller that did not declare a class).
+UPSTREAM_SEARCH_MAX: int = (
+    UPSTREAM_MAX_CONCURRENCY - UPSTREAM_DIRECT_RESERVED - UPSTREAM_BACKGROUND_MAX
+)
+
+# httpx connection pool size, derived from the limiter total. The limiter
+# admits at most UPSTREAM_MAX_CONCURRENCY requests, so the pool is never the
+# queue (zero PoolTimeout by construction). The headroom covers sockets still
+# closing after a cancelled request has already released its slot.
+UPSTREAM_POOL_HEADROOM: int = 8
+UPSTREAM_MAX_CONNECTIONS: int = UPSTREAM_MAX_CONCURRENCY + UPSTREAM_POOL_HEADROOM
+
+# Per-search fan-out cap: one search may hold at most this many upstream
+# requests at once, so a single broad search cannot monopolise the search
+# share. Env var SEARCH_FAN_OUT_CONCURRENCY overrides; clamped to the search
+# share.
+SEARCH_FAN_OUT_CONCURRENCY: int = min(
+    _int_env("SEARCH_FAN_OUT_CONCURRENCY", 10, 1), UPSTREAM_SEARCH_MAX
+)
+
+# Work class per tool (PERF-1). Tools not listed — `search`, `list_databases`
+# (a fan-out probe of every database) and anything added later — run in the
+# shared "search" class, so a new fan-out can never consume the direct
+# reserve by default.
+UPSTREAM_TOOL_WORK_CLASSES: dict[str, str] = {
+    "list_tables": "direct",
+    "describe_table": "direct",
+    "query_table": "direct",
+    "fetch": "direct",
+}
 
 # ---------------------------------------------------------------------------
 # Issue #12 Phase 1 — BM25 search ranking (SEARCH_RANKING / SEARCH_BM25_WEIGHTS)
