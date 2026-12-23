@@ -243,12 +243,46 @@ async def test_old_3171d2f_cursor_is_accepted_and_advances_to_the_right_page(mon
 _OUTPUT_SCHEMA_EXTENDED = frozenset({"search"})
 
 
+def _frozen_payloads(tool: str):
+    """Every successful structured response of `tool` in the frozen goldens,
+    both raw (as 3171d2f served it) and corrected (as today's server must
+    serve it, expected_corrections.json applied)."""
+    for path in sorted((CONTRACT_DIR / "payloads").glob("*.json")):
+        rel = f"payloads/{path.name}"
+        for view, records in (
+            ("raw", json.loads(path.read_text())),
+            ("corrected", expected_golden(rel)),
+        ):
+            for i, rec in enumerate(records):
+                if rec["tool"] == tool and not rec["is_error"] and rec["structured_content"]:
+                    yield f"{rel}[{i}] {view}", rec["structured_content"]
+
+
+def _assert_frozen_payloads_validate(name: str, old_out: dict, new_out: dict) -> None:
+    """R17: every frozen response validates against BOTH the legacy and the
+    served output schema, so a served schema that rejects one fails here
+    directly, whatever the compatibility checker concluded."""
+    seen = 0
+    for label, payload in _frozen_payloads(name):
+        for which, schema in (("legacy", old_out), ("served", new_out)):
+            try:
+                jsonschema.validate(payload, schema)
+            except jsonschema.ValidationError as exc:
+                path = "/".join(map(str, exc.absolute_path))
+                raise AssertionError(
+                    f"{name}: frozen {label} rejected by the {which} output schema at /{path}"
+                ) from None
+        seen += 1
+    assert seen, f"{name}: no frozen successful response to replay"
+
+
 def _assert_tool_contract(tools: list[dict]) -> None:
     by_name = {t["name"]: t for t in tools}
     assert set(by_name) == set(LEGACY_TOOLS)
     for name, legacy in LEGACY_TOOLS.items():
         now = by_name[name]
         old_out, new_out = legacy["outputSchema"], now["outputSchema"]
+        _assert_frozen_payloads_validate(name, old_out, new_out)
         if name in _OUTPUT_SCHEMA_EXTENDED:
             # optional additions only: a strict 3171d2f client still validates
             assert check_compatible(old_out, new_out, old_out, new_out, name, output=True) == []
