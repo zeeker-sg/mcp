@@ -637,3 +637,68 @@ def test_citation_locator_helpers() -> None:
         "published_date",
         "page_url",
     }
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "unavailable",
+        "N/A",
+        "/organisations/resources/x",
+        "organisations/resources/x",
+        "www.pdpc.gov.sg/x",
+        "//www.pdpc.gov.sg/x",
+        "http://",
+        "https:///path-only",
+        "http://:8080/x",
+        "http://user@/x",
+        "https://exa mple.sg/x",
+        "https://example.sg\t/x",
+        " https://example.sg/x",
+        "ftp://example.sg/x",
+        "mailto:someone@example.sg",
+        "javascript:alert(1)",
+        "http://[::1",
+        12345,
+        1.5,
+        True,
+        ["https://example.sg/x"],
+        {"url": "https://example.sg/x"},
+        b"https://example.sg/x",
+        "",
+        "   ",
+        None,
+    ],
+)
+def test_locator_url_rejects_non_urls(value: object) -> None:
+    """Review comment 6: only an absolute http(s) URL with a host is a source
+    locator. Placeholders, relative links and non-strings are not."""
+    from mcp_zeeker.core.citation import citation_locator_missing, locator_url_usable
+
+    assert not locator_url_usable(value)
+    assert citation_locator_missing("pdpc", "guidance_by_topic", {"page_url": value})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://www.pdpc.gov.sg/organisations/resources/guidance-by-topic/x",
+        "http://example.sg",
+        "https://x",
+        "HTTPS://Example.sg/x",
+        "https://example.sg/files/annex b (1 feb 2021).pdf",
+        "https://example.sg/x?q=a b#frag ment",
+        "https://example.sg:8443/x",
+        "https://user@example.sg/x",
+        "http://[::1]/x",
+        "https://example.sg/x ",
+    ],
+)
+def test_locator_url_accepts_absolute_http_urls(value: str) -> None:
+    """Nothing stricter than scheme + host: a space in the path, query or
+    fragment is real publisher data and must stay citable. The value is never
+    normalised — the validator only answers yes or no."""
+    from mcp_zeeker.core.citation import citation_locator_missing, locator_url_usable
+
+    assert locator_url_usable(value)
+    assert not citation_locator_missing("pdpc", "guidance_by_topic", {"page_url": value})

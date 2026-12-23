@@ -129,13 +129,20 @@ def resolve_preview_columns(
 
     Resolution order per field:
       1. `SEARCH_PREVIEW_OVERRIDES["<db>.<table>"][<field>]` if present →
-         use that value verbatim (including `None`, which means "explicitly
-         suppress this field — emit null in the preview row").
+         the reviewed mapping for this field. `None` means "explicitly
+         suppress this field — emit null in the preview row". A column name
+         is used only if it is in `available` AND NOT in
+         `config.HEAVY_COLUMNS` (PUB-1: an override follows the same field
+         restrictions as any other read — a hidden or missing column is
+         never selected). Otherwise the field is suppressed; it does NOT
+         fall through to the default candidates.
       2. First column in `SEARCH_PREVIEW_DEFAULTS[<field>]` (ordered tuple)
          that is in `available` AND NOT in `config.HEAVY_COLUMNS` → use it.
       3. Otherwise → `None` (field will be null in the preview row).
 
-    Returns `None` (drop signal) when `title` or `url` cannot be resolved.
+    Returns `None` (drop signal) when `title` or `url` cannot be resolved —
+    including when the override naming it is unavailable, so a table whose
+    locator is not public is never dispatched.
     The caller (`searchable_tables_for`) drops the table from the fan-out
     with a structured `search_table_no_preview_columns` warning.
 
@@ -153,7 +160,9 @@ def resolve_preview_columns(
     out: dict[str, str | None] = {}
     for field, candidates in config.SEARCH_PREVIEW_DEFAULTS.items():
         if field in overrides:
-            out[field] = overrides[field]
+            override = overrides[field]
+            usable = override in available and override not in config.HEAVY_COLUMNS
+            out[field] = override if usable else None
             continue
         chosen: str | None = None
         for cand in candidates:
@@ -1213,22 +1222,38 @@ class _Answer:
     error: Exception | None = None
 
 
-def _as_count(value: object) -> int | None:
-    """An upstream count, or None when upstream did not report one (a count
-    that timed out upstream is null — unknown, never zero)."""
+def _as_count(value: object, fetched: int) -> int | None:
+    """An upstream match count, or None when it is unknown.
+
+    Unknown: upstream did not report one (a count that timed out upstream is
+    null — never zero), or reported one that cannot be true — not an integer,
+    negative, or smaller than the `fetched` rows the same answer returned.
+    An unknown count keeps the usable rows; it is reported as null in
+    coverage, left out of `upstream_total_hits`, and sets `limited`.
+    """
     if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 0 or value < fetched:
         return None
     return value
 
 
 def _answer_rows(result: object) -> list[dict] | None:
-    """The rows of an upstream search answer, or None when the answer is not
-    an object whose `rows` is a list of objects (a missing or null `rows` is
-    no rows). A wrong-shaped answer fails its own target instead of escaping
-    the worker (SRCH-2 totality)."""
+    """The rows of an upstream search answer, or None when it is not one.
+
+    A search answer is an object whose `rows` is a list of objects and which
+    is not an upstream error payload (`"ok": false`, or a non-empty `error`).
+    An HTTP 200 carrying an error body, or a missing, null or otherwise
+    wrong-shaped `rows`, is NOT an empty result: the target fails instead of
+    completing with zero hits, and instead of escaping the worker (SRCH-2
+    totality). Only `{"rows": []}` is a legitimate zero. The upstream `error`
+    text is never read beyond its truthiness.
+    """
     if not isinstance(result, dict):
         return None
-    rows = result.get("rows") or []
+    if result.get("ok") is False or result.get("error"):
+        return None
+    rows = result.get("rows")
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         return None
     return rows
@@ -1333,12 +1358,12 @@ async def _one_table(
         # `count(*) OVER ()` in build_bm25_sql computed the full MATCH count
         # BEFORE LIMIT — identical on every returned row. No row at all means
         # the query matched nothing: a true zero.
-        total = _as_count(raw_rows[0].get("_total")) if raw_rows else 0
+        total = _as_count(raw_rows[0].get("_total"), len(raw_rows)) if raw_rows else 0
     else:
         # filtered_table_rows_count is present on every table response
         # (04-RESEARCH Probe 6), but null when upstream's own count timed
         # out: that is unknown, not zero.
-        total = _as_count(result.get("filtered_table_rows_count"))
+        total = _as_count(result.get("filtered_table_rows_count"), len(raw_rows))
     rows = _normalized_rows(db, table, preview, raw_rows, scored=use_sql)
     if rows is None:
         answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
@@ -1406,7 +1431,7 @@ async def _one_fragment(
         return
     answers[item.target] = _Answer(
         rows=rows,
-        total=_as_count(raw_rows[0].get("_total")) if raw_rows else 0,
+        total=_as_count(raw_rows[0].get("_total"), len(raw_rows)) if raw_rows else 0,
         fetched=len(raw_rows),
         capped=bool(result.get("truncated")),
     )
@@ -1570,6 +1595,55 @@ def _rrf_merge(
     return out
 
 
+def _fold_passages_into_parents(
+    order: Sequence[ResolvedTarget], lists: dict[tuple[str, str], list[dict]]
+) -> None:
+    """SRCH-1: a passage hit and its own parent record are ONE piece of
+    evidence. Folds them, in place, before a round-robin merge.
+
+    Identity is the one `_rrf_merge` fuses a passage into its parent by: the
+    same database, the same public table and the same non-null URL — and
+    only between a table's record list and that table's OWN passage list.
+    Rows of different tables that share a URL (a judgment and a case note
+    about it) are different evidence and are never folded, and neither are
+    two rows of one list (a shared URL alone does not make two records one).
+
+    The copy that ranked better in its own list is kept, with its own
+    snippet; an exact rank tie keeps the primary record. The other copy is
+    removed, so its merge slot goes to the next row. Called before the limit
+    is applied, so `clipped` counts evidence, not copies.
+    """
+    for item in order:
+        if item.passage is None:
+            continue
+        db = item.target.database
+        passage_key = (db, item.passage.merge_key)
+        record_key = (db, item.passage.parent_table)
+        records, passages = lists.get(record_key), lists.get(passage_key)
+        if not records or not passages:
+            continue
+        record_rank: dict[str, int] = {}
+        for rank, row in enumerate(records):
+            url = row.get("url")
+            if url is not None:
+                record_rank.setdefault(url, rank)
+        drop_records: set[int] = set()
+        kept_passages: list[dict] = []
+        folded: set[str] = set()
+        for rank, row in enumerate(passages):
+            url = row.get("url")
+            if url is None or url not in record_rank or url in folded:
+                kept_passages.append(row)
+                continue
+            folded.add(url)
+            if rank < record_rank[url]:
+                kept_passages.append(row)
+                drop_records.add(record_rank[url])
+        lists[passage_key] = kept_passages
+        if drop_records:
+            lists[record_key] = [r for i, r in enumerate(records) if i not in drop_records]
+
+
 def _list_key(item: ResolvedTarget) -> tuple[str, str]:
     """Merge-input key of an executable target: `(db, table)` for a record
     list, `(db, "<fragment>→<parent>")` for a passage list — distinct, so a
@@ -1720,10 +1794,14 @@ async def execute_plan(
     # baseline. The merges are asked for every candidate so the number they
     # would have returned is known; the first `limit` rows are what they
     # return when asked for `limit` directly.
-    candidates = sum(len(rows) for rows in lists.values())
     if config.SEARCH_RANKING == "bm25_rrf":
+        candidates = sum(len(rows) for rows in lists.values())
         merged = _rrf_merge(lists, max(candidates, limit))
     else:
+        # Round-robin has no fusion step: fold a passage into its own parent
+        # record first, so one judgment is one row and one result slot.
+        _fold_passages_into_parents(order, lists)
+        candidates = sum(len(rows) for rows in lists.values())
         merged = _round_robin_merge(lists, max(candidates, limit))
     return SearchRun(
         hits=tuple(Hit(row=row, target=origin[id(row)]) for row in merged[:limit]),
