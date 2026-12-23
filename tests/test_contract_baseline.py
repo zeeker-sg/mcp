@@ -12,6 +12,7 @@ import json
 import pytest
 
 from mcp_zeeker import config
+from tests.perf import compat as compat_module
 from tests.perf.compat import check_compatible
 from tests.perf.contract import capture_prompts, capture_tools
 from tests.perf.harness import CONTRACT_DIR
@@ -243,3 +244,216 @@ def _deref_pagination(schema):
         elif isinstance(node, list):
             stack.extend(node)
     raise AssertionError("no pagination block in schema")
+
+
+# -- R17: every keyword the served schemas use, compared at every level ---------------
+#
+# Invariant: the gate flags any schema change that could make a previously valid
+# response invalid, at every nesting level and through every schema construct the
+# served schemas use. A keyword the checker does not compare is reported, never
+# ignored.
+
+_IGNORED = {
+    "title",
+    "description",
+    "examples",
+    "$defs",
+    "definitions",
+    "$comment",
+    "$schema",
+    "$id",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+}
+
+
+def _keywords(node, acc: set) -> set:
+    """Every JSON Schema keyword used in `node` (property names excluded)."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            acc.add(key)
+            if key in ("properties", "patternProperties", "$defs", "definitions"):
+                for sub in value.values():
+                    _keywords(sub, acc)
+            elif key not in ("default", "examples", "const", "enum"):
+                _keywords(value, acc)
+    elif isinstance(node, list):
+        for item in node:
+            _keywords(item, acc)
+    return acc
+
+
+async def test_every_keyword_of_the_served_schemas_is_compared(current_tools):
+    used = set()
+    for tool in [*current_tools.values(), *LEGACY_TOOLS.values()]:
+        _keywords(tool["outputSchema"], used)
+        _keywords(tool["inputSchema"], used)
+    assert used - compat_module.COMPARED_KEYS - _IGNORED == set(), (
+        "a served keyword the gate ignores"
+    )
+
+
+def _find(schema, name):
+    """The (dereferenced, in place) property schema called `name`."""
+    stack = [schema]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            props = node.get("properties", {})
+            if name in props:
+                target = props[name]
+                if "$ref" in target:
+                    target = schema
+                    for part in props[name]["$ref"][2:].split("/"):
+                        target = target[part]
+                return target
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    raise AssertionError(f"no property {name}")
+
+
+def _dict_value_schema(node):
+    """The value schema of an object-or-null dictionary property."""
+    for branch in node.get("anyOf", [node]):
+        if isinstance(branch.get("additionalProperties"), dict):
+            return branch["additionalProperties"]
+    raise AssertionError("no dictionary value schema")
+
+
+@pytest.mark.parametrize("against", ["legacy", "served"])
+async def test_gate_rejects_dictionary_value_type_change(current_tools, against):
+    """The R17 reproduction: `upstream_total_hits` values integer -> string."""
+    old = LEGACY_TOOLS["search"]["outputSchema"]
+    base = current_tools["search"]["outputSchema"] if against == "served" else old
+    new = json.loads(json.dumps(base))
+    value = _dict_value_schema(_find(new, "upstream_total_hits"))
+    assert value["type"] == "integer"
+    value["type"] = "string"
+    errs = _out_errors(old, new)
+    assert any("upstream_total_hits" in e and "type" in e for e in errs), errs
+
+
+def _dict(extra=None, *, absent=False):
+    node = {"type": "object"}
+    if not absent:
+        node["additionalProperties"] = extra
+    return _out({"m": node}, ["m"])
+
+
+@pytest.mark.parametrize(
+    "old_extra,new_extra,output,flagged",
+    [
+        ({"type": "integer"}, {"type": "integer"}, True, False),
+        ({"type": "integer"}, {"type": "string"}, True, True),
+        ({"type": "integer"}, {"type": "string"}, False, True),
+        ({"type": "integer"}, False, True, True),
+        ({"type": "integer"}, "<absent>", True, True),
+        ({"type": "integer"}, "<absent>", False, False),
+        ("<absent>", {"type": "integer"}, True, True),
+        ("<absent>", False, True, True),
+        ("<absent>", "<absent>", True, False),
+        (True, "<absent>", True, False),
+        (False, False, True, False),
+        (False, "<absent>", True, True),
+        (False, {"type": "integer"}, True, True),
+    ],
+)
+def test_additional_properties_matrix(old_extra, new_extra, output, flagged):
+    """False vs a value schema vs absent, in both directions."""
+
+    def build(extra):
+        return _dict(absent=True) if extra == "<absent>" else _dict(extra)
+
+    old, new = build(old_extra), build(new_extra)
+    errs = check_compatible(old, new, old, new, "t", output=output)
+    assert bool(errs) is flagged, errs
+
+
+def test_added_key_must_accept_the_legacy_value_schema():
+    """A named property added where the legacy schema validated the key by its
+    value schema must still accept what that schema accepted."""
+    old = _out({"m": {"type": "object", "additionalProperties": {"type": "integer"}}}, [])
+    new = json.loads(json.dumps(old))
+    new["properties"]["m"]["properties"] = {"x": {"type": "string"}}
+    assert any("t.m.x" in e for e in _out_errors(old, new))
+    new["properties"]["m"]["properties"] = {"x": {"type": "integer"}}
+    assert _out_errors(old, new) == []
+
+
+_INT = {"type": "integer"}
+_NULLABLE = {"anyOf": [{"type": "integer"}, {"type": "null"}]}
+
+# (old fragment, new fragment, keyword) — each new fragment narrows the old one.
+_NARROWINGS = [
+    ({"type": "array", "items": _INT}, {"type": "array", "items": {"type": "string"}}, "items"),
+    ({"type": "array"}, {"type": "array", "items": _INT}, "items added"),
+    (
+        {"type": "array", "prefixItems": [_INT]},
+        {"type": "array", "prefixItems": [{"type": "string"}]},
+        "prefixItems",
+    ),
+    ({"type": "array"}, {"type": "array", "prefixItems": [_INT]}, "prefixItems added"),
+    (_NULLABLE, {"anyOf": [{"type": "string"}, {"type": "null"}]}, "anyOf"),
+    (_NULLABLE, _INT, "anyOf nullability dropped"),
+    ({"oneOf": [_INT]}, {"oneOf": [_INT, {"type": "number"}]}, "oneOf branch added"),
+    ({"type": "integer"}, {"type": "integer", "allOf": [{"minimum": 1}]}, "allOf added"),
+    ({"type": ["integer", "null"]}, {"type": ["integer"]}, "type array"),
+    ({"type": "string"}, {"type": "string", "enum": ["a"]}, "enum added"),
+    ({"type": "string", "enum": ["a", "b"]}, {"type": "string", "enum": ["a"]}, "enum lost"),
+    ({"type": "string"}, {"type": "string", "const": "a"}, "const"),
+    ({"type": "string"}, {"type": "string", "format": "uri"}, "format"),
+    ({"type": "string"}, {"type": "string", "pattern": "^a"}, "pattern"),
+    ({"type": "integer"}, {"type": "integer", "minimum": 0}, "minimum"),
+    ({"type": "integer"}, {"type": "integer", "exclusiveMaximum": 9}, "exclusiveMaximum"),
+    ({"type": "integer"}, {"type": "integer", "multipleOf": 2}, "multipleOf"),
+    ({"type": "string", "maxLength": 9}, {"type": "string", "maxLength": 3}, "maxLength"),
+    ({"type": "array"}, {"type": "array", "maxItems": 3}, "maxItems added"),
+    ({"type": "array"}, {"type": "array", "minItems": 1}, "minItems"),
+    ({"type": "array"}, {"type": "array", "uniqueItems": True}, "uniqueItems"),
+    ({"type": "object"}, {"type": "object", "minProperties": 1}, "minProperties"),
+    ({"type": "object"}, {"type": "object", "maxProperties": 1}, "maxProperties"),
+    (
+        {"type": "object", "patternProperties": {"^a": _INT}},
+        {"type": "object", "patternProperties": {"^a": {"type": "string"}}},
+        "patternProperties",
+    ),
+    ({"type": "object"}, {"type": "object", "patternProperties": {"^a": _INT}}, "pattern added"),
+    (
+        _out({"a": _INT}, []),
+        _out({"a": _INT}, ["a"]),
+        "required added",
+    ),
+    (_out({}, []), _out({"b": _INT}, ["b"]), "new required property"),
+    ({"type": "integer"}, {"type": "integer", "not": {"const": 0}}, "uncompared keyword"),
+]
+
+
+@pytest.mark.parametrize("old_frag,new_frag,keyword", _NARROWINGS, ids=[k for *_, k in _NARROWINGS])
+@pytest.mark.parametrize("where", ["top", "nested", "items", "dict", "ref", "anyOf"])
+def test_gate_rejects_each_narrowing_at_every_level(old_frag, new_frag, keyword, where):
+    """One mutation per compared keyword, placed at every nesting construct."""
+
+    def wrap(frag):
+        if where == "top":
+            return frag
+        if where == "nested":
+            return _out({"p": _out({"q": frag}, ["q"])}, ["p"])
+        if where == "items":
+            return _out({"rows": {"type": "array", "items": frag}}, ["rows"])
+        if where == "dict":
+            return _out({"m": {"type": "object", "additionalProperties": frag}}, ["m"])
+        if where == "ref":
+            return {
+                "type": "object",
+                "properties": {"r": {"$ref": "#/$defs/R"}},
+                "required": ["r"],
+                "$defs": {"R": frag},
+            }
+        return {"anyOf": [_out({"x": frag}, ["x"]), {"type": "null"}]}
+
+    old, new = wrap(json.loads(json.dumps(old_frag))), wrap(json.loads(json.dumps(new_frag)))
+    assert check_compatible(old, old, old, old, "t", output=True) == []
+    for output in (True, False):
+        assert check_compatible(old, new, old, new, "t", output=output), (keyword, where, output)
