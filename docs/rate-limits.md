@@ -92,9 +92,17 @@ workload over the real streamable-HTTP transport (`POST <host>/mcp/`, stateless
 - **What to run:** after a restart `--cold-only --fresh-server` (cold start per class),
   then `--duration 1800 --concurrency 50 --burst 20 --fresh-server` (steady state and
   burst), against a staging instance that gives the runner its own allowance. The
-  steady-state phase is a weighted mix of every class; the burst phase is search-heavy.
-  Server RSS is read from `/admin/metrics` only if `--rss-from-admin-metrics` is given and
-  `SOAK_BYPASS_TOKEN` is set in the environment (read-out only; never sent with a tool call).
+  steady-state phase is a weighted mix of every class, drawn from a seeded unbounded
+  stream; the burst phase is search-heavy.
+- **Only a complete gate run passes.** Exit 0 is `PASS` only; `FAIL` 1, `INVALID` 3 (stopped
+  early, nothing sent, a phase or class missing), `DIAGNOSTIC` 4 (asked for less than the
+  gate, e.g. `--cold-only`), `NOT_ESTABLISHED` 5 (a server-side figure is unknown).
+- **Server-side figures are operator inputs.** The harness reads nothing but `tools/call`
+  answers (it no longer polls `/admin/metrics`, which takes the soak bypass token). Count
+  the server's `upstream_pool_timeout` log events over the run and sample its peak RSS on
+  the host, then pass `--server-metrics server.json` (`{"pool_timeouts": N,
+  "peak_rss_mb": M}`), or add them later with `--from-run run.json`. See
+  [the evidence note](../evidence/next/capacity-offline.md#operator-procedure-for-the-staging-run-what-is-still-open).
 - The existing `.github/workflows/soak.yml` / `scripts/soak/` run is a different tool: a
   5.5-hour production run that uses a server-side rate-limit bypass token. It was not
   changed and the new tool does not use that mechanism; see the evidence note for why the

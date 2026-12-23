@@ -6,6 +6,9 @@ sleep per request. The tools, caches, limiter, admission and deadline are the re
 transport, the rate limiter, the reverse proxy, Datasette, the connection pool and the process
 under test's own memory are not. Nothing here contacted `data.zeeker.sg` or `mcp.zeeker.sg`.
 
+- Re-run after the review fixes (`rfix/E-11`, `3da1a4d`): the virtual-clock command below gives
+  every cell of the virtual tables here unchanged, and the same FAIL verdict (exit 1). The
+  real-time tables were not re-run (they depend on the machine).
 - Commit measured: `b25fa1c` on `feat/next-11-load-harness` (base `8d54099`); earlier baseline:
   [baseline-3171d2f.md](baseline-3171d2f.md).
 - `SEARCH_RANKING=legacy` for the `@legacy` rows; `@ranked` rows run the BM25+RRF/passage path
@@ -270,8 +273,8 @@ Incorrect, partial and errored answers were **0** in every phase of both runs; r
 counted separately and only occur in the `search_widest` / `search_all_databases` classes at
 high latency and in `search_default@ranked` at 300 ms. Cancellation probe (cancel half of 50
 in-flight calls): every survivor complete and correct, the limiter, admission and in-flight
-counters back to zero, the upstream saw the cancellations. Pool timeouts: 0 (but see below: a
-`MockTransport` has no pool). 10× catalog stability (dispatch count, plan size, rows,
+counters back to zero, the upstream saw the cancellations. Pool timeouts: 0, read from the
+server's own upstream client (but see below: a `MockTransport` has no pool, so 0 is expected). 10× catalog stability (dispatch count, plan size, rows,
 cold and warm requests per call for one approved collection): identical for every class in
 the report ("Catalog growth" table in the generated markdown).
 
@@ -339,8 +342,16 @@ also in the mock, not only in the server). Treat as a lead for production profil
   and, in CI, pytest. Per-phase before/after values are not available in this sandbox (`ps` is
   blocked; `/proc` does not exist on macOS), so only the peak (`ru_maxrss`) is reported. It
   proves nothing about the 256 MB steady-state gate.
-- **Real connection-pool behaviour.** `MockTransport` has no pool, so "zero pool timeouts" is
-  true by construction offline. Only `--target-url` can observe `httpx.PoolTimeout`.
+- **Real connection-pool behaviour.** `MockTransport` has no pool, so offline the server's
+  pool-timeout count is 0 by construction. The count itself is real: the upstream client
+  (`core/http_client.py`) counts every `httpx.PoolTimeout` before it is translated into the
+  caller's error (`query_timeout` from `DatasetteClient`, `upstream_unavailable` from
+  `query_table`), the in-process harness reads that counter around every burst, and
+  `tests/test_capacity_gate.py` injects one upstream pool timeout into 1,000 warm
+  `query_table` calls: 99.9% complete-correct, above the 99.5% threshold, and the row still
+  FAILS on "1 upstream pool timeouts (server side)". Before this, that run passed and
+  reported zero pool timeouts. On staging the harness cannot see the server's pool; the
+  operator supplies the count (below), and without it the verdict is `NOT_ESTABLISHED`.
 - **The 30-minute staging soak, the burst against the real rate limiter, cold start of a
   real process, and any run through the production reverse proxy.**
 - **Proxy disconnect propagation.** Cancellation is tested in-process; whether the proxy turns
@@ -357,6 +368,7 @@ also in the mock, not only in the server). Treat as a lead for production profil
 
 1. **Measure the upstream, not the connector.** On the staging Datasette, with the connector
    idle, run `scripts/perf/load_report.py --target-url https://<staging> --cold-only --fresh-server`
+   (a diagnostic run: it exits 4, `DIAGNOSTIC`, never as a gate verdict)
    and note `describe_table`/`query_table` single-call latency `L` (one upstream round trip ≈ L)
    and Datasette's `num_sql_threads` `T`. Datasette answers about `T / L` requests per second
    (e.g. T = 3, L = 100 ms → 30 req/s); more concurrent requests only queue there.
@@ -380,14 +392,47 @@ also in the mock, not only in the server). Treat as a lead for production profil
 
 ## Operator procedure for the staging run (what is still open)
 
+The `--target-url` verdict is one of five. Only `PASS` exits 0, and only a run that asked for
+the whole gate, ran all of it, and has every criterion known and passing gets it:
+
+| verdict | exit | when |
+|---|---:|---|
+| `PASS` | 0 | cold samples of every class, 50 workers for 1800 s, a burst; nothing stopped it; every row passes; `--fresh-server`; the server figures are supplied and pass |
+| `FAIL` | 1 | a measured criterion fails (latency, complete-correct, client or server pool timeouts, server RSS) |
+| — | 2 | refused target, plan or input; bad usage |
+| `INVALID` | 3 | not a measurement: stopped by the request budget, an HTTP 429 or a harness error; nothing sent; a requested class with no cold sample; the steady state shorter than asked or a mix class with no sample; burst requests not all sent; nothing produced a valid reference |
+| `DIAGNOSTIC` | 4 | ran as asked, but asked for less than the gate: `--cold-only`, `--duration` < 1800, `--concurrency` < 50, no burst, `--rate-per-minute`, `--max-requests`, a class subset |
+| `NOT_ESTABLISHED` | 5 | everything measured passes, but the server's pool-timeout count, its peak RSS or the declared cold start (`--fresh-server`) is missing |
+
+The steady-state mix is a seeded, unbounded stream (same seed, same requests; constant
+memory), so a soak of any length keeps the mix in the table above. The earlier version drew
+from a list of 100,000 calls and crashed at call 100,001 — about a third of the way into a
+30-minute, 50-worker run at 300 ms — before the burst and the report.
+
 1. Restart the staging server; `uv run python scripts/perf/load_report.py --target-url https://<staging> --dry-run`
    (prints the quota arithmetic; refuses production and unmarked hosts, and plans the limits cannot carry).
-2. Cold: `... --cold-only --fresh-server --json cold.json`.
-3. Steady and burst: `... --duration 1800 --concurrency 50 --burst 20 --fresh-server --limit-burst N
-   --limit-per-minute N --limit-per-day N --json run.json` against an instance that gives the runner
-   its own allowance. The run is INVALID if it sees one HTTP 429.
-4. Optional server RSS: `--rss-from-admin-metrics` with `SOAK_BYPASS_TOKEN` in the environment (read-out only).
-5. Attach `run.json` and the markdown to the gate record. This is **not done**.
+2. Cold only, after a restart, if wanted separately: `... --cold-only --fresh-server --json cold.json`
+   (`DIAGNOSTIC`, exit 4).
+3. The gate run, once per catalog size, right after a restart: `... --duration 1800 --concurrency 50
+   --burst 20 --fresh-server --limit-burst N --limit-per-minute N --limit-per-day N --json run.json`
+   against an instance that gives the runner its own allowance. Declare `--limit-per-day` with
+   headroom over the printed estimate: reaching it stops the run (`INVALID`), as does one HTTP 429.
+4. **Collect the two server-side figures over the run window** (the harness cannot see them):
+   - *Upstream pool timeouts.* The server logs one structured `upstream_pool_timeout` event
+     (fields `work_class`, `pool_timeouts_total`; no URL or request data) per upstream
+     connection-pool acquisition timeout. Count them between the run's start and end, e.g.
+     `grep -c '"event": "upstream_pool_timeout"' server.log` over that window's log, or take the
+     last minus the first `pool_timeouts_total` if one process ran throughout. No event = 0.
+   - *Peak RSS.* On the staging host, sample the server process's resident set every 10 s for the
+     whole run (`ps -o rss= -p <pid>` prints KiB; or the container's memory metric) and take the
+     maximum, in MB.
+   Write them as `server.json`: `{"pool_timeouts": 0, "peak_rss_mb": 182}`.
+5. Combine: `uv run python scripts/perf/load_report.py --from-run run.json --server-metrics server.json --json final.json`
+   (or pass `--server-metrics` to step 3; the file is read after the run). Without it the verdict
+   is `NOT_ESTABLISHED`, never `PASS`.
+6. Attach `final.json`, the markdown, the server revision and the two figures' sources to the gate
+   record. This is **not done**. The harness no longer reads `/admin/metrics` (that endpoint is
+   gated by the soak bypass token, which the harness never sends).
 
 ## Open question about the existing soak workflow
 
