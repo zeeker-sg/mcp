@@ -2,6 +2,193 @@
 
 ## [Unreleased]
 
+### Added — Search coverage: what ran, what did not, and why (SRCH-2)
+
+`search` now accounts for every (collection, table, channel) target in scope.
+A collection search — and any other search called with the new
+`include_coverage=true` — returns a typed `pagination.coverage` block:
+
+```json
+{
+  "version": 1, "revision": "2026-12-22.1",
+  "collections": ["guidance"], "channels": ["record"],
+  "query_status": "partial", "limited": false,
+  "targets": [
+    {"collection": "guidance", "table": "guidance_by_topic", "channel": "record", "status": "completed", "hits": 0},
+    {"collection": "guidance", "table": "regulatory_guidance", "channel": "record", "status": "skipped", "reason": "index_missing", "next": "query_table"}
+  ]
+}
+```
+
+- One entry per planned target, built by walking the frozen plan: `completed`
+  (with `hits`, `null` when unknown), `skipped` (never dispatched) or `failed`
+  (dispatched, no usable answer). A gap has a `reason` and a `next` action
+  from closed sets and is never reported as a zero. A passage target is named
+  by its public parent table. No index name, passage-table name or upstream
+  error text can appear (`docs/envelope.md`).
+- `query_status` is `complete` or `partial`; `limited` is true when ranking
+  clipped the list, a target has more matches than were fetched, an upstream
+  response was capped, or a count is unknown.
+- The key is **absent** (not `null`) on every response that did not ask for
+  it, in both the structured content and the text block. Only the `search`
+  tool's output schema gains the optional property; the other five tools'
+  schemas are unchanged.
+- One database's metadata failing no longer fails the whole search: that
+  database's targets are skipped (`metadata_unavailable`, `retry_later`), the
+  rest run, and the response is `partial`.
+- New aggregate log event `search_outcomes` (fields locked in
+  `config.SEARCH_OUTCOMES_FIELDS`): counts of planned, completed, skipped and
+  failed targets and of gaps per reason. Counts only. The `tool_call` event
+  is unchanged.
+
+#### Migration notes (legacy-visible corrections)
+
+These change what a call **without** `collections` / `include_coverage`
+returns. Response shape is unchanged — no new key, no new null.
+
+1. **`failed_tables` counts skipped targets too.** It is now the number of
+   planned search targets that did not complete: failed or timed out (as
+   before) **plus** targets skipped before dispatch (no reviewed index, table
+   or metadata unavailable). Before, a skipped target was silently left out.
+
+   `search(query="retention", databases=["pdpc"])` with the
+   `regulatory_guidance` index missing upstream:
+
+   ```text
+   before: "upstream_total_hits": {"pdpc.enforcement_decisions": 4, "pdpc.guidance_by_topic": 1}, "failed_tables": 0
+   after:  "upstream_total_hits": {"pdpc.enforcement_decisions": 4, "pdpc.guidance_by_topic": 1}, "failed_tables": 1
+   ```
+
+   With every declared table present and indexed — the normal production
+   state — the count is unchanged. Clients should keep treating
+   `failed_tables > 0` as "incomplete, retry a narrower scope".
+
+2. **A search in which nothing ran is an error, not an empty list.** When no
+   planned target completes — including when nothing could be dispatched at
+   all — `search` fails with `upstream_unavailable`.
+
+   `search(query="retention", databases=["sg-parliament"])` with the Hansard
+   index unavailable:
+
+   ```text
+   before: {"data": [], "pagination": {"upstream_total_hits": {}, "failed_tables": 0}}   (a false "no matches")
+   after:  error  upstream_unavailable: all search targets failed [request_id: …]
+   ```
+
+   The all-failed case already returned this error; the all-skipped case is
+   new. When every *dispatched* target answers HTTP 400 the error is still
+   `invalid_query`, now also when other targets were skipped.
+
+3. **One database's metadata failure is a partial result, not a failed
+   call.** Before, a failed `/{database}.json` read failed the whole search,
+   and its text reached the caller unformatted:
+
+   ```text
+   before: error  upstream retry exhausted on /sglawwatch.json      (raw upstream failure text)
+   after:  rows from the other databases, "failed_tables": 3
+           (the sglawwatch targets: 3, or 4 when passage search is on;
+            with coverage: skipped / metadata_unavailable / retry_later)
+   ```
+
+   If every database in scope fails this way the call fails with the fixed
+   `upstream_unavailable: all search targets failed`.
+
+4. **`upstream_total_hits` never reports an unknown count as `0`.** It holds
+   completed, publicly named targets with a known count. When upstream
+   returns rows but no count (Datasette's own count timed out), the entry is
+   now absent instead of `"<db>.<table>": 0`; coverage shows `hits: null` and
+   `limited: true`. Passage totals keep their existing key
+   (`"<db>.<table>_fragments"`, a public table name).
+
+5. **A malformed upstream answer fails its target** (`upstream_error`)
+   instead of aborting the search with an unformatted error — and instead of
+   counting as zero hits. A search answer must be an object whose `rows` is
+   a list of objects and which is not an upstream error payload
+   (`"ok": false` or a non-empty `error`). Only `{"rows": []}` is a zero.
+
+   Both guidance targets answering HTTP 200 with `{"ok": false, "error": "busy"}`:
+
+   ```text
+   before: {"data": [], "pagination": {"upstream_total_hits": {"pdpc.guidance_by_topic": 0, "pdpc.regulatory_guidance": 0}, "failed_tables": 0}}
+           (with coverage: query_status "complete", two completed targets with hits 0)
+   after:  error  upstream_unavailable: all search targets failed [request_id: …]
+           (one such target beside a good one: its rows are absent, "failed_tables": 1,
+            with coverage: partial, failed / upstream_error / retry_later)
+   ```
+
+6. **An impossible hit count is reported as unknown.** A count that is
+   negative, not an integer, or smaller than the number of rows the same
+   answer returned is treated exactly like a missing count (note 4): the
+   rows are kept, the `upstream_total_hits` entry is absent, and coverage
+   shows `hits: null` with `limited: true`.
+
+   ```text
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": -1}   (coverage: hits -1, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   ```
+
+   Second review (R06): the same holds when the answer contradicts its own
+   count. On the ranked (SQL) paths the count is repeated on every row and
+   is now checked on every row, not read from the first: rows that disagree,
+   or a row without a valid count, give an unknown count. And a non-empty
+   `next` continuation means more results exist: the search is `limited`,
+   and a count not larger than the rows returned is not reported.
+
+   ```text
+   ranked, two rows reporting 2 and 9:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   legacy, two rows, count 2, a continuation token:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   ```
+
+7. **Plain `bm25` returns a judgment once when both the judgment and one of
+   its passages match.** The round-robin merge used to serve the record hit
+   and the passage hit as two rows with the same URL (this was also the
+   3171d2f behaviour of `SEARCH_RANKING=bm25`), so the copy could push
+   another source out of the limit. A passage hit now folds into its own
+   parent record — same database, same table, same URL — before the limit
+   is applied; the copy that ranked better in its own list is kept (a tie
+   keeps the record). Rows of different tables that share a URL (a judgment
+   and a case note) stay separate, as do two rows of one list.
+   `upstream_total_hits` is unchanged (record and passage totals are still
+   reported separately). `legacy` has no passage lists and `bm25_rrf`
+   already fused them; neither changes.
+
+   ```text
+   before (bm25, limit=3): case note, judgment, judgment            (a second case note is cut off)
+   after  (bm25, limit=3): case note, judgment, second case note
+   ```
+
+   Second review (R02): "its own parent record" is decided by the declared
+   parent key, not by the URL. Two records of one table can share a URL
+   (two `about_singapore_law` chapters on one page): when one matched as a
+   record and the other through a passage, the URL fold returned only the
+   first, as `complete` and not `limited`. The parent key is now read
+   privately on both paths (the record query selects it only while the
+   table's passage channel is open) and dropped before the response is
+   built; a hit without a usable key is never merged — there is no fallback
+   to the URL.
+
+   ```text
+   bm25, chapter A matches as a record, chapter B through a passage, one shared URL:
+   before: chapter A                       (coverage: complete, limited false)
+   after:  chapter A, chapter B            (coverage: complete, limited false)
+   ```
+
+8. The `search` tool definition gains the optional input `include_coverage`
+   (`boolean`, default `false`) and the optional output property
+   `pagination.coverage`; its description explains `failed_tables` and
+   coverage. The `search_timing` log event is now also emitted when a search
+   fails.
+
+Frozen-contract goldens moved by correction 1 (recorded in
+`tests/fixtures/contract/expected_corrections.json`, goldens untouched):
+`search_defaults` `failed_tables` 0 → 2 and `search_one_table_failed` 1 → 3,
+because the offline harness's `sg-law-cookies` stub holds one of the three
+declared case-notes tables.
+
 ### Added — Search by collection, with the scope chosen before dispatch (SRCH-1)
 
 `search` takes an optional `collections` argument: 1–9 collection IDs

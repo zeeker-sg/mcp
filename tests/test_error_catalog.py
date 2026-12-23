@@ -22,6 +22,7 @@ from mcp_zeeker.core.datasette_client import UpstreamCallFailed
 from mcp_zeeker.core.errors import (
     CATALOG,
     raise_query_timeout,
+    raise_search_unavailable,
     raise_upstream_unavailable,
 )
 from mcp_zeeker.core.middleware.error_enrichment import ErrorEnrichmentMiddleware
@@ -95,6 +96,7 @@ def test_all_errors_have_stable_code():
         (raise_not_found, ("db", "t"), "not_found"),
         (raise_invalid_query, (), "invalid_query"),
         *[(raise_invalid_search_scope, (problem,), "invalid_query") for problem in ScopeProblem],
+        (raise_search_unavailable, (), "upstream_unavailable"),
         (raise_query_timeout, (), "query_timeout"),
         (raise_upstream_unavailable, (), "upstream_unavailable"),
     ]

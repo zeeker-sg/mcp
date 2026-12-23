@@ -244,6 +244,67 @@ def test_resolver_keeps_an_available_override_and_an_explicit_none(
     assert preview == {"title": "headline", "date": None, "summary": None, "url": "url"}
 
 
+# ---------------------------------------------------------------------------
+# Coverage (SRCH-2): the target that is not dispatched is REPORTED as skipped
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.strict_fts_index
+@pytest.mark.parametrize("mode", _MODES)
+async def test_hidden_locator_target_is_reported_as_skipped(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """With coverage, a target whose locator override is not public is a
+    pre-dispatch skip (`preview_unresolvable`, next `query_table`) — never a
+    completed zero and never a silent omission. Hidden by configuration and
+    absent upstream give the same block and the same upstream requests, and
+    the locator values appear nowhere in the response."""
+    from tests.perf.catalog_upstream import RECORD, CatalogUpstream, catalog_env
+    from tests.perf.harness import freeze_retrieved_at
+
+    monkeypatch.setattr(config, "SEARCH_RANKING", mode)
+    freeze_retrieved_at(monkeypatch)
+    arguments = {"query": "retention", "collections": ["guidance"]}
+
+    missing_upstream = CatalogUpstream()
+    missing_upstream.drop_column("pdpc", "guidance_by_topic", "page_url")
+    async with catalog_env(missing_upstream) as env:
+        missing = await env.client.call_tool("search", arguments)
+
+    _hide(monkeypatch, "guidance_by_topic", "page_url")
+    hidden_upstream = CatalogUpstream()
+    async with catalog_env(hidden_upstream) as env:
+        hidden = await env.client.call_tool("search", arguments)
+        hidden_dispatched = hidden_upstream.dispatched()
+        legacy = await env.client.call_tool("search", {"query": "retention", "databases": ["pdpc"]})
+
+    assert hidden.structured_content == missing.structured_content
+    assert hidden_dispatched == missing_upstream.dispatched()
+    assert ("pdpc", "guidance_by_topic", RECORD) not in hidden_upstream.dispatched()
+    pagination = hidden.structured_content["pagination"]
+    coverage = pagination["coverage"]
+    gap = next(t for t in coverage["targets"] if t["table"] == "guidance_by_topic")
+    assert gap == {
+        "collection": "guidance",
+        "table": "guidance_by_topic",
+        "channel": "record",
+        "status": "skipped",
+        "reason": "preview_unresolvable",
+        "next": "query_table",
+    }
+    assert coverage["query_status"] == "partial"
+    assert pagination["failed_tables"] == 1
+    assert "pdpc.guidance_by_topic" not in pagination["upstream_total_hits"]
+    for response in (hidden, legacy):
+        text = response.content[0].text
+        assert "https://example.test/pdpc/guidance_by_topic/" not in text
+        assert {r["table"] for r in response.structured_content["data"]} >= {"regulatory_guidance"}
+        assert "guidance_by_topic" not in {r["table"] for r in response.structured_content["data"]}
+    # The legacy response reports the same gap the only way it can.
+    assert "coverage" not in legacy.structured_content["pagination"]
+    assert legacy.structured_content["pagination"]["failed_tables"] == 1
+
+
 def test_judgment_issues_preview_no_longer_carries_the_holding() -> None:
     """The one reviewed override that names a heavy field: the
     `sg-law-cookies.judgment_issues` preview maps `summary` to `holding`.

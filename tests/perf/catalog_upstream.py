@@ -118,6 +118,8 @@ class CatalogUpstream:
         # per-target extra latency (seconds)
         self._slow: dict[tuple, float] = {}
         self._rows_override: dict[tuple[str, str, str], list[dict]] = {}
+        self._unknown_total: set[tuple[str, str, str]] = set()
+        self._truncated: set[tuple[str, str, str]] = set()
         # columns of synthetic tables that are not in the snapshot file
         self.extra_columns: dict[tuple[str, str], list[str]] = {}
         # set by tests that want to hold requests until they say go
@@ -151,6 +153,12 @@ class CatalogUpstream:
         """Put an undeclared column into a table's index (blocks the channel)."""
         self._table(db, self._table(db, table)["fts_table"])["columns"].insert(0, column)
 
+    def drop_sidecar(self, db: str, table: str) -> None:
+        """Keep the table's `fts_table` pointer but remove the index table
+        itself from the summary (the index cannot be confirmed)."""
+        fts = self._table(db, table)["fts_table"]
+        self.schema[db]["tables"] = [t for t in self.schema[db]["tables"] if t["name"] != fts]
+
     def drop_table(self, db: str, table: str) -> None:
         fts = self._table(db, table)["fts_table"]
         self.schema[db]["tables"] = [
@@ -165,9 +173,26 @@ class CatalogUpstream:
         t["columns"] = [c for c in t["columns"] if c != column]
 
     def set_hits(
-        self, db: str, table: str, channel: str = RECORD, *, rows: int, total: int | None = None
+        self,
+        db: str,
+        table: str,
+        channel: str = RECORD,
+        *,
+        rows: int,
+        total: int | None = None,
+        unknown_total: bool = False,
+        truncated: bool = False,
     ) -> None:
+        """Serve `rows` synthetic rows and report `total` matches (default:
+        `rows`). `unknown_total` reports no count at all (Datasette's own
+        count timed out); `truncated` marks the response as capped."""
         self._hits[(db, table, channel)] = (rows, total)
+        self._unknown_total.discard((db, table, channel))
+        self._truncated.discard((db, table, channel))
+        if unknown_total:
+            self._unknown_total.add((db, table, channel))
+        if truncated:
+            self._truncated.add((db, table, channel))
 
     def set_rows(self, db: str, table: str, channel: str, rows: list[dict]) -> None:
         """Serve these exact raw rows for one target."""
@@ -282,8 +307,10 @@ class CatalogUpstream:
                         "rows": rows,
                         "columns": wanted,
                         "next": None,
-                        "truncated": False,
-                        "filtered_table_rows_count": total,
+                        "truncated": key in self._truncated,
+                        "filtered_table_rows_count": (
+                            None if key in self._unknown_total else total
+                        ),
                     },
                 )
             m = _LIMIT.search(sql)
@@ -291,9 +318,9 @@ class CatalogUpstream:
             rows, total = self._raw_rows(seen.database, seen.table, seen.kind, size)
             for i, r in enumerate(rows):
                 r["_score"] = -float(len(rows) - i)
-                r["_total"] = total
+                r["_total"] = None if key in self._unknown_total else total
                 r["_snippet"] = f"match context {i}"
-            return httpx.Response(200, json={"rows": rows, "truncated": False})
+            return httpx.Response(200, json={"rows": rows, "truncated": key in self._truncated})
         if seen.table == "_zeeker_schemas":
             return httpx.Response(
                 200, json={"columns": ["resource_name", "column_definitions"], "rows": []}
@@ -345,6 +372,12 @@ class CatalogEnv:
     @property
     def limiter(self):
         return self.http.upstream_limiter
+
+    def expire_summaries(self) -> None:
+        """Age every cached database summary past its TTL (warm → expired)."""
+        cache = DatabaseSummaryCache.current()
+        for db in list(cache._last_fetch):
+            cache._last_fetch[db] -= cache._ttl + 1
 
 
 @contextlib.asynccontextmanager

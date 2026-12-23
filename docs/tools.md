@@ -543,6 +543,7 @@ instructions.
 | `query` | string | yes | — | Non-empty | Full-text query. Terms are AND-ed (all must appear, any order); wrap the whole query in double quotes for an exact adjacent phrase. FTS5 operators are escaped server-side and matched literally |
 | `databases` | array | no | `null` | — | Optional subset of databases to search. Omitted searches the default core scope (`zeeker-judgements`, `sglawwatch`, `sg-law-cookies`); `pdpc`, `sg-gov-newsrooms` and `sg-parliament` are searched only when listed. |
 | `limit` | integer | no | `20` | 1–100 | Max rows to return |
+| `include_coverage` | boolean | no | `false` | — | Add `pagination.coverage`: one entry per searched table and channel with its status, hit count and, for a gap, the reason and what to do next. Always on when `collections` is passed. |
 | `collections` | array | no | `null` | 1–9 IDs | Optional collection IDs to search by kind of evidence instead of `databases`: `judgments`, `case-notes`, `commentary`, `headlines`, `enforcement`, `guidance`, `newsrooms`, `hansard`. `citing-cases` is query-only (use `query_table`). |
 
 ### Choosing the scope
@@ -568,9 +569,29 @@ Pass **one** selector, or none:
 - A table is searched only through a collection. A table that upstream indexes but no
   collection lists is not searched.
 
-`pagination.failed_tables` counts search targets that failed or timed out. When it is
-greater than 0 the results are incomplete — clients (including older ones that ignore
-other fields) should treat them as such and retry with a narrower `databases` scope.
+### Coverage and incomplete results
+
+`pagination.failed_tables` counts every search target in scope that did **not** complete:
+targets that failed or timed out, and targets that could not be searched at all (no index,
+table or metadata unavailable). When it is greater than 0 the results are incomplete —
+clients (including older ones that ignore other fields) should treat them as such and retry
+with a narrower scope.
+
+`pagination.coverage` lists what was searched, what was not, and why. It is returned for a
+`collections` search (always) and for any other search with `include_coverage=true`;
+otherwise the key is absent. Its fields, statuses, reasons and next actions are described in
+[the envelope reference](envelope.md#search-coverage).
+
+- `query_status: "complete"` with no rows means no match anywhere in the declared scope.
+- `query_status: "partial"` means some targets did not run; an empty list is then **not**
+  "no matches". Each gap names a `reason` and a `next` action.
+- When no target completes, the call fails with `upstream_unavailable` (or `invalid_query`
+  when upstream rejected the query itself) instead of returning an empty list.
+- `limited: true` means more matches exist than were returned. `upstream_total_hits` gives
+  the per-target totals that are known; a passage total counts parent documents with a
+  matching passage and must not be added to the parent table's own total.
+- Search has no cursor. To see more, narrow the query or scope, or page one table with
+  `query_table`.
 
 ### Example call
 
@@ -636,7 +657,7 @@ Pending a reviewed text policy, guidance rows carry `summary: null` and
 `match_context: null`, and guidance passages (`*_fragments`) are not searched.
 
 A guidance row without a `page_url` cannot be cited: its search target fails (counted in
-`failed_tables`, absent from `upstream_total_hits`) and a `query_table` call returning such a
+`failed_tables`, absent from `upstream_total_hits`, `uncitable_record` in coverage) and a `query_table` call returning such a
 row fails with `upstream_unavailable`. `fetch` does not support the guidance tables
 (`unsupported_table_for_fetch`); for a known document use an exact title lookup:
 
