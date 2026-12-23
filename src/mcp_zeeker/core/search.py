@@ -383,7 +383,7 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
     """
     surface = public_surface(db, summary)
     by_name = {t.name: t for t in summary.tables}
-    passages_on = config.SEARCH_RANKING != "legacy"
+    passages_on = config.passage_search_enabled()
     records: list[RecordTarget] = []
     passages: list[FragmentSource] = []
     skipped: list[ClosedChannel] = []
@@ -911,7 +911,7 @@ async def fragment_sources_for(
     INJ-05: the `search_fragment_parent_no_preview` log binding exposes
     `database` and `table` only — this function never sees the query string.
     """
-    if config.SEARCH_RANKING == "legacy":
+    if not config.passage_search_enabled():
         return []
     if summary is None:
         summary = await DatasetteClient.current().get_database(db)
@@ -1988,7 +1988,7 @@ async def fan_out_search(
         )
     # Defensive legacy gate: a direct caller passing fragment sources must
     # not trigger the (owner-token-only) SQL path in legacy mode.
-    if config.SEARCH_RANKING != "legacy":
+    if config.passage_search_enabled():
         for db, source in fragment_sources or []:
             items.append(
                 ResolvedTarget(
