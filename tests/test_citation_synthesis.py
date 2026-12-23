@@ -484,6 +484,7 @@ async def test_citation_populated_under_narrow_columns_projection(
     )
     assert "_policy" in rc, f"_policy missing from retrieved_content: {rc!r}"
 
+
 @pytest.mark.parametrize("paragraph_number", [None, "", " "])
 def test_principle_citation_omits_empty_pinpoint(paragraph_number) -> None:
     url = "https://elit.example.test/citing-case"
@@ -493,9 +494,9 @@ def test_principle_citation_omits_empty_pinpoint(paragraph_number) -> None:
         "paragraph_number": paragraph_number,
         "source_url": url,
     }
-    assert synthesize_citation(
-        "zeeker-judgements", "citation_principles", row, _FROZEN
-    ) == (f"Foo v Bar as cited in [2026] SGCA 1 — {url}")
+    assert synthesize_citation("zeeker-judgements", "citation_principles", row, _FROZEN) == (
+        f"Foo v Bar as cited in [2026] SGCA 1 — {url}"
+    )
     row["paragraph_number"] = "17"
     assert "at [17]" in synthesize_citation(
         "zeeker-judgements", "citation_principles", row, _FROZEN
@@ -580,9 +581,7 @@ async def test_principle_warning_survives_projection(
     row = result.structured_content["data"][0]
     assert row["source"] == stub["source"]
     assert row["caution"] == stub["caution"]
-    assert any(
-        stub["caution"] in getattr(block, "text", "") for block in result.content
-    )
+    assert any(stub["caution"] in getattr(block, "text", "") for block in result.content)
     assert "at []" not in row["_citation"]
     assert stub["source_url"] in row["_citation"]
     assert "key_principle" not in row
