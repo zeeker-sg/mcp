@@ -1799,8 +1799,10 @@ def passage_search_enabled() -> bool:
     the ranking mode decides it: off in "legacy". Read at call time
     (SEARCH_RANKING may be overridden). The collection directory reads this
     to show the channels a caller can actually use; the search planner
-    (core/search.py `declared_search_targets` / `fragment_sources_for`)
-    applies the same rule, pinned by tests/test_directory_channels_mode.py.
+    (core/search.py `declared_search_targets` / `fragment_sources_for` /
+    `fan_out_search`) and the index warmer call this same function — one
+    rule, pinned by tests/test_directory_channels_mode.py and
+    tests/tools/test_search_r2_passage_mode.py.
     """
     return SEARCH_RANKING != "legacy"
 
