@@ -86,6 +86,53 @@ class DatabaseSummary(BaseModel):
     tables: list[TableSummary]
 
 
+def _is_name(value) -> bool:
+    return isinstance(value, str) and value != ""
+
+
+def decode_column_types(payload) -> dict[str, dict[str, str]]:
+    """Decode a `/{db}/_zeeker_schemas.json` body into {table: {column: type}}.
+
+    R12: the result has exactly the shape every caller relies on — table and
+    column names are non-empty strings, types are strings — or this raises
+    ValueError / KeyError (read errors the callers already map to the
+    documented fallback, never kept). A `column_definitions` cell is JSON
+    text decoded ONCE (a JSON string of JSON is not a mapping), an
+    already-decoded mapping, or NULL (no definitions recorded: `{}`). An
+    empty mapping is valid: callers merge it with the fallback types, so it
+    cannot fail a call. Error texts are fixed and never reach a caller.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("column types: response is not an object")
+    columns = payload["columns"]
+    rows = payload.get("rows", [])
+    if not isinstance(columns, list) or not isinstance(rows, list):
+        raise ValueError("column types: columns or rows is not a list")
+    col_idx = columns.index("resource_name")
+    defn_idx = columns.index("column_definitions")
+    width = max(col_idx, defn_idx)
+    result: dict[str, dict[str, str]] = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) <= width:
+            raise ValueError("column types: malformed row")
+        table_name = row[col_idx]
+        if not _is_name(table_name):
+            raise ValueError("column types: malformed table name")
+        raw_defn = row[defn_idx]
+        if raw_defn is None:
+            defn = {}
+        elif isinstance(raw_defn, str):
+            defn = json.loads(raw_defn)
+        else:
+            defn = raw_defn
+        if not isinstance(defn, dict) or not all(
+            _is_name(k) and isinstance(v, str) for k, v in defn.items()
+        ):
+            raise ValueError("column types: definitions are not a column-to-type map")
+        result[table_name] = dict(defn)
+    return result
+
+
 _current: contextvars.ContextVar[DatasetteClient | None] = contextvars.ContextVar(
     "datasette_client", default=None
 )
@@ -251,15 +298,7 @@ class DatasetteClient:
         # the same class and intentionally swept into the fallback.
         try:
             resp = await self._request_with_retry("GET", f"/{database}/_zeeker_schemas.json")
-            payload = resp.json()
-            col_idx = payload["columns"].index("resource_name")
-            defn_idx = payload["columns"].index("column_definitions")
-            result: dict[str, dict[str, str]] = {}
-            for row in payload.get("rows", []):
-                table_name = row[col_idx]
-                raw_defn = row[defn_idx]
-                result[table_name] = json.loads(raw_defn) if isinstance(raw_defn, str) else {}
-            return result
+            return decode_column_types(resp.json())
         except (
             UpstreamCallFailed,
             KeyError,

@@ -9,11 +9,15 @@ result limit. `bm25_rrf` already returned it once (fusion). This was the
 3171d2f behaviour of `bm25` too.
 
 A passage hit is now folded into its OWN parent record before the limit is
-applied: same database, same public table, same URL, one from the record
-list and one from that table's passage list. Nothing else is folded — a case
-note or a commentary that links to the same judgment is different evidence
-and stays its own row, and two rows of one list that share a URL are still
-two records.
+applied: same database, same public table, same parent key, one from the
+record list and one from that table's passage list. Nothing else is folded —
+a case note or a commentary that links to the same judgment is different
+evidence and stays its own row, and two rows of one list that share a URL are
+still two records.
+
+Second review (R02): the identity is the declared parent key, not the URL
+(tests/tools/test_search_r2_parent_identity.py). The rows here therefore
+carry a parent key per judgment, as real rows do: one URL, one `id`.
 """
 
 from __future__ import annotations
@@ -40,6 +44,8 @@ def _frozen(monkeypatch) -> None:
 def _row(upstream: CatalogUpstream, db: str, table: str, url_column: str, url: str) -> dict:
     row = {c: f"{table} {c}" for c in upstream._columns(db, table)}
     row[url_column] = url
+    # One record per URL in these scenarios: its parent key follows the URL.
+    row["id"] = f"id of {url}"
     for column in row:
         if "date" in column:
             row[column] = "2026-01-05"
