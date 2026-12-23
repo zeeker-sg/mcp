@@ -595,13 +595,18 @@ def pool_timeouts_from_log(
     both sides for clock skew between the runner and the server: that can only
     count an extra event, never miss one.
 
-    Returns the count of events, or None when the log shows NO server record at
-    all inside the window: no telemetry is unknown, never zero. An event whose
-    time cannot be read is counted (fail safe).
+    Returns the count of events. Zero is returned only when the log COVERS
+    the window: a server record within `slack_s` of its start and one within
+    `slack_s` of its end (a log rotated, cut or started mid-run has lost what
+    the rest of the run logged). Otherwise, with no event found, None: missing
+    telemetry is unknown, never zero. Any event found is counted, covered or
+    not (it already fails the zero-timeout criterion). An event whose time
+    cannot be read is counted (fail safe).
     """
     lo = None if start is None else start - slack_s
     hi = None if end is None else end + slack_s
     records = events = 0
+    first = last = None
     for line in lines:
         try:
             record = json.loads(line)
@@ -620,7 +625,17 @@ def pool_timeouts_from_log(
             continue
         records += 1
         events += is_event
-    return events if records else None
+        first = at if first is None else min(first, at)
+        last = at if last is None else max(last, at)
+    if events:
+        return events
+    if not records:
+        return None
+    if start is not None and (first is None or first > start + slack_s):
+        return None
+    if end is not None and (last is None or last < end - slack_s):
+        return None
+    return 0
 
 
 def load_pool_timeouts_from_log(
