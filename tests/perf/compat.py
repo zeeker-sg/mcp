@@ -3,6 +3,11 @@
 Not an equality check: a later PR may *add* optional properties or loosen a
 constraint, but must not remove a legacy property, change its type/default,
 narrow its bounds, or make anything required that was optional.
+
+Direction matters. For *input* schemas nothing may become newly required. For
+*output* schemas the mirror rule holds: every field that was required must stay
+required, at every nesting level (a strict client may rely on it being present),
+while adding optional properties is fine.
 """
 
 from __future__ import annotations
@@ -79,6 +84,9 @@ def check_compatible(
     old_props = old.get("properties", {})
     new_props = new.get("properties", {})
     old_req, new_req = set(old.get("required", [])), set(new.get("required", []))
+    if output:
+        for name in sorted(old_req - new_req):
+            errs.append(f"{path}.{name}: required field is no longer required")
     for name, sub in old_props.items():
         if name not in new_props:
             errs.append(f"{path}.{name}: legacy property removed")
