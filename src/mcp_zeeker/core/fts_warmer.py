@@ -93,7 +93,7 @@ async def select_warm_targets(
     tables = await searchable_tables_for(db, summary=summary, visible=visible)
     fragments = (
         await fragment_sources_for(db, summary=summary, visible=visible)
-        if config.SEARCH_RANKING != "legacy"
+        if config.passage_search_enabled()
         else []
     )
     return tables, fragments

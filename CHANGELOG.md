@@ -388,6 +388,22 @@ returns. Response shape is unchanged — no new key, no new null.
    after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
    ```
 
+   Second review (R06): the same holds when the answer contradicts its own
+   count. On the ranked (SQL) paths the count is repeated on every row and
+   is now checked on every row, not read from the first: rows that disagree,
+   or a row without a valid count, give an unknown count. And a non-empty
+   `next` continuation means more results exist: the search is `limited`,
+   and a count not larger than the rows returned is not reported.
+
+   ```text
+   ranked, two rows reporting 2 and 9:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   legacy, two rows, count 2, a continuation token:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   ```
+
 7. **Plain `bm25` returns a judgment once when both the judgment and one of
    its passages match.** The round-robin merge used to serve the record hit
    and the passage hit as two rows with the same URL (this was also the
@@ -404,6 +420,22 @@ returns. Response shape is unchanged — no new key, no new null.
    ```text
    before (bm25, limit=3): case note, judgment, judgment            (a second case note is cut off)
    after  (bm25, limit=3): case note, judgment, second case note
+   ```
+
+   Second review (R02): "its own parent record" is decided by the declared
+   parent key, not by the URL. Two records of one table can share a URL
+   (two `about_singapore_law` chapters on one page): when one matched as a
+   record and the other through a passage, the URL fold returned only the
+   first, as `complete` and not `limited`. The parent key is now read
+   privately on both paths (the record query selects it only while the
+   table's passage channel is open) and dropped before the response is
+   built; a hit without a usable key is never merged — there is no fallback
+   to the URL.
+
+   ```text
+   bm25, chapter A matches as a record, chapter B through a passage, one shared URL:
+   before: chapter A                       (coverage: complete, limited false)
+   after:  chapter A, chapter B            (coverage: complete, limited false)
    ```
 
 8. The `search` tool definition gains the optional input `include_coverage`
@@ -535,6 +567,16 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   `summary: null` in every ranking mode (before: the holding text). The
   issue is still searched and cited (`title` = `question`, `url` =
   `source_url`); no other route changes.
+- **Search citation inputs follow them too (second review, R10).** Search
+  names a column upstream (a SQL select list or a table-API `_col`) only
+  if it is one of the table's resolved public columns. A citation input
+  that is hidden or absent upstream is left out of the request and of the
+  citation; before, it was still requested (and dropped from the response),
+  so a column disappearing upstream failed the whole target. A declared
+  citation locator that is not public closes the table's search channels
+  before dispatch. Record, passage and index-warmer queries, all three
+  ranking modes; hidden and nonexistent send the same requests. Responses
+  are unchanged while every citation input is public.
 - **Operations follow upstream.** If upstream hides or drops a declared
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
