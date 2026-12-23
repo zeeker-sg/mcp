@@ -71,12 +71,24 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
   never a name. A declared table (or a passage backing table) that
   upstream marks hidden counts as missing: access is already closed, and the
-  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
+  check says so. The internal join keys a route reads (the parent key and the
+  fragment link of every parent join and passage route) are checked too and
+  count under `missing_columns`: removing one closes passage search and the
+  parent join, and the check now says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
   per-kind counts and the fingerprint and exits non-zero on drift; the
   names are listed only with the local `--show-names` flag, which is
   refused when `GITHUB_ACTIONS` or `CI` is set (the job log is public).
   `.github/workflows/catalog-drift.yml` runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.
+- **Malformed column types take the fallback.** A `_zeeker_schemas.json`
+  body whose `column_definitions` is not a map of column name to type string
+  (for example the JSON text `[]`, a list of pairs, a non-string type, `null`
+  or a JSON string of JSON) is now a failed read: `describe_table` and
+  `query_table` answer with the fallback types (`config.COLUMN_TYPES`, else
+  `TEXT`) instead of an unmapped tool error. Likewise a `/-/metadata.json`
+  whose databases, tables, descriptions or licences have the wrong type is a
+  failed refresh (previous document, else the config descriptions and
+  licences) instead of being kept for the metadata TTL.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
   (public at 3171d2f), `pending` (only the PDPC guidance search opening,
   served in its metadata-only safe form) or `withdrawn`. No reviewer is
