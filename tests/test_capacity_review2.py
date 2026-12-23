@@ -608,6 +608,52 @@ def test_a_stop_interrupts_a_pending_paced_wait(monkeypatch) -> None:
     assert report.steady_elapsed_s < 1.0, "the second worker's 60 s wait was interrupted"
 
 
+class _FakeClock:
+    """A hand-driven clock and a sleep that advances it (optionally overshooting)."""
+
+    def __init__(self, overshoot: float = 0.0) -> None:
+        self.now = 0.0
+        self.overshoot = overshoot
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, delay: float) -> None:
+        self.now += max(delay, 0.0) + self.overshoot
+
+
+def test_the_pacer_reserves_no_slot_at_or_after_the_deadline() -> None:
+    """Invariant (R14), the pacer alone: with an allowance far larger than the
+    window holds, no slot is handed out at or after the deadline (each guard is
+    tested on its own, not only through the other guards of `run_http`)."""
+    clock = _FakeClock()
+    pacer = ch.Pacer(60, clock=clock, sleep=clock.sleep, deadline=3.0, budget=1_000)
+    slots = [pacer.reserve() for _ in range(5)]
+    assert slots == [0.0, 1.0, 2.0, None, None]
+    assert pacer.reserved == 3
+
+
+def test_the_pacer_never_exceeds_its_budget() -> None:
+    """Invariant (R14), the pacer alone: a paced pacer with no deadline hands
+    out at most `budget` slots."""
+    clock = _FakeClock()
+    pacer = ch.Pacer(1e6, clock=clock, sleep=clock.sleep, budget=2)
+    assert [pacer.reserve() is not None for _ in range(4)] == [True, True, False, False]
+
+
+def test_the_pacer_reads_the_clock_again_after_its_wait() -> None:
+    """Invariant (R14), the pacer alone: a wait that wakes at or after the
+    deadline (a late wake-up) does not let the caller send."""
+    clock = _FakeClock(overshoot=5.0)
+    pacer = ch.Pacer(60, clock=clock, sleep=clock.sleep, deadline=3.0, budget=10)
+
+    async def main() -> list[bool]:
+        return [await pacer.wait() for _ in range(2)]
+
+    # The first slot is immediate (no wait); the second wakes 5 s late, at 6 s.
+    assert asyncio.run(main()) == [True, False]
+
+
 @pytest.mark.parametrize("rate", [0, 0.0, -1, math.nan, math.inf, -math.inf])
 def test_a_non_positive_or_non_finite_rate_is_refused(rate) -> None:
     """Invariant (R14): zero, negative, NaN and infinite rates are argument
@@ -737,10 +783,30 @@ def _rec(event: str, at: float, **kw) -> str:
         ("only non-JSON noise", ["uvicorn started", "", "Traceback ..."], None),
         ("records only long before the window", [_rec("tool_call", 1_000.0)], None),
         ("records only long after the window", [_rec("tool_call", 9_000_000.0)], None),
-        ("a record in the window, no event", [_rec("tool_call", 5_000.0)], 0),
+        (
+            "records covering the window, no event",
+            [_rec("tool_call", 4_000.0), _rec("tool_call", 5_000.0), _rec("tool_call", 6_000.0)],
+            0,
+        ),
+        # A log that does not cover the window cannot show zero (R13): a log
+        # rotated or cut mid-run has lost whatever the rest of the run logged.
+        ("one record mid-window only, no event", [_rec("tool_call", 5_000.0)], None),
+        ("log stops early in the run", [_rec("x", 4_000.0), _rec("x", 4_100.0)], None),
+        ("log starts late in the run", [_rec("x", 5_900.0), _rec("x", 6_000.0)], None),
+        ("only a record in the slack before the run", [_rec("x", 4_000.0 - 30)], None),
+        ("covered within the skew slack", [_rec("x", 4_000.0 + 50), _rec("x", 6_000.0 - 50)], 0),
+        (
+            "an event in a log that does not cover the window still counts",
+            [_rec("upstream_pool_timeout", 5_000.0, pool_timeouts_total=3)],
+            1,
+        ),
         (
             "one event before the window (not counted), none inside",
-            [_rec("upstream_pool_timeout", 1_000.0, pool_timeouts_total=1), _rec("x", 5_000.0)],
+            [
+                _rec("upstream_pool_timeout", 1_000.0, pool_timeouts_total=1),
+                _rec("x", 4_000.0),
+                _rec("x", 6_000.0),
+            ],
             0,
         ),
         ("one event inside", [_rec("upstream_pool_timeout", 5_000.0, pool_timeouts_total=7)], 1),
@@ -750,8 +816,10 @@ def _rec(event: str, at: float, **kw) -> str:
 )
 def test_the_window_count_and_unknown_telemetry(label, lines, expected) -> None:
     """Invariant (R13): events are counted inside the run window (+- the skew
-    slack); a log with no server record in the window is unknown (None), never
-    zero; an event whose time is unreadable is counted (fail safe)."""
+    slack); zero needs a log that COVERS the window (a record within the slack
+    of its start and of its end), otherwise it is unknown (None), never zero;
+    any event found is counted even in a log that does not cover the window;
+    an event whose time is unreadable is counted (fail safe)."""
     assert ch.pool_timeouts_from_log(lines, start=4_000.0, end=6_000.0) == expected, label
 
 
@@ -1151,3 +1219,27 @@ def test_the_cli_default_run_is_the_full_grid() -> None:
     suite.mixed.append(None)  # type: ignore[arg-type]  # a mixed workload ran (mixed_calls > 0)
     assert a.mixed_calls > 0 and a.classes is None
     assert rep.coverage_gaps(suite, up_to_ms=a.gate_up_to_ms) == []
+    assert a.mixed_calls >= rep.GATE_MIXED_CALLS
+
+
+@pytest.mark.parametrize("calls", [1, 10, 99])
+def test_a_token_mixed_workload_is_diagnostic(calls) -> None:
+    """Invariant: the mixed workload counts toward the gate only at its full
+    size (the CLI default, 100 calls); a token mix (`--mixed-calls 1`) is a
+    smaller run than the gate, DIAGNOSTIC, never PASS."""
+    suite = _suite()
+    suite.mixed_calls = calls
+    status, why = rep.overall(suite)
+    assert status == "DIAGNOSTIC", why
+    assert any("mixed workload" in w for w in why), why
+    suite.mixed_calls = rep.GATE_MIXED_CALLS
+    assert rep.overall(suite) == ("PASS", [])
+
+
+def test_run_suite_records_the_mixed_workload_size() -> None:
+    """The suite remembers how many mixed calls it was asked for."""
+    lt = [c for c in cap.tool_classes(rankings=()) if c.name == "list_databases"]
+    suite = cap.run_suite_virtual(
+        lt, latencies_ms=[0.0], catalog_sizes=[1], concurrency=2, mixed_calls=3
+    )
+    assert suite.mixed_calls == 3
