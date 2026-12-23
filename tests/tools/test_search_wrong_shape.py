@@ -117,6 +117,9 @@ async def test_wrong_typed_row_values_fail_only_their_target(monkeypatch, rankin
         for t in coverage["targets"]
         if t["table"] == "judgments" and t["channel"] == channel and t["collection"] == "judgments"
     )
-    assert entry["status"] == "failed" and entry["reason"] == "upstream_error"
+    # A locator that is not a string is not a source locator (EVID-1): the
+    # row cannot be cited. Any other wrong-typed value is a malformed answer.
+    expected = "uncitable_record" if field == "url" else "upstream_error"
+    assert entry["status"] == "failed" and entry["reason"] == expected
     assert coverage["query_status"] == "partial"
     assert result.structured_content["pagination"]["failed_tables"] == 1

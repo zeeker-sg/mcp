@@ -25,6 +25,13 @@ Catalog revision `2026-12-23.1`.
   and now `fetch` fail with `upstream_unavailable`. A passage row is cited as
   `"<parent URL> at [<paragraph number>]"` (pinpoint omitted when missing) instead of a bare
   retrieval timestamp.
+  "Lacks it" means the locator is not a usable link: a string starting with `http://` or
+  `https://` (any case) whose host has no whitespace. A blank, a placeholder
+  (`unavailable`), a relative link or a non-string all fail; path, query and fragment are
+  not inspected and the value is emitted as stored. The same check applies to the parent
+  URL a passage is cited through. All 20 declared locators are URL columns (`source_url`,
+  `decision_url`, `page_url`, `item_url`, `link`, `source_link`). There is no switch to
+  relax it.
 - **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
   conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
   rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
@@ -71,6 +78,12 @@ Catalog revision `2026-12-23.1`.
    parent now returns an empty page (before: unfiltered passages of any judgment).
 5. **`fetch` on a row without its source URL** now fails with `upstream_unavailable` instead
    of returning a timestamp-only citation.
+6. **A locator that is not a link fails the row's call or search target on every public
+   table**, not only a blank one. Before, a row whose locator column held `unavailable` was
+   served with `_citation: "… — unavailable"` and a `lookup` pointing at that value. After,
+   `query_table` / `fetch` fail with `upstream_unavailable: upstream call failed` and the
+   search target fails (`uncitable_record`, counted in `failed_tables`). One such row fails
+   the whole `query_table` page it is on.
 
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 

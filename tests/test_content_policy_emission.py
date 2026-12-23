@@ -221,7 +221,13 @@ def _stub_table_for_policy_test(
         httpx_mock.add_response(
             url=_table_url_re(database, parent),
             json=_table_rows_payload(
-                parent_cols, {**{c: "fixture" for c in parent_cols}, meta["parent_pk"]: "p1"}
+                parent_cols,
+                {
+                    **{c: "fixture" for c in parent_cols},
+                    meta["parent_pk"]: "p1",
+                    # The parent's stored URL is its source locator (EVID-1).
+                    url_col: _PARENT_URL,
+                },
             ),
             is_reusable=True,
         )
@@ -240,6 +246,10 @@ def _stub_table_for_policy_test(
     # template's column-name fields available.
     row = {c: "fixture" for c in cols}
     row[heavy_col] = "heavy fixture body"
+    # EVID-1: a record row is citable only with a usable source locator.
+    locator = config.CITATION_LOCATOR_COLUMNS.get((database, table))
+    if locator is not None:
+        row[locator] = "https://example.test/record/1"
     httpx_mock.add_response(
         url=_table_url_re(database, table),
         json=_table_rows_payload(cols, row),

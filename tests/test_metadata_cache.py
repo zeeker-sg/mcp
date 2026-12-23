@@ -418,6 +418,10 @@ async def test_policy_license_unaffected_by_upstream_drift(
     table_url_re = re.compile(rf"^{base}/{re.escape(database)}/{re.escape(table)}\.json(\?.*)?$")
     row = {c: "fixture" for c in cols}
     row[heavy_col] = "heavy fixture body"
+    # EVID-1: a record row is citable only with a usable source locator.
+    locator = config.CITATION_LOCATOR_COLUMNS.get((database, table))
+    if locator is not None:
+        row[locator] = "https://example.test/record/1"
     httpx_mock.add_response(
         url=table_url_re,
         json={
