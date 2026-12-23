@@ -308,6 +308,19 @@ def test_a_steady_class_with_zero_samples_is_invalid(full_run) -> None:
     assert any("no steady-state sample for describe_table" in r for r in reasons)
 
 
+def test_a_short_diagnostic_run_missing_a_mix_class_stays_diagnostic(full_run) -> None:
+    import copy
+
+    report = copy.copy(full_run[0])
+    report.plan = gate_plan(duration_s=10.0)
+    report.steady_elapsed_s = 10.0
+    report.steady = {k: v for k, v in report.steady.items() if k != "describe_table"}
+    findings = with_server(report, GOOD_SERVER).findings()
+    assert not findings.invalid
+    assert "no steady-state sample for describe_table" in findings.diagnostic
+    assert findings.status == "DIAGNOSTIC"
+
+
 def test_a_steady_state_shorter_than_requested_is_invalid(full_run) -> None:
     import copy
 
@@ -757,3 +770,50 @@ def test_an_in_process_suite_with_nothing_evaluated_is_not_a_pass() -> None:
 
     ok, why = rep.verdict(cap.Suite("virtual", 50, [20.0], [1]))
     assert not ok and any("nothing was measured" in w for w in why)
+
+
+def test_an_unreadable_server_figures_file_on_a_live_run_is_not_a_pass(
+    full_run, monkeypatch, tmp_path, capsys
+) -> None:
+    import copy
+
+    from scripts.perf import load_report
+
+    report = copy.copy(full_run[0])
+
+    async def fake_run_http(*args, **kwargs):
+        return report
+
+    monkeypatch.setattr(ch, "run_http", fake_run_http)
+    (tmp_path / "server.json").write_text('{"pool_timeouts": true}')
+    argv = [
+        "--target-url",
+        "https://staging.example.com",
+        "--fresh-server",
+        "--limit-burst",
+        "1000",
+        "--limit-per-minute",
+        "10000000",
+        "--limit-per-day",
+        "10000000",
+        "--server-metrics",
+        str(tmp_path / "server.json"),
+    ]
+    assert load_report.run_target(load_report.build_parser().parse_args(argv)) == 5
+    captured = capsys.readouterr()
+    assert "REFUSED" in captured.err and "## Verdict: NOT_ESTABLISHED" in captured.out
+
+
+def test_a_dry_run_sends_nothing_and_prints_no_verdict(monkeypatch, capsys) -> None:
+    from scripts.perf import load_report
+
+    async def must_not_run(*args, **kwargs):
+        raise AssertionError("a dry run sent requests")
+
+    monkeypatch.setattr(ch, "run_http", must_not_run)
+    argv = ["--target-url", "https://staging.example.com", "--dry-run", "--cold-only"]
+    argv += ["--concurrency", "1"]
+    assert load_report.run_target(load_report.build_parser().parse_args(argv)) == 0
+    captured = capsys.readouterr()
+    assert "Verdict" not in captured.out + captured.err
+    assert "fits the declared limits" in captured.err

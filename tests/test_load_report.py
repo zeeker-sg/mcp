@@ -821,11 +821,10 @@ async def test_http_steady_state_is_paced_and_classified_per_class(monkeypatch) 
         findings = report.findings()
         assert not findings.failed, findings
         assert report.stopped_for is None
-        # Paced, short and capped: diagnostic at best; ~10 draws need not reach
-        # every class of the mix, and a class with no steady sample is INVALID.
-        assert len(findings.diagnostic) >= 3
-        missing = [c for c in report.steady_required if c not in report.steady]
-        assert report.verdict()[0] == ("INVALID" if missing else "DIAGNOSTIC")
+        # Paced, short and capped: diagnostic, never the gate (and ~10 draws that
+        # miss a class of the mix do not turn a diagnostic run INVALID).
+        assert len(findings.diagnostic) >= 3 and not findings.invalid, findings
+        assert report.verdict()[0] == "DIAGNOSTIC"
 
 
 async def test_a_wrong_http_answer_fails_the_run(monkeypatch) -> None:
