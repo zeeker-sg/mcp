@@ -753,6 +753,10 @@ def compute_drift(
                 missing_indexes.append(f"{decl.table}:record")
             elif not channel_confined(idx, decl.record_search.fields):
                 unconfined.append(f"{decl.table}:record")
+            # EVID-1: a restricted channel also closes when a match field
+            # left the index (config_lookup._record_channel_open).
+            if idx is not None and any(c not in idx for c in decl.record_search.match_fields):
+                missing_indexes.append(f"{decl.table}:record")
         if decl.passage_search is not None:
             frag = snap.get(decl.passage_search.fragment_table)
             # A hidden passage backing table closes the channel (unavailable).
