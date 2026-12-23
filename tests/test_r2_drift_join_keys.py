@@ -280,3 +280,29 @@ async def test_runtime_drift_event_counts_a_missing_key_without_naming_it():
     assert len(events) == 1
     assert events[0]["missing_columns"] == 1
     assert _LINK not in json.dumps(logs)
+
+
+@pytest.mark.parametrize("route", _parent_routes(), ids=lambda r: f"{r[0]}:{r[1]}")
+def test_a_parent_match_sort_column_that_is_not_a_field_is_still_checked(route) -> None:
+    """Invariant (R11): the parent join's sort column is checked as a join key
+    in its own right, not only because it happens to be a declared public
+    field. With the column withheld (not a field, hidden instead), removing
+    it upstream is still drift."""
+    import dataclasses
+
+    db, parent, column = route
+    decl = config.CATALOG.table(db, parent)
+    assert column in decl.fields, "the premise: today it is also a field"
+    narrowed = dataclasses.replace(decl, fields=tuple(f for f in decl.fields if f != column))
+    catalog = dataclasses.replace(
+        config.CATALOG,
+        tables=tuple(narrowed if t is decl else t for t in config.CATALOG.tables),
+    )
+
+    def hidden(database: str, table: str) -> set[str]:
+        extra = {column} if (database, table) == (db, parent) else set()
+        return hidden_columns_for(database, table) | extra
+
+    assert not compute_drift(catalog, db, _snapshot_payload(db)["tables"], hidden)
+    drift = compute_drift(catalog, db, _without(_snapshot_payload(db), (parent, column)), hidden)
+    assert drift.missing_columns == (f"{parent}.{column}",)
