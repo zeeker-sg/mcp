@@ -654,7 +654,11 @@ async def query_table(
     # EVID-1: a row that cannot be cited fails the whole call explicitly —
     # never a timestamp-only citation, never a silently dropped row. Fixed
     # literal; the log binds identifiers only (INJ-05).
-    if any(citation_locator_missing(database, table, r) for r in upstream_rows):
+    # R04: the guard reads the same public field values the citation is
+    # rendered from — a locator upstream returns for a hidden or undeclared
+    # column never makes a row citable.
+    public_rows = [{k: v for k, v in r.items() if k in visible} for r in upstream_rows]
+    if any(citation_locator_missing(database, table, r) for r in public_rows):
         log.warning("query_table_uncitable_row", database=database, table=table)
         raise_upstream_unavailable()
     # R07: every returned principle carries a present, non-blank `source` and
@@ -665,7 +669,7 @@ async def query_table(
         log.warning("query_table_principle_context_missing", database=database, table=table)
         raise_upstream_unavailable()
     reshaped: list[dict] = []
-    for upstream_row in upstream_rows:
+    for upstream_row, public_row in zip(upstream_rows, public_rows, strict=True):
         row: dict = {c: upstream_row[c] for c in light_to_emit if c in upstream_row}
         if heavy_to_emit:
             retrieved = {c: upstream_row[c] for c in heavy_to_emit if c in upstream_row}
@@ -712,7 +716,7 @@ async def query_table(
             row["_citation"] = synthesize_citation(
                 database,
                 table,
-                {k: v for k, v in upstream_row.items() if k in visible},
+                public_row,
                 retrieved_at_for_call,
             )
         # D6.1-02: drop placeholder columns we added only for citation
@@ -933,7 +937,9 @@ async def fetch(
     first = rows[0]
     # EVID-1: never emit a row without its source locator (fixed literal; the
     # log binds identifiers only — INJ-05).
-    if citation_locator_missing(database, table, first):
+    # R04: guard and citation read the same public fields.
+    first_public = {k: v for k, v in first.items() if k in visible}
+    if citation_locator_missing(database, table, first_public):
         log.warning("fetch_uncitable_row", database=database, table=table)
         raise_upstream_unavailable()
     row_dict = {c: first[c] for c in sorted(emit_cols) if c in first}
@@ -944,7 +950,7 @@ async def fetch(
     # citation-template placeholder column that emit_cols may not include.
     # PUB-1: public fields only (upstream returns every column on this path).
     row_dict["_citation"] = synthesize_citation(
-        database, table, {k: v for k, v in first.items() if k in visible}, get_tool_started_at()
+        database, table, first_public, get_tool_started_at()
     )
 
     # D6.1-02 / Finding #2: defense-in-depth strip. `fetch` has no `columns=`

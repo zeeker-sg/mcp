@@ -174,7 +174,7 @@ async def test_no_citation_ends_in_a_bare_dash(
     try:
         envelope = await query_table(database=DB, table=TABLE, columns=["title"])
     except ToolError as exc:
-        assert str(exc.value) == UNAVAILABLE
+        assert str(exc) == UNAVAILABLE
     else:  # pragma: no cover - the defect
         assert all(not r["_citation"].rstrip().endswith("—") for r in envelope.data)
         raise AssertionError("expected the uncitable row to fail the call")
