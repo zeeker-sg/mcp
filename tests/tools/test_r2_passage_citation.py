@@ -30,6 +30,8 @@ from tests.tools.test_r2_parent_join import (  # noqa: F401 — fixture re-use
     clients,
 )
 
+pytestmark = pytest.mark.usefixtures("clients")
+
 STORED = "https://www.elitigation.sg/gd/s/2026_SGHC_1"
 # A caller value that normalizes to STORED but is spelled differently, so it
 # is detectable if it ever leaks into a response.
@@ -48,7 +50,7 @@ def _filters(url: str) -> list[Filter]:
 
 @pytest.mark.parametrize("shape", list(MALFORMED_PARENTS))
 async def test_sentinel_parent_url_never_cited(
-    clients, httpx_mock: pytest_httpx.HTTPXMock, shape: str
+    httpx_mock: pytest_httpx.HTTPXMock, shape: str
 ) -> None:
     """Invariant (R01): the parent row does not prove it is the parent the
     caller named, so no passage is cited — never with the caller's URL."""
@@ -71,7 +73,7 @@ async def test_sentinel_parent_url_never_cited(
 
 
 async def test_null_parent_url_does_not_cite_the_callers_filter(
-    clients, httpx_mock: pytest_httpx.HTTPXMock
+    httpx_mock: pytest_httpx.HTTPXMock,
 ) -> None:
     """The reviewer's case: a parent with an ID and a NULL URL used to cite
     `<caller's URL> at [7]`. It now fails, then succeeds once upstream is
@@ -94,9 +96,7 @@ async def test_null_parent_url_does_not_cite_the_callers_filter(
     assert [r["_citation"] for r in envelope.data] == [f"{STORED} at [7]"]
 
 
-async def test_variant_spelling_is_cited_as_stored_cold(
-    clients, httpx_mock: pytest_httpx.HTTPXMock
-) -> None:
+async def test_variant_spelling_is_cited_as_stored_cold(httpx_mock: pytest_httpx.HTTPXMock) -> None:
     """Cold cache: the caller spells the parent URL differently; the citation
     carries the URL the parent table stores, never the caller's spelling."""
     from mcp_zeeker.tools.retrieval import query_table
@@ -113,9 +113,7 @@ async def test_variant_spelling_is_cited_as_stored_cold(
     assert SENTINEL_VARIANT not in _dump(envelope)
 
 
-async def test_variant_spelling_is_cited_as_stored_warm(
-    clients, httpx_mock: pytest_httpx.HTTPXMock
-) -> None:
+async def test_variant_spelling_is_cited_as_stored_warm(httpx_mock: pytest_httpx.HTTPXMock) -> None:
     """Warm cache: a validated parent read once serves a later variant call,
     still citing the stored URL."""
     from mcp_zeeker.tools.retrieval import query_table
@@ -136,9 +134,7 @@ async def test_variant_spelling_is_cited_as_stored_warm(
     assert _reads(httpx_mock, "judgments") == 1
 
 
-async def test_unmatched_parent_is_an_empty_page(
-    clients, httpx_mock: pytest_httpx.HTTPXMock
-) -> None:
+async def test_unmatched_parent_is_an_empty_page(httpx_mock: pytest_httpx.HTTPXMock) -> None:
     """Control: a genuine empty parent answer is an empty page, no fragment read."""
     from mcp_zeeker.tools.retrieval import query_table
 
