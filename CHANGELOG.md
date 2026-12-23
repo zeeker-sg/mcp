@@ -52,6 +52,9 @@ route, below).
   on the table API (`legacy` ranking) and a column-qualified `MATCH` on the ranked SQL paths
   (`bm25`, `bm25_rrf`), for hits, totals and the warm-up queries alike. The restriction is a
   reviewed declaration (`match_fields`); the caller's query is still only a bound parameter.
+  Ranking among title matches still uses the index's BM25 length normalisation, which counts
+  the tokens of the whole indexed row: the length of a summary, never its content, can move a
+  release up or down.
   If the index gains any column that is not declared, or loses the title, the feed's search
   channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 

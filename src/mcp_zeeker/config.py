@@ -324,9 +324,11 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         # The upstream record index covers title AND summary. The summary is
         # withheld, so matching is restricted to the title (a column-qualified
         # MATCH on the SQL paths, `_search_title=` on the table API): a query
-        # can never match, rank on or count a summary. `fields` still names
-        # both, so the index is recognised as the reviewed one, while any
-        # OTHER index column appearing upstream closes the channel.
+        # can never match or count a summary. (BM25 still normalises by the
+        # token length of the whole indexed row, so the LENGTH of a summary —
+        # never its content — can move a title match up or down.) `fields`
+        # still names both, so the index is recognised as the reviewed one,
+        # while any OTHER index column appearing upstream closes the channel.
         record_search=RecordSearch(
             fields=("title", "summary"),
             match_fields=("title",),

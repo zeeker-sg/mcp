@@ -151,6 +151,47 @@ def test_catalog_rejects_unsafe_matching_declarations() -> None:
     )
 
 
+def test_both_declarations_are_part_of_the_pinned_fingerprint() -> None:
+    """Dropping the title restriction, or un-withholding the text, changes the
+    catalog fingerprint — so neither can happen without a reviewed revision
+    bump and a new pin (tests/fixtures/catalog/revision_pins.json)."""
+    import dataclasses
+
+    decl = config.CATALOG.table(DB, "mlaw_news")
+
+    def fingerprint_with(changed) -> str:
+        tables = tuple(changed if t.key == decl.key else t for t in config.CATALOG.tables)
+        return dataclasses.replace(config.CATALOG, tables=tables).fingerprint()
+
+    pinned = config.CATALOG.fingerprint()
+    unrestricted = dataclasses.replace(
+        decl, record_search=dataclasses.replace(decl.record_search, match_fields=())
+    )
+    assert fingerprint_with(unrestricted) != pinned
+    assert fingerprint_with(dataclasses.replace(decl, withheld_fields=())) != pinned
+    assert fingerprint_with(decl) == pinned
+
+
+def test_reviewed_snapshot_reports_no_drift_for_the_feeds() -> None:
+    """The withheld columns are known to the catalog: against the reviewed
+    schema snapshot (offline) the drift check reports nothing for the eight
+    feeds — no undeclared column, no unconfined or missing index."""
+    from mcp_zeeker.core.catalog import compute_drift
+    from mcp_zeeker.core.config_lookup import hidden_columns_for
+    from tests.perf.catalog_upstream import CatalogUpstream
+
+    tables = CatalogUpstream().schema[DB]["tables"]
+    for table in FEEDS:
+        observed = next(t for t in tables if t["name"] == table)["columns"]
+        assert set(WITHHELD) <= set(observed), "the snapshot does carry the text columns"
+        assert set(WITHHELD) <= hidden_columns_for(DB, table)
+    drift = compute_drift(config.CATALOG, DB, tables, hidden_columns_for)
+    assert drift.undeclared_columns == ()
+    assert drift.unconfined_indexes == ()
+    assert drift.missing_columns == () and drift.missing_indexes == ()
+    assert drift.missing_tables == ()
+
+
 # ---------------------------------------------------------------------------
 # fetch, query_table, describe_table — cold and warm
 # ---------------------------------------------------------------------------
@@ -437,6 +478,23 @@ def test_record_channel_opens_only_for_the_reviewed_index(index: list[str], open
     assert public.permits(Operation.SEARCH_RECORD) is open_
     assert not set(public.columns) & set(WITHHELD)
     # Structured query and fetch are unaffected by the index.
+    assert public.permits(Operation.STRUCTURED_QUERY) and public.permits(Operation.URL_FETCH)
+
+
+@pytest.mark.parametrize("how", ["no-sidecar", "no-index", "empty-index"])
+def test_record_channel_stays_closed_when_the_index_is_unknown(how: str) -> None:
+    """An index whose columns cannot be read is never assumed to be the
+    reviewed one: the channel is closed (and nothing raises)."""
+    up = _upstream("mlaw_news")
+    if how == "no-sidecar":
+        up.drop_sidecar(DB, "mlaw_news")
+    elif how == "no-index":
+        up.drop_index(DB, "mlaw_news")
+    else:
+        _set_index(up, "mlaw_news", [])
+    public = _public(up, "mlaw_news")
+    assert public is not None
+    assert public.permits(Operation.SEARCH_RECORD) is False
     assert public.permits(Operation.STRUCTURED_QUERY) and public.permits(Operation.URL_FETCH)
 
 
