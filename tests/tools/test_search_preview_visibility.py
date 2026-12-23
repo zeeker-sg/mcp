@@ -303,3 +303,32 @@ async def test_hidden_locator_target_is_reported_as_skipped(
     # The legacy response reports the same gap the only way it can.
     assert "coverage" not in legacy.structured_content["pagination"]
     assert legacy.structured_content["pagination"]["failed_tables"] == 1
+
+
+def test_judgment_issues_preview_no_longer_carries_the_holding() -> None:
+    """The one reviewed override that names a heavy field: the
+    `sg-law-cookies.judgment_issues` preview maps `summary` to `holding`.
+    Under the heavy-field policy it resolves to `summary: null` (before this
+    fix the search preview returned the holding text in every mode). Title
+    and locator are unaffected, so the table is still searched."""
+    from mcp_zeeker.core.search import resolve_preview_columns
+
+    assert config.SEARCH_PREVIEW_OVERRIDES["sg-law-cookies.judgment_issues"]["summary"] == (
+        "holding"
+    )
+    assert "holding" in config.HEAVY_COLUMNS
+    columns = {
+        "id",
+        "judgment_id",
+        "citation",
+        "court",
+        "issue_index",
+        "question",
+        "holding",
+        "reasoning",
+        "concepts",
+        "date",
+        "source_url",
+    } - config.HIDDEN_COLUMNS.get("sg-law-cookies.judgment_issues", set())
+    preview = resolve_preview_columns("sg-law-cookies", "judgment_issues", columns)
+    assert preview == {"title": "question", "date": "date", "summary": None, "url": "source_url"}
