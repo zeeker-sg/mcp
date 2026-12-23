@@ -40,6 +40,11 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   Before, an override was taken verbatim, so a hidden `page_url` on a
   guidance table was still selected and returned in `url`. Hidden and
   nonexistent columns behave identically, with the same upstream requests.
+  Visible in legacy mode too: the `sg-law-cookies.judgment_issues` preview
+  maps `summary` to `holding`, a heavy field, so its search hits now carry
+  `summary: null` in every ranking mode (before: the holding text). The
+  issue is still searched and cited (`title` = `question`, `url` =
+  `source_url`); no other route changes.
 - **Operations follow upstream.** If upstream hides or drops a declared
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
