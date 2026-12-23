@@ -75,7 +75,7 @@ from mcp_zeeker.core.errors import raise_upstream_unavailable
 from mcp_zeeker.core.filter_compiler import Filter, compile_filters
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
-from mcp_zeeker.core.upstream_answer import answer_rows
+from mcp_zeeker.core.upstream_answer import answer_rows, answer_shows_more
 from mcp_zeeker.core.visibility import (
     _get_database_summary,
     _resolve_table,
@@ -814,7 +814,14 @@ async def fetch(
     # Step 4: zero rows → not_found (FETCH-05 / INJ-05). raise_not_found takes
     # ONLY (database, table) — the URL is NOT an argument. The threat-model
     # grep (T-03-15) enforces this from the visibility-helper side.
+    # Third review: `not_found` is a claim that no record has this URL, so the
+    # answer must not say otherwise. Zero rows with a positive count, a
+    # continuation token or the truncation flag is an upstream failure (fixed
+    # literal; the log binds identifiers only). A null count says nothing.
     if not rows:
+        if answer_shows_more(result, 0):
+            log.warning("fetch_inconsistent_answer", database=database, table=table)
+            raise_upstream_unavailable()
         raise_not_found(database, table)
 
     # Step 5: compute the emit column set. `visible` is _visible_columns() which
