@@ -89,21 +89,55 @@ workload over the real streamable-HTTP transport (`POST <host>/mcp/`, stateless
 - **Quota arithmetic first.** It prints planned requests against the limits declared with
   `--limit-burst/--limit-per-minute/--limit-per-day` (default: the anonymous limits) and
   refuses to start a plan they cannot carry. `--dry-run` stops there.
-- **What to run:** after a restart `--cold-only --fresh-server` (cold start per class),
-  then `--duration 1800 --concurrency 50 --burst 20 --fresh-server` (steady state and
-  burst), against a staging instance that gives the runner its own allowance. The
-  steady-state phase is a weighted mix of every class, drawn from a seeded unbounded
-  stream; the burst phase is search-heavy.
+- **What to run:** declare the target's catalog size with `--catalog-size 1|10` (required
+  for every run that sends requests: at `10` the over-cap all-databases search is the one
+  refusal the harness accepts). After a restart, the cold start per class:
+
+  ```
+  uv run python scripts/perf/load_report.py --target-url https://<staging-host> \
+      --catalog-size 1 --cold-only --fresh-server --json cold.json
+  ```
+
+  then the steady state and burst:
+
+  ```
+  uv run python scripts/perf/load_report.py --target-url https://<staging-host> \
+      --catalog-size 1 --duration 1800 --concurrency 50 --burst 20 --fresh-server \
+      --limit-burst 200 --limit-per-minute 20000 --limit-per-day 1000000 \
+      --server-log server.log --json run.json
+  ```
+
+  Repeat both with `--catalog-size 10` against the 10x catalog. Run them against a staging
+  instance that gives the runner its own allowance, and declare that allowance with the
+  `--limit-*` flags (the values above are an example that carries this plan, about 300,000
+  requests at 10,000 a minute; with the default anonymous limits the plan is refused). Add
+  `--dry-run` first to see the quota arithmetic without sending anything. The steady-state
+  phase is a weighted mix of every class, drawn from a seeded unbounded stream. It sends at
+  most the planned number of requests (sized from `--expected-latency-ms`, default 300 ms,
+  or from `--rate-per-minute`) and nothing after the `--duration` window; the burst phase is
+  search-heavy.
 - **Only a complete gate run passes.** For a run, exit 0 is `PASS` only; `FAIL` 1, `INVALID`
   3 (stopped early, nothing sent, a phase or class missing), `DIAGNOSTIC` 4 (asked for less
   than the gate, e.g. `--cold-only`), `NOT_ESTABLISHED` 5 (a server-side figure is unknown).
   `--dry-run` sends nothing and prints no verdict (0 when the plan fits, 2 when refused).
 - **Server-side figures are operator inputs.** The harness reads nothing but `tools/call`
-  answers (it no longer polls `/admin/metrics`, which takes the soak bypass token). Count
-  the server's `upstream_pool_timeout` log events over the run and sample its peak RSS on
-  the host, then pass `--server-metrics server.json` (`{"pool_timeouts": N,
-  "peak_rss_mb": M}`), or add them later with `--from-run run.json`. See
-  [the evidence note](../evidence/next/capacity-offline.md#operator-procedure-for-the-staging-run-what-is-still-open).
+  answers (it no longer polls `/admin/metrics`, which takes the soak bypass token).
+  - *Pool timeouts:* pass the server's JSON log with `--server-log server.log`. The harness
+    counts the `upstream_pool_timeout` events stamped inside the run's recorded window (a
+    minute of slack each side); it saves that window in `run.json`, so
+    `--from-run run.json --server-log server.log` counts the same way later. A log with no
+    server records in the window gives an **unknown** count, not zero, and the verdict is
+    `NOT_ESTABLISHED`. Counting by hand instead: count the events in the log cut to the run
+    window, or read `pool_timeouts_total` from the last in-window event and subtract the
+    counter reading taken **before** the run (the last such event before the window; `0` if
+    the log since the process started has none). Do not subtract the
+    first in-window event's value: that drops the first timeout. Give the count once,
+    either through `--server-log` or as `pool_timeouts` in `--server-metrics`.
+  - *Peak RSS:* sample it on the host and pass `--server-metrics server.json`
+    (`{"peak_rss_mb": M}`, plus `"pool_timeouts": N` if counted by hand), or add it later
+    with `--from-run run.json --server-metrics server.json`.
+
+  See [the evidence note](../evidence/next/capacity-offline.md#operator-procedure-for-the-staging-run-what-is-still-open).
 - The existing `.github/workflows/soak.yml` / `scripts/soak/` run is a different tool: a
   5.5-hour production run that uses a server-side rate-limit bypass token. It was not
   changed and the new tool does not use that mechanism; see the evidence note for why the

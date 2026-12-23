@@ -10,17 +10,32 @@ from collections.abc import Sequence
 from typing import Any
 
 from tests.perf.capacity import (
+    CONCURRENCY,
     GATE_COMPLETE_RATE,
     GATE_P50_MS,
     GATE_P95_MS,
     GATE_RSS_MB,
+    SCOPE_CAPPED_AT_GROWTH,
     GateRow,
     RunResult,
     Suite,
     breaking_latency,
     gate_rows,
     rss_verdict,
+    tool_classes,
 )
+
+# What a full in-process run covers (the default grid): anything less is a
+# diagnostic run, the in-process twin of the HTTP runner's DIAGNOSTIC verdict.
+GATE_RANKINGS: tuple[str, ...] = ("legacy", "bm25_rrf")
+GATE_CATALOG_SIZES: tuple[int, ...] = (1, 10)
+GATE_LATENCIES_MS: tuple[float, ...] = (20.0, 50.0, 100.0, 200.0, 300.0)
+
+
+def gate_class_names() -> list[str]:
+    """Every tool class the gate measures (both search rankings)."""
+    return [c.name for c in tool_classes(rankings=GATE_RANKINGS)]
+
 
 CAVEAT = (
     "OFFLINE MOCK NUMBERS, NOT PRODUCTION EVIDENCE: an in-process mock upstream with a fixed "
@@ -51,6 +66,32 @@ def verdict(suite: Suite, *, up_to_ms: float | None = None) -> tuple[bool, list[
     why: list[str] = []
     if not rows:
         why.append("no class/phase row was evaluated: nothing was measured against the gate")
+    # Defence in depth for the shared refusal rule: only the over-cap scope at a
+    # grown catalog may be exempt; any other exemption is a failure of its class.
+    wrongly_exempt = sorted(
+        {
+            r.cls
+            for r in results
+            if r.refused_by_design
+            and not (r.catalog_x > 1 and r.cls.split("@")[0] == SCOPE_CAPPED_AT_GROWTH)
+        }
+    )
+    if wrongly_exempt:
+        why.append("refusals exempted outside the over-cap scope: " + ", ".join(wrongly_exempt))
+    # Every requested class ran at every requested size and latency (or is the
+    # one expected refusal): a subset that ran cannot pass for the whole request.
+    ran = {(r.cls, r.catalog_x, round(r.latency_ms, 6)) for r in suite.results}
+    missing = sorted(
+        {
+            name
+            for name in suite.requested_classes
+            for size in suite.catalog_sizes
+            for lat in suite.latencies_ms
+            if (up_to_ms is None or lat <= up_to_ms) and (name, size, round(lat, 6)) not in ran
+        }
+    )
+    if missing:
+        why.append("requested classes that did not run: " + ", ".join(missing))
     if failing:
         classes = sorted({r.cls for r in failing})
         why.append(
@@ -65,6 +106,75 @@ def verdict(suite: Suite, *, up_to_ms: float | None = None) -> tuple[bool, list[
     if any(not r.cancel.drained for r in results):
         why.append("limiter not drained after cancellations")
     return not why, why
+
+
+def coverage_gaps(suite: Suite, *, up_to_ms: float | None = None) -> list[str]:
+    """What this run covers less of than the gate (empty = the full grid)."""
+    gaps: list[str] = []
+    wanted = gate_class_names()
+    asked = set(suite.requested_classes)
+    have = [n for n in wanted if n in asked]
+    if len(have) < len(wanted):
+        gaps.append(
+            f"a subset of the tool classes was requested ({len(have)} of {len(wanted)}): "
+            "a verdict covers only these classes"
+        )
+    labels = {n.split("@", 1)[1] for n in asked if "@" in n}
+    gate_labels = {n.split("@", 1)[1] for n in wanted if "@" in n}
+    if not gate_labels <= labels:
+        gaps.append(
+            "search rankings measured: "
+            + (", ".join(sorted(labels)) or "none")
+            + f" (the gate: {', '.join(GATE_RANKINGS)})"
+        )
+    if not set(GATE_CATALOG_SIZES) <= set(suite.catalog_sizes):
+        gaps.append(
+            "catalog sizes measured: "
+            + ", ".join(f"x{n}" for n in suite.catalog_sizes)
+            + " (the gate: "
+            + ", ".join(f"x{n}" for n in GATE_CATALOG_SIZES)
+            + ")"
+        )
+    judged = {round(v, 6) for v in suite.latencies_ms if up_to_ms is None or v <= up_to_ms}
+    if not {round(v, 6) for v in GATE_LATENCIES_MS} <= judged:
+        gaps.append(
+            "mock latencies judged: "
+            + (", ".join(f"{v:g}" for v in sorted(judged)) or "none")
+            + " ms (the gate grid: "
+            + ", ".join(f"{v:g}" for v in GATE_LATENCIES_MS)
+            + " ms)"
+        )
+    if suite.concurrency < CONCURRENCY:
+        gaps.append(f"{suite.concurrency} workers (the gate: {CONCURRENCY})")
+    if not suite.mixed:
+        gaps.append("no mixed workload was run")
+    return gaps
+
+
+def overall(suite: Suite, *, up_to_ms: float | None = None) -> tuple[str, list[str]]:
+    """PASS, FAIL or DIAGNOSTIC and the reasons. A measured failure is FAIL even
+    in a smaller run; a run that passes but covers less than the gate grid is
+    DIAGNOSTIC (never PASS); only the full grid, all passing, is PASS."""
+    ok, why = verdict(suite, up_to_ms=up_to_ms)
+    gaps = [f"diagnostic only: {g}" for g in coverage_gaps(suite, up_to_ms=up_to_ms)]
+    if not ok:
+        return "FAIL", why + gaps
+    return ("DIAGNOSTIC", gaps) if gaps else ("PASS", [])
+
+
+def exit_code(status: str) -> int:
+    """The HTTP runner's exit codes: PASS 0, FAIL 1, DIAGNOSTIC 4."""
+    from tests.perf.capacity_http import EXIT_CODES
+
+    return EXIT_CODES[status]
+
+
+def _diagnostic_meaning() -> str:
+    # Imported at render time, after measurement, so the in-process run's
+    # process RSS (reported in the markdown) is not changed by this module.
+    from tests.perf.capacity_http import VERDICT_MEANING
+
+    return VERDICT_MEANING["DIAGNOSTIC"]
 
 
 def _cell(r: GateRow) -> str:
@@ -148,7 +258,7 @@ def stability_table(suite: Suite) -> str:
 
 
 def render_markdown(suite: Suite, *, up_to_ms: float | None = None) -> str:
-    ok, why = verdict(suite, up_to_ms=up_to_ms)
+    status, why = overall(suite, up_to_ms=up_to_ms)
     peak = max((r.rss_peak_kb for r in [*suite.results, *suite.mixed]), default=0)
     rss_ok, rss_text = rss_verdict(peak)
     sizes = ", ".join(
@@ -203,15 +313,18 @@ def render_markdown(suite: Suite, *, up_to_ms: float | None = None) -> str:
         "`upstream_pool_timeout` log events (see --server-metrics)",
         "- queue peak* is sampled when an upstream request starts or ends: a lower bound",
         "",
-        f"## Verdict: {'PASS' if ok else 'FAIL'}",
+        f"## Verdict: {status}",
     ]
+    if status == "DIAGNOSTIC":
+        out.append(f"- {_diagnostic_meaning()}")
     out += [f"- {w}" for w in why]
+    out += [f"- note: {n}" for n in suite.notes]
     out.append(f"- {CAVEAT}")
     return "\n".join(out)
 
 
 def suite_to_json(suite: Suite, *, up_to_ms: float | None = None) -> dict[str, Any]:
-    ok, why = verdict(suite, up_to_ms=up_to_ms)
+    status, why = overall(suite, up_to_ms=up_to_ms)
     return {
         "caveat": CAVEAT,
         "mode": suite.mode,
@@ -233,6 +346,8 @@ def suite_to_json(suite: Suite, *, up_to_ms: float | None = None) -> dict[str, A
             for c in suite.stability
         ],
         "browse": suite.browse,
-        "passed": ok,
+        "passed": status == "PASS",
+        "verdict": status,
         "reasons": why,
+        "notes": list(suite.notes),
     }

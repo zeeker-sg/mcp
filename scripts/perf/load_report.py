@@ -9,7 +9,7 @@ Two modes, one workload, one verification, one gate:
 
   Against a STAGING server over the deployed transport (you run this; CI never does):
     uv run python scripts/perf/load_report.py --target-url https://staging.example \\
-        --duration 1800 --concurrency 50 --burst 20 --fresh-server \\
+        --catalog-size 1 --duration 1800 --concurrency 50 --burst 20 --fresh-server \\
         --limit-burst 200 --limit-per-minute 20000 --limit-per-day 1000000 --json out.json
     add --dry-run first: it prints the quota arithmetic and exits.
 
@@ -35,18 +35,31 @@ headroom: a closed loop can send more than the estimate, and reaching the
 declared limit stops the run, which makes it INVALID).
 
 What only the server knows is an operator input, never guessed:
+  --server-log FILE       the staging server's JSON log covering the run. The harness
+                   counts the `upstream_pool_timeout` events (one per upstream
+                   connection-pool acquisition timeout, counted before it became
+                   `query_timeout`) inside the run window it recorded (UTC, +-60 s for
+                   clock skew). A log with no server record in the window is unknown,
+                   never zero. Preferred: it is the method the tests check end to end.
   --server-metrics FILE   JSON {"pool_timeouts": <int>, "peak_rss_mb": <number>}
     pool_timeouts  the number of `upstream_pool_timeout` events the staging server
-                   logged during the run window (each is one upstream connection-pool
-                   acquisition timeout, counted before it became `query_timeout`; or
-                   the last minus the first `pool_timeouts_total` if one process ran
-                   throughout), e.g.  grep -c '"event": "upstream_pool_timeout"' server.log
+                   logged inside the run window, counted by hand, e.g.
+                     grep -c '"event": "upstream_pool_timeout"' window.log
+                   over a log CUT TO THE RUN WINDOW (and check the cut log is not
+                   empty: no log is unknown, not 0). Or, if one process ran throughout,
+                   the last in-window `pool_timeouts_total` minus a counter reading
+                   taken BEFORE the run (the last such event before the window; 0 if
+                   the log since process start has none). NOT the last minus the first
+                   in-window event: the counter is incremented before each event is
+                   logged, so one timeout would read as zero. Omit the key if unsure.
     peak_rss_mb    the server process's peak resident set during the run, sampled on
                    the staging host (e.g. every 10 s: ps -o rss= -p <pid>, in KiB; or the
                    container's memory metric), in MB
-  The file is read after the run. Without it those criteria are unknown and the
-  verdict is NOT_ESTABLISHED, never PASS. To add the figures after the run:
-    load_report.py --from-run run.json --server-metrics server.json [--json final.json]
+  Both are read after the run; give the pool-timeout count once (a log or the key).
+  Without them those criteria are unknown and the verdict is NOT_ESTABLISHED, never
+  PASS. To add the figures after the run:
+    load_report.py --from-run run.json --server-log server.log \\
+        --server-metrics server.json [--json final.json]
 
 Verdicts and exit codes (only a complete gate run with every criterion known
 and passing exits 0; --dry-run sends nothing, prints no verdict and exits 0 when
@@ -54,7 +67,8 @@ the plan fits, 2 when it does not; --from-run recomputes the verdict of a saved
 run file, which it trusts as written):
   0 PASS             --target-url: cold + 1800 s x 50 workers + burst, all classes,
                      every criterion passes, server figures supplied and passing
-                     in-process: every evaluated row passes (OFFLINE MOCK, not the gate)
+                     in-process: the full grid (both rankings, every class, x1 and
+                     x10, 20-300 ms, 50 workers, mixed) passes (OFFLINE MOCK, not the gate)
   1 FAIL             a measured criterion fails
   2                  refused target, plan or input; bad usage
   3 INVALID          not a measurement: stopped early (request budget, HTTP 429,
@@ -62,7 +76,10 @@ run file, which it trusts as written):
                      the steady state shorter than requested
   4 DIAGNOSTIC       ran as asked, but asked for less than the gate (--cold-only, a
                      shorter --duration, fewer than 50 workers, --rate-per-minute,
-                     --max-requests, no burst)
+                     --max-requests, no burst); in-process: no row fails, but the run
+                     covers less than the full grid (--classes, --rankings,
+                     --catalog-sizes, --latencies-ms, --gate-up-to-ms, --concurrency,
+                     --mixed-calls 0); a failing row in such a run is still FAIL
   5 NOT_ESTABLISHED  everything measured passes; a criterion only the server or the
                      operator knows (pool timeouts, RSS, --fresh-server) is unknown
 OFFLINE NUMBERS ARE NOT PRODUCTION EVIDENCE (see evidence/next/capacity-offline.md).
@@ -72,7 +89,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -98,9 +117,23 @@ def run_in_process(a: argparse.Namespace) -> int:
 
     _quiet_logs()
     rankings = tuple(r for r in a.rankings.split(",") if r)
+    unknown = [r for r in rankings if r not in capacity.RANKING_LABEL]
+    if unknown or not rankings:
+        print("REFUSED: --rankings takes " + ", ".join(capacity.RANKING_LABEL), file=sys.stderr)
+        return 2
     classes = capacity.tool_classes(rankings=rankings, query=a.query)
     if a.classes:
-        wanted = a.classes.split(",")
+        wanted = [w for w in a.classes.split(",") if w]
+        unmatched = [w for w in wanted if not any(w in c.name for c in classes)]
+        if unmatched or not wanted:
+            # A requested class that cannot run is refused up front, never
+            # silently dropped from a run that could then pass without it.
+            print(
+                f"REFUSED: {len(unmatched) or 'no'} --classes entr"
+                f"{'y matches' if len(unmatched) == 1 else 'ies match'} no tool class",
+                file=sys.stderr,
+            )
+            return 2
         classes = [c for c in classes if any(w in c.name for w in wanted)]
     kwargs = dict(
         latencies_ms=[float(v) for v in a.latencies_ms.split(",")],
@@ -116,10 +149,10 @@ def run_in_process(a: argparse.Namespace) -> int:
     else:
         suite = asyncio.run(capacity.run_suite(classes, mode="real", **kwargs))
     print(capacity_report.render_markdown(suite, up_to_ms=a.gate_up_to_ms))
-    ok, _ = capacity_report.verdict(suite, up_to_ms=a.gate_up_to_ms)
+    status, _ = capacity_report.overall(suite, up_to_ms=a.gate_up_to_ms)
     if a.json:
         _write_json(a.json, capacity_report.suite_to_json(suite, up_to_ms=a.gate_up_to_ms))
-    return 0 if ok else 1
+    return capacity_report.exit_code(status)
 
 
 def run_target(a: argparse.Namespace) -> int:
@@ -152,6 +185,13 @@ def run_target(a: argparse.Namespace) -> int:
         return ch.EXIT_REFUSED
     if a.dry_run:
         return 0
+    if a.catalog_size is None:
+        print(
+            "REFUSED: --catalog-size is required for a --target-url run: declare the catalog "
+            "size the staging instance serves (1 or 10); it decides which refusal is expected",
+            file=sys.stderr,
+        )
+        return ch.EXIT_REFUSED
 
     async def go() -> ch.HttpReport:
         timeout = httpx.Timeout(connect=5.0, read=30.0, write=5.0, pool=5.0)
@@ -163,6 +203,7 @@ def run_target(a: argparse.Namespace) -> int:
                 fresh_server=a.fresh_server,
                 max_requests=a.max_requests,
                 query=a.query,
+                catalog_x=a.catalog_size,
             )
 
     report = asyncio.run(go())
@@ -171,6 +212,17 @@ def run_target(a: argparse.Namespace) -> int:
             report.server = ch.ServerFigures.load(a.server_metrics)
         except ch.BadServerFigures as exc:
             print(f"REFUSED: {exc}; the run's own findings follow", file=sys.stderr)
+    if a.server_log:
+        try:
+            count = ch.load_pool_timeouts_from_log(
+                a.server_log, start=report.window_start, end=report.window_end
+            )
+            report.server = report.server.with_pool_timeouts(count)
+        except ch.BadServerFigures as exc:
+            # A log that cannot be read, or a count given twice, leaves the count
+            # UNKNOWN: a hand-typed figure never survives a contradicting log.
+            report.server = dataclasses.replace(report.server, pool_timeouts=None)
+            print(f"REFUSED: {exc}; the pool-timeout count is unknown", file=sys.stderr)
     print(ch.render_http_markdown(report))
     status, reasons = report.verdict()
     if a.json:
@@ -195,8 +247,12 @@ def run_target(a: argparse.Namespace) -> int:
                     "steady_ran": report.steady_ran,
                     "steady_elapsed_s": round(report.steady_elapsed_s, 1),
                     "burst_sent": report.burst_sent,
+                    "burst_skipped_for": report.burst_skipped_for,
                     "harness_error": report.harness_error,
                 },
+                "catalog_x": report.catalog_x,
+                "refused_by_design": list(report.refused_by_design),
+                "window_utc": {"start": report.window_start, "end": report.window_end},
                 "requests_sent": report.requests_sent,
                 "stopped_for": report.stopped_for,
                 "gate_rows": [
@@ -216,6 +272,17 @@ def run_from_file(a: argparse.Namespace) -> int:
             saved = json.load(f)
         run = ch.Findings.from_dict(saved.get("run_findings") if isinstance(saved, dict) else None)
         server = ch.ServerFigures.load(a.server_metrics) if a.server_metrics else ch.ServerFigures()
+        if a.server_log:
+            window = saved.get("window_utc") or {}
+            start, end = window.get("start"), window.get("end")
+            if not all(isinstance(v, (int, float)) for v in (start, end)):
+                raise ch.BadServerFigures(
+                    "the run file has no recorded run window: cut the server log to the run "
+                    "window and give the count with --server-metrics"
+                )
+            server = server.with_pool_timeouts(
+                ch.load_pool_timeouts_from_log(a.server_log, start=start, end=end)
+            )
     except (OSError, ValueError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return ch.EXIT_REFUSED
@@ -233,6 +300,20 @@ def run_from_file(a: argparse.Namespace) -> int:
 
 def _write_json(path: str, data: dict) -> None:
     Path(path).write_text(json.dumps(data, indent=2) + "\n")
+
+
+def _finite_positive(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("must be a finite number > 0")
+    return value
+
+
+def _finite_non_negative(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("must be a finite number >= 0")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -264,14 +345,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--target-url", help="staging server root, e.g. https://staging.example (required)"
     )
     t.add_argument(
-        "--duration", type=float, default=1800.0, help="steady-state seconds (PRD: 1800)"
+        "--catalog-size",
+        type=int,
+        choices=(1, 10),
+        help="the catalog size the staging instance serves (required for a run): at 10 the "
+        "all-databases search must be refused with the over-cap scope literal; at 1 every "
+        "refusal fails its class",
+    )
+    t.add_argument(
+        "--duration",
+        type=_finite_non_negative,
+        default=1800.0,
+        help="steady-state seconds (PRD: 1800)",
     )
     t.add_argument("--burst", type=int, default=20, help="simultaneous search-heavy requests")
     t.add_argument(
-        "--rate-per-minute", type=float, help="pace the steady state (default: full speed)"
+        "--rate-per-minute",
+        type=_finite_positive,
+        help="pace the steady state (a number > 0; default: full speed)",
     )
     t.add_argument(
-        "--expected-latency-ms", type=float, default=300.0, help="for the quota arithmetic only"
+        "--expected-latency-ms",
+        type=_finite_positive,
+        default=300.0,
+        help="for the quota arithmetic only",
     )
     t.add_argument(
         "--limit-burst", type=int, help="declared burst limit of this runner (default: anonymous)"
@@ -299,6 +396,13 @@ def build_parser() -> argparse.ArgumentParser:
         "(see above; read after the run; without it the verdict is NOT_ESTABLISHED)",
     )
     t.add_argument(
+        "--server-log",
+        metavar="FILE",
+        help="the staging server's JSON log covering the run: the harness counts its "
+        "`upstream_pool_timeout` events inside the recorded run window (+-60 s for clock "
+        "skew); no server record in the window = unknown, never zero",
+    )
+    t.add_argument(
         "--from-run",
         metavar="RUN_JSON",
         help="no new run: combine a saved --target-url --json report with --server-metrics",
@@ -311,8 +415,11 @@ def main() -> None:
     a = p.parse_args()
     if a.from_run is not None:
         sys.exit(run_from_file(a))
-    if a.target_url is None and a.server_metrics:
-        p.error("--server-metrics is for --target-url runs (in-process reads the server directly)")
+    if a.target_url is None and (a.server_metrics or a.server_log):
+        p.error(
+            "--server-metrics and --server-log are for --target-url runs (in-process reads the "
+            "server directly)"
+        )
     sys.exit(run_target(a) if a.target_url is not None else run_in_process(a))
 
 

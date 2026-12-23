@@ -225,7 +225,7 @@ timeouts, 50 concurrent requests, RSS < 256 MB):
 export UV_CACHE_DIR="$TMPDIR/uv-cache"
 uv run python scripts/perf/load_report.py --virtual --latencies-ms 20,100,200 --json capacity.json   # deterministic
 uv run python scripts/perf/load_report.py --latencies-ms 20,100 --catalog-sizes 1,10                 # real time, includes this machine's CPU
-uv run python scripts/perf/load_report.py --target-url https://<staging-host> --dry-run               # quota arithmetic only
+uv run python scripts/perf/load_report.py --target-url https://<staging-host> --catalog-size 1 --cold-only --dry-run  # quota arithmetic only
 ```
 
 In-process it drives the real tools against a mock upstream at concurrency 50, per tool
