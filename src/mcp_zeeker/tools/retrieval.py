@@ -316,6 +316,17 @@ async def query_table(
     if fragment_join_active and limit > 100:
         raise ToolError("invalid_filter_op: limit exceeds fragment-join cap of 100")
 
+    # R01: a parent URL that matched no parent (compile_filter dropped every
+    # filter) is an empty page — never an unfiltered read of the fragments.
+    if fragment_parent_meta is not None and parent_url_for_qhash is not None:
+        if not normalized_filters:
+            return Envelope.for_rows(
+                database=database,
+                table=table,
+                rows=[],
+                pagination=Pagination(next_cursor=None, truncated=False),
+            )
+
     # Step 7: column partition (D3-04 / D3-05). Default (columns is None) emits
     # the configured light set — `retrieved_content` MUST NOT appear on any row.
     # When the caller passes an explicit allow-list, any HEAVY_COLUMNS member is
