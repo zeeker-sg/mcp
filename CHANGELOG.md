@@ -180,12 +180,21 @@ route, below).
   unchanged (the table API never ranked by the index). Whether BM25's length normalisation
   over withheld text is acceptable is a data steward's decision; `date` is the setting that
   removes it. Migration note 11.
-  `docker-compose.yml` now passes `SEARCH_WITHHELD_TABLE_ORDER` and `SEARCH_RANKING` through
-  from the host `.env` (third review): before, neither could be set in the production
-  deployment, so there was no way to choose `date` or to go back to `legacy` without a new
-  image. An empty or blank `SEARCH_RANKING` now means "unset" (ranked with the owner token,
-  `legacy` without it); before, an empty value read as "not legacy" and selected the
-  owner-only SQL path. Surrounding spaces are dropped. `.env.example` documents both.
+  `docker-compose.yml` now passes `SEARCH_WITHHELD_TABLE_ORDER` through from the host `.env`
+  (third review): before, it could not be set in the production deployment. An image that
+  does not know the variable ignores it.
+  `SEARCH_RANKING` is not passed through yet (found in verification). Compose hands an unset
+  host variable to the container as an empty string, and the image pinned in the same file
+  reads an empty `SEARCH_RANKING` literally: neither `legacy` nor `bm25_rrf`, which would
+  turn fusion off with the owner token and select the owner-only SQL path without it. In
+  this code the setting can no longer select a ranking by accident: case and surrounding
+  spaces are ignored, and an empty, blank or unrecognised value reads as unset (ranked with
+  the owner token, `legacy` without it). Before, `""`, `LEGACY` or a typo all read as "not
+  legacy". **Release step:** add `SEARCH_RANKING: ${SEARCH_RANKING:-}` to
+  `docker-compose.yml` in the same commit that moves the image pin to a build containing
+  this change; `tests/test_r3_deploy_search_settings.py` fails if the line is added while
+  the pinned image still reads an empty value literally. Until then there is no
+  Compose-level way back to `legacy`.
   If the index gains any column that is not declared, or loses the title, the feed's search
   channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 
@@ -980,9 +989,17 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   recovered upstream was not read again and a caller was told the record does
   not exist. Zero rows with a zero, null or absent count, no token and no
   truncation is still a genuine miss (a null count is Datasette's own count
-  query timing out). `query_table` is unchanged: it passes the token and the
-  truncation flag to the caller, and on a continuation page zero rows with a
-  positive count is an ordinary last page.
+  query timing out). `query_table` applies the same rule to a
+  first page only (found in verification): with no cursor sent, no
+  continuation token and no truncation, the rows returned are handed to the
+  caller as the whole answer, so a row count above them is
+  `upstream_unavailable` (the server logs `query_table_inconsistent_answer`
+  with the database and table only). This is the route `fetch`'s ambiguity
+  error names. A page that carries a token or `truncated: true` reaches the
+  caller as before, and on a continuation page zero rows with a positive count
+  is still an ordinary last page. `next_url` without `next` counts as a
+  continuation token on all three paths. In 12 filtered first-page reads of
+  the public tables on 23 December every count equalled the rows returned.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one

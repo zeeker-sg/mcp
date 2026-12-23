@@ -138,6 +138,13 @@ def _blank(value: object) -> bool:
     return not isinstance(value, str) or not value.strip()
 
 
+def _page_marked_incomplete(result: dict) -> bool:
+    """True when `query_table` will itself tell the caller the page is not the
+    whole answer: it encodes a cursor from a truthy `next` and passes a truthy
+    `truncated` through. Mirrors those two reads exactly."""
+    return bool(result.get("next")) or bool(result.get("truncated", False))
+
+
 # D3-16: Tool description text. MUST end with config.TOOL_TRAILER (INJ-01 /
 # ANNO-02) and mention the rate-limit literal "20/burst, 60/minute, 5000/day"
 # (ANNO-03) and case-insensitivity of LIKE-family ops (QUERY-10).
@@ -669,6 +676,22 @@ async def query_table(
     upstream_rows = answer_rows(result)
     if upstream_rows is None:
         raise ToolError("upstream_unavailable: upstream call failed")
+    # Third review (verifier): a first page with no continuation token and no
+    # truncation is returned to the caller as the WHOLE answer (`next_cursor`
+    # null, `truncated` false). A row count above the rows returned
+    # contradicts that, so the page is an upstream failure (fixed literal;
+    # identifiers only in the log). Not on a continuation page, where the
+    # count is the whole filtered set and zero rows is an ordinary last page;
+    # not when the caller is told the page is incomplete anyway (a cursor or
+    # `truncated: true`), which is unchanged. A null count (Datasette's count query timed out,
+    # or `_nocount` on the passage route) says nothing.
+    if (
+        datasette_next is None
+        and not _page_marked_incomplete(result)
+        and answer_shows_more(result, len(upstream_rows))
+    ):
+        log.warning("query_table_inconsistent_answer", database=database, table=table)
+        raise_upstream_unavailable()
     # EVID-1: a row that cannot be cited fails the whole call explicitly —
     # never a timestamp-only citation, never a silently dropped row. Fixed
     # literal; the log binds identifiers only (INJ-05).

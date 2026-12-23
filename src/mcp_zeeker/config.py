@@ -2131,13 +2131,20 @@ REQUEST_BUDGET_FIELDS: tuple[str, ...] = (
 # Anonymous `?sql=` is 403 — anonymous deployments MUST stay on "legacy",
 # hence the token-conditional default below. Env var SEARCH_RANKING
 # overrides for operational tuning / staged rollout.
-# Third review: an empty or blank value means "unset". docker-compose.yml
-# passes a variable the host leaves unset as an empty string, and "" read
-# literally is "not legacy": it would send an anonymous deployment down the
-# owner-only SQL path. Surrounding spaces are dropped; the value is otherwise
-# taken as written.
-_RANKING_RAW: str = os.getenv("SEARCH_RANKING", "").strip()
-SEARCH_RANKING: str = _RANKING_RAW or ("bm25_rrf" if UPSTREAM_TOKEN else "legacy")
+# Third review: the value never selects a ranking by accident. Every reader
+# tests `!= "legacy"` or `== "bm25_rrf"`, so read literally an empty value (what
+# docker-compose.yml passes for a variable the host leaves unset), "LEGACY" or
+# a typo is "not legacy": it would send an anonymous deployment down the
+# owner-only SQL path and turn a rollback into its opposite. Case and
+# surrounding spaces are ignored, and anything that is not one of the three
+# names reads as unset (the token-conditional default).
+SEARCH_RANKING_MODES: tuple[str, ...] = ("legacy", "bm25", "bm25_rrf")
+_RANKING_RAW: str = os.getenv("SEARCH_RANKING", "").strip().lower()
+SEARCH_RANKING: str = (
+    _RANKING_RAW
+    if _RANKING_RAW in SEARCH_RANKING_MODES
+    else ("bm25_rrf" if UPSTREAM_TOKEN else "legacy")
+)
 
 
 def passage_search_enabled() -> bool:
