@@ -211,10 +211,13 @@ def test_empty_and_oversized_collection_lists_are_rejected() -> None:
     assert plan(collections=["guidance"] * MAX_COLLECTION_IDS)
 
 
-def test_both_selectors_are_rejected_but_an_empty_databases_is_not_a_selector() -> None:
+def test_both_selectors_are_rejected_including_an_empty_databases() -> None:
     assert _rejected(databases=["pdpc"], collections=["guidance"]) is ScopeProblem.BOTH_SELECTORS
-    # An empty `databases` has always meant "no database selector".
-    assert plan(databases=[], collections=["guidance"]) == plan(collections=["guidance"])
+    # PRD SRCH-1: any non-null `databases` with `collections` is two selectors.
+    assert _rejected(databases=[], collections=["guidance"]) is ScopeProblem.BOTH_SELECTORS
+    assert _rejected(databases=(), collections=["guidance"]) is ScopeProblem.BOTH_SELECTORS
+    # Without `collections`, an empty `databases` still means the default scope.
+    assert plan(databases=[]) == plan()
 
 
 @pytest.mark.parametrize("bad", ["nope", "Guidance", "guidance ", "pdpc", "", "PDPC guidance"])
