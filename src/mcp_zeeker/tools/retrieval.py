@@ -89,6 +89,24 @@ from mcp_zeeker.tools._param_coercion import _coerce_json_list
 
 log = structlog.get_logger()
 
+# R07: a returned principle's companion fields — its provenance and caution.
+_PRINCIPLE_CONTEXT: tuple[str, ...] = ("source", "caution")
+
+
+def _principle_context_columns(database: str, table: str, heavy: list[str]) -> tuple[str, ...]:
+    """The companion columns every returned `key_principle` must carry, or ()
+    when this call returns no principle."""
+    if (database, table) == ("zeeker-judgements", "citation_principles") and (
+        "key_principle" in heavy
+    ):
+        return _PRINCIPLE_CONTEXT
+    return ()
+
+
+def _blank(value: object) -> bool:
+    return value is None or not str(value).strip()
+
+
 # D3-16: Tool description text. MUST end with config.TOOL_TRAILER (INJ-01 /
 # ANNO-02) and mention the rate-limit literal "20/burst, 60/minute, 5000/day"
 # (ANNO-03) and case-insensitivity of LIKE-family ops (QUERY-10).
@@ -356,14 +374,15 @@ async def query_table(
 
     # Keep the stored provenance and warning beside any requested principle,
     # including narrow projections. Never bypass column visibility.
-    if (database, table) == ("zeeker-judgements", "citation_principles") and (
-        "key_principle" in heavy_to_emit
-    ):
-        light_to_emit.extend(
-            col
-            for col in ("source", "caution")
-            if col in visible and col not in light_to_emit
-        )
+    principle_context = _principle_context_columns(database, table, heavy_to_emit)
+    if principle_context:
+        # R07: a principle is never returned without both its `source` and
+        # its `caution`. A companion column that is not public fails the call
+        # before any table-rows request (fixed literal).
+        if not set(principle_context) <= visible:
+            log.warning("query_table_principle_context_missing", database=database, table=table)
+            raise_upstream_unavailable()
+        light_to_emit.extend(col for col in principle_context if col not in light_to_emit)
 
     # Step 7.7 (D6.1-02 / Finding #2): transparent citation-column augmentation.
     # When the caller narrows `columns=` past a template-referenced placeholder
@@ -574,6 +593,13 @@ async def query_table(
     # literal; the log binds identifiers only (INJ-05).
     if any(citation_locator_missing(database, table, r) for r in upstream_rows):
         log.warning("query_table_uncitable_row", database=database, table=table)
+        raise_upstream_unavailable()
+    # R07: every returned principle carries a present, non-blank `source` and
+    # `caution`; a row missing either fails the call (fixed literal).
+    if principle_context and any(
+        _blank(r.get(col)) for r in upstream_rows for col in principle_context
+    ):
+        log.warning("query_table_principle_context_missing", database=database, table=table)
         raise_upstream_unavailable()
     reshaped: list[dict] = []
     for upstream_row in upstream_rows:
