@@ -1138,6 +1138,8 @@ class Suite:
     notes: list[str] = field(default_factory=list)
     # The classes asked for: the verdict checks that each ran at every size and latency.
     requested_classes: list[str] = field(default_factory=list)
+    # The size of the mixed workload asked for (calls per size/latency/ranking).
+    mixed_calls: int = 100
 
 
 async def run_suite(
@@ -1155,6 +1157,7 @@ async def run_suite(
 ) -> Suite:
     suite = Suite(mode, concurrency, list(latencies_ms), list(catalog_sizes))
     suite.requested_classes = [c.name for c in classes]
+    suite.mixed_calls = mixed_calls
     say = progress or (lambda _m: None)
     for size in catalog_sizes:
         grown, _ = grow_catalog(config.CATALOG, size)

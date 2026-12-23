@@ -1173,3 +1173,27 @@ def test_the_cli_default_run_is_the_full_grid() -> None:
     suite.mixed.append(None)  # type: ignore[arg-type]  # a mixed workload ran (mixed_calls > 0)
     assert a.mixed_calls > 0 and a.classes is None
     assert rep.coverage_gaps(suite, up_to_ms=a.gate_up_to_ms) == []
+    assert a.mixed_calls >= rep.GATE_MIXED_CALLS
+
+
+@pytest.mark.parametrize("calls", [1, 10, 99])
+def test_a_token_mixed_workload_is_diagnostic(calls) -> None:
+    """Invariant: the mixed workload counts toward the gate only at its full
+    size (the CLI default, 100 calls); a token mix (`--mixed-calls 1`) is a
+    smaller run than the gate, DIAGNOSTIC, never PASS."""
+    suite = _suite()
+    suite.mixed_calls = calls
+    status, why = rep.overall(suite)
+    assert status == "DIAGNOSTIC", why
+    assert any("mixed workload" in w for w in why), why
+    suite.mixed_calls = rep.GATE_MIXED_CALLS
+    assert rep.overall(suite) == ("PASS", [])
+
+
+def test_run_suite_records_the_mixed_workload_size() -> None:
+    """The suite remembers how many mixed calls it was asked for."""
+    lt = [c for c in cap.tool_classes(rankings=()) if c.name == "list_databases"]
+    suite = cap.run_suite_virtual(
+        lt, latencies_ms=[0.0], catalog_sizes=[1], concurrency=2, mixed_calls=3
+    )
+    assert suite.mixed_calls == 3
