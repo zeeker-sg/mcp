@@ -71,7 +71,10 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
   never a name. A declared table (or a passage backing table) that
   upstream marks hidden counts as missing: access is already closed, and the
-  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
+  check says so. The internal join keys a route reads (the parent key and the
+  fragment link of every parent join and passage route) are checked too and
+  count under `missing_columns`: removing one closes passage search and the
+  parent join, and the check now says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
   per-kind counts and the fingerprint and exits non-zero on drift; the
   names are listed only with the local `--show-names` flag, which is
   refused when `GITHUB_ACTIONS` or `CI` is set (the job log is public).
