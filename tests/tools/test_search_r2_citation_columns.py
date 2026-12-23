@@ -42,6 +42,13 @@ from tests.tools.test_guidance_citations import (
 
 _MODES = ["legacy", "bm25", "bm25_rrf"]
 _RANKED = ["bm25", "bm25_rrf"]
+# Value served in each column under test: it must never reach a response once
+# that column is not public.
+_CANARY = {
+    "published_date": "DATECANARY7f3a",
+    "organisation": "ORGCANARY7f3a",
+    "pdf_url": "https://www.pdpc.gov.sg/files/decision-PDFCANARY7f3a.pdf",
+}
 
 # (table, an OPTIONAL citation input of that table, ranking mode, channels
 # still searched once the column is not public).
@@ -78,19 +85,24 @@ def _install(httpx_mock: pytest_httpx.HTTPXMock, mode: str, summary: dict) -> No
     """An upstream that returns every column of its rows, whatever was asked
     for — so only the REQUEST shows what the server named."""
     httpx_mock.add_response(url=_db_url("pdpc"), json=summary, is_reusable=True)
-    row = _checklist_row()
+    row = {**_checklist_row(), "published_date": _CANARY["published_date"]}
+    decision = {
+        **_ENFORCEMENT_ROW,
+        "organisation": _CANARY["organisation"],
+        "pdf_url": _CANARY["pdf_url"],
+    }
     if mode == "legacy":
         _install_legacy_tables(
             httpx_mock,
-            {"guidance_by_topic": [row], "enforcement_decisions": [_ENFORCEMENT_ROW]},
+            {"guidance_by_topic": [row], "enforcement_decisions": [decision]},
         )
     else:
         _install_sql_callback(
             httpx_mock,
             {
                 "guidance_by_topic_fts": [_sql_row(row)],
-                "enforcement_decisions_fts": [_sql_row(_ENFORCEMENT_ROW)],
-                "enforcement_decisions_fragments_fts": [_sql_row(_ENFORCEMENT_ROW)],
+                "enforcement_decisions_fts": [_sql_row(decision)],
+                "enforcement_decisions_fragments_fts": [_sql_row(decision)],
             },
         )
 
@@ -155,8 +167,7 @@ async def test_hidden_optional_citation_input_is_not_requested(
     # The row is still served and cited by its locator.
     hits = [r for r in envelope.data if r["table"] == table]
     assert hits and all(h["url"] for h in hits)
-    hidden_value = (_checklist_row() if table == "guidance_by_topic" else _ENFORCEMENT_ROW)[column]
-    assert all(hidden_value not in h["_citation"] for h in hits)
+    assert _CANARY[column] not in envelope.model_dump_json()
 
 
 @pytest.mark.parametrize(("table", "column", "mode", "channels"), _OPTIONAL, ids=_OPTIONAL_IDS)
@@ -195,6 +206,7 @@ async def test_hidden_and_nonexistent_citation_input_send_the_same_requests(
     assert _requests(httpx_mock) == missing_requests
     assert hidden.data == missing.data
     assert hidden.pagination == missing.pagination
+    assert _CANARY[column] not in hidden.model_dump_json() + missing.model_dump_json()
 
 
 @pytest.mark.parametrize("mode", _MODES)
@@ -214,7 +226,7 @@ async def test_public_citation_inputs_are_still_requested(
     for r in _targets(httpx_mock, "enforcement_decisions"):
         assert _names(r, "enforcement_decisions", "organisation")
     hit = next(r for r in envelope.data if r["table"] == "enforcement_decisions")
-    assert _ENFORCEMENT_ROW["organisation"] in hit["_citation"]
+    assert _CANARY["organisation"] in hit["_citation"]
 
 
 # ---------------------------------------------------------------------------
@@ -255,6 +267,7 @@ async def test_locator_not_public_is_skipped_even_when_the_preview_url_resolves(
     assert [r["table"] for r in envelope.data] == ["guidance_by_topic"]
     assert "pdpc.enforcement_decisions" not in envelope.pagination.upstream_total_hits
     assert envelope.data[0]["url"] == _CHECKLIST_URL
+    assert _CANARY["pdf_url"] not in envelope.model_dump_json()
 
 
 def test_resolver_requires_the_declared_locator(monkeypatch: pytest.MonkeyPatch) -> None:
