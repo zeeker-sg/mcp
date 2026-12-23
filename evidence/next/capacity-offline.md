@@ -436,13 +436,13 @@ from a list of 100,000 calls and crashed at call 100,001 — about a third of th
 30-minute, 50-worker run at 300 ms — before the burst and the report.
 
 1. Restart the staging server; add `--dry-run` to the step-3 command, e.g.
-   `uv run python scripts/perf/load_report.py --target-url https://<staging> --catalog-size 1 --duration 1800 --concurrency 50 --burst 20 --limit-burst 50 --limit-per-minute 12000 --limit-per-day 400000 --dry-run`
+   `uv run python scripts/perf/load_report.py --target-url https://<staging> --catalog-size 1 --duration 1800 --concurrency 50 --burst 20 --limit-burst 200 --limit-per-minute 20000 --limit-per-day 1000000 --dry-run`
    (prints the quota arithmetic; refuses production and unmarked hosts, and plans the declared
    limits cannot carry — with the default anonymous limits the gate plan is refused, exit 2).
 2. Cold only, after a restart, if wanted separately: `... --cold-only --catalog-size 1 --fresh-server --json cold.json`
    (`DIAGNOSTIC`, exit 4).
 3. The gate run, once per catalog size, right after a restart: `... --catalog-size 1` (then `10`) `--duration 1800 --concurrency 50
-   --burst 20 --fresh-server --limit-burst 50 --limit-per-minute 12000 --limit-per-day 400000 --json run.json`
+   --burst 20 --fresh-server --limit-burst 200 --limit-per-minute 20000 --limit-per-day 1000000 --json run.json`
    against an instance that gives the runner its own allowance (declare that allowance; these
    `--limit-*` values are an example that carries the plan). Declare `--limit-per-day` with
    headroom over the printed estimate: reaching it stops the run (`INVALID`), as does one HTTP 429.

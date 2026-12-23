@@ -1132,3 +1132,22 @@ def test_a_subset_with_a_failing_class_stays_fail() -> None:
     assert any(w.startswith("diagnostic only") for w in why), why
     md = rep.render_markdown(_suite(sizes=(1,), failing="describe_table"))
     assert "## Verdict: FAIL" in md
+
+
+def test_the_cli_default_run_is_the_full_grid() -> None:
+    """Invariant: a bare in-process run (the parser's defaults) covers the full
+    grid, so its verdict can still be PASS; only a narrower run is DIAGNOSTIC."""
+    from scripts.perf import load_report
+
+    a = load_report.build_parser().parse_args([])
+    suite = cap.Suite(
+        "virtual",
+        a.concurrency,
+        [float(v) for v in a.latencies_ms.split(",")],
+        [int(v) for v in a.catalog_sizes.split(",")],
+    )
+    rankings = tuple(a.rankings.split(","))
+    suite.requested_classes = [c.name for c in cap.tool_classes(rankings=rankings)]
+    suite.mixed.append(None)  # type: ignore[arg-type]  # a mixed workload ran (mixed_calls > 0)
+    assert a.mixed_calls > 0 and a.classes is None
+    assert rep.coverage_gaps(suite, up_to_ms=a.gate_up_to_ms) == []
