@@ -594,12 +594,24 @@ def test_real_fts5_hostile_queries_never_match_the_summary(hostile: str, escaped
         rows = con.execute(sql, params).fetchall()
     except sqlite3.OperationalError:
         return  # a syntax error matches nothing; upstream answers 400
-    urls = {r["source_url"] for r in rows}
-    # Row 1 and row 3 carry the canary ONLY in their summary.
-    assert "https://x.test/1" not in urls or "zzz" in hostile
-    assert "https://x.test/3" not in urls
-    for r in rows:
-        assert r["_total"] <= 2
-    if "https://x.test/1" in urls:
-        # Only reachable through an OR / NOT branch that row 1's TITLE satisfies.
-        assert escaped is False or "NOT" in hostile or "OR" in hostile
+    # Rows 1 and 3 carry the canary ONLY in their summary; nothing in any
+    # title matches the other words used. Only the title row can come back.
+    assert {r["source_url"] for r in rows} <= {"https://x.test/2"}
+    assert all(r["_total"] == 1 for r in rows)
+
+
+def test_real_fts5_hostile_queries_would_reach_the_summary_on_the_whole_index() -> None:
+    """The control for the test above: the same queries, matched against the
+    whole index (what the search did before), DO return summary-only rows —
+    so the column-qualified MATCH is what keeps them out."""
+    con = _newsroom_db()
+    leaked = 0
+    for hostile in HOSTILE:
+        try:
+            rows = con.execute(
+                "SELECT rowid FROM mlaw_news_fts WHERE mlaw_news_fts MATCH ?", (hostile,)
+            ).fetchall()
+        except sqlite3.OperationalError:
+            continue
+        leaked += bool({r["rowid"] for r in rows} & {1, 3})
+    assert leaked >= 8
