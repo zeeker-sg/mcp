@@ -224,7 +224,8 @@ def _plan_for(databases: list[str] | None, collections: list[str] | None) -> Sea
             databases=databases,
             collections=collections,
             allowed_databases=config.ALLOWED_DATABASES,
-            passages=config.SEARCH_RANKING != "legacy",
+            # Same decision the collection directory shows (CAT-2).
+            passages=config.passage_search_enabled(),
             max_targets=config.SEARCH_MAX_PLAN_TARGETS,
             denylist=config.SEARCH_DENYLIST_PATTERNS,
         )
