@@ -49,6 +49,9 @@ VALUE = "ZZ-MRK-VALUE-Q7"
 MARKERS = ("mrk_q7", "MRK-VALUE-Q7")
 
 JUDGMENT_URL = "https://www.elitigation.sg/gd/s/2026_SGDC_136"
+# The URL the captured parent-lookup fixture stores: the fragment join answers
+# only the parent whose stored URL is the one requested (review 2, R01).
+FRAGMENT_PARENT_URL = "https://www.elitigation.sg/gd/s/2026_SGFC_46"
 
 
 def _with_markers(meta: dict, db: str) -> dict:
@@ -216,7 +219,7 @@ CLEAN_CALLS: list[tuple[str, dict]] = [
         {
             "database": "zeeker-judgements",
             "table": "judgments_fragments",
-            "filters": [{"column": "source_url", "op": "exact", "value": JUDGMENT_URL}],
+            "filters": [{"column": "source_url", "op": "exact", "value": FRAGMENT_PARENT_URL}],
         },
     ),
     (
