@@ -218,6 +218,27 @@ async def test_rank_tie_keeps_the_primary_record(monkeypatch) -> None:
     ]
 
 
+async def test_rank_tie_serves_the_record_copy_not_the_passage_copy(monkeypatch) -> None:
+    """Same tie, told apart by content: the record and its passage both rank
+    first in their lists, and the row served is the record's own."""
+    monkeypatch.setattr(config, "SEARCH_RANKING", "bm25")
+    upstream = _upstream(passage_urls=[])
+    record = _row(upstream, "zeeker-judgements", "judgments", "source_url", JUDGMENT)
+    record["case_name"] = "Record copy"
+    passage = _row(upstream, "zeeker-judgements", "judgments", "source_url", JUDGMENT)
+    passage["case_name"] = "Passage copy"
+    upstream.set_rows("zeeker-judgements", "judgments", RECORD, [record])
+    upstream.set_rows("zeeker-judgements", "judgments", PASSAGE, [passage])
+    async with catalog_env(upstream) as env:
+        result = await _search(env, limit=20)
+    titles = [
+        r["title"]
+        for r in result.structured_content["data"]
+        if (r["table"], r["url"]) == ("judgments", JUDGMENT)
+    ]
+    assert titles == ["Record copy"]
+
+
 async def test_two_records_of_one_list_sharing_a_url_are_not_folded(monkeypatch) -> None:
     """Folding is across a record list and its own passage list only: two
     guidance rows with one URL are still two records."""
