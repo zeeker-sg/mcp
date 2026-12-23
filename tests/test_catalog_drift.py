@@ -220,3 +220,21 @@ async def test_metadata_cache_is_not_a_visibility_gate(monkeypatch) -> None:
         res = await client.call_tool("list_tables", {"database": _DB})
     names = [r["name"] for r in res.structured_content["data"]]
     assert "zz_meta_only" not in names
+
+
+def test_compute_drift_reports_a_match_field_that_left_the_index() -> None:
+    """EVID-1 (review comment 3): the newsroom record channel matches on
+    `title` only. If upstream rebuilds an index without `title`, the channel
+    closes at runtime (it would otherwise match nothing, or only withheld
+    text); the daily check must report it as a missing index, not stay quiet
+    because the remaining columns are still inside the declared fields."""
+    payload = copy.deepcopy(_load(FIXTURES / "database_metadata" / "sg-gov-newsrooms.json"))
+    clean = compute_drift(config.CATALOG, "sg-gov-newsrooms", payload["tables"], hidden_columns_for)
+    assert not clean
+    for t in payload["tables"]:
+        if t["name"] == "mlaw_news_fts":
+            t["columns"].remove("title")
+    drift = compute_drift(config.CATALOG, "sg-gov-newsrooms", payload["tables"], hidden_columns_for)
+    assert bool(drift)
+    assert drift.missing_indexes == ("mlaw_news:record",)
+    assert drift.unconfined_indexes == ()

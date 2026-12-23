@@ -255,9 +255,11 @@ publishers' terms say "All rights reserved"). Until a data steward resolves it, 
 response for that database — row `license`, `provenance.license`, `list_databases` and
 `_policy` — carries `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
 rights are granted"` with `license_url: null` (never `""`), whatever the upstream metadata says, cold cache or
-warm. The text policy is `process-only`, and the feeds' summaries are not shown by default
-(not in the default `query_table` projection, `null` in the search preview, no
-`match_context`).
+warm. The text policy is `process-only`, and the feeds' `summary` and `content_text` are
+withheld on every route: `query_table`, `fetch`, `describe_table` and search never return
+them (naming one is `unknown_column`, as for a column that does not exist), the search
+preview `summary` is `null` with no `match_context`, and search matches release titles
+only.
 
 ## `retrieved_content` — Heavy Text Separation
 

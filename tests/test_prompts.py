@@ -374,6 +374,20 @@ def test_cookies_prompt_identifies_a_row_by_lookup_or_exact_filter_then_compares
     assert "full row" not in text
 
 
+def test_cookies_prompt_compares_rows_on_the_lookup_route_too():
+    """Verifier V2 (review 16). For a cookie the hit's `lookup` is itself an `exact`
+    `query_table` filter on `source_url` (cookies.source_url is not unique), so it can
+    return several rows. The identity check must cover BOTH routes, not only the
+    fallback: the sentence that says to compare must not be the `Otherwise` branch."""
+    step = COOKIES_INSTRUCTIONS.partition("\n4. ")[2].partition("\n\n")[0]
+    sentences = [s.strip() for s in step.replace(";", ".").split(". ") if s.strip()]
+    compare = [s for s in sentences if "compare" in s.lower()]
+    assert compare, step
+    for s in compare:
+        assert not s.lower().startswith("otherwise"), s
+        assert "either way" in s.lower(), s
+
+
 def test_cookies_prompt_keeps_citation_and_candidate_rules():
     assert "Cite the row's `source_url`" in COOKIES_INSTRUCTIONS
     assert "candidates to inspect, not confirmed answers" in COOKIES_INSTRUCTIONS

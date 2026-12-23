@@ -397,3 +397,32 @@ def test_lookup_of_a_table_without_a_public_locator_names_no_column() -> None:
     labels = table_labels("pdpc", "guidance_by_topic", public)
     assert labels.route is LookupRoute.PUBLISHER
     assert "page_url" not in str(labels.lookup("https://example.test/x"))
+
+
+def test_judgment_issues_preview_no_longer_carries_the_holding() -> None:
+    """The one reviewed override that names a heavy field: the
+    `sg-law-cookies.judgment_issues` preview maps `summary` to `holding`.
+    Under the heavy-field policy it resolves to `summary: null` (before this
+    fix the search preview returned the holding text in every mode). Title
+    and locator are unaffected, so the table is still searched."""
+    from mcp_zeeker.core.search import resolve_preview_columns
+
+    assert config.SEARCH_PREVIEW_OVERRIDES["sg-law-cookies.judgment_issues"]["summary"] == (
+        "holding"
+    )
+    assert "holding" in config.HEAVY_COLUMNS
+    columns = {
+        "id",
+        "judgment_id",
+        "citation",
+        "court",
+        "issue_index",
+        "question",
+        "holding",
+        "reasoning",
+        "concepts",
+        "date",
+        "source_url",
+    } - config.HIDDEN_COLUMNS.get("sg-law-cookies.judgment_issues", set())
+    preview = resolve_preview_columns("sg-law-cookies", "judgment_issues", columns)
+    assert preview == {"title": "question", "date": "date", "summary": None, "url": "source_url"}

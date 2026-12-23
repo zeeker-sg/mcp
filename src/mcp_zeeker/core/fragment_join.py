@@ -67,6 +67,7 @@ from mcp_zeeker.core.datasette_client import (
     UpstreamCallFailed,  # noqa: F401 — re-exported for handler-side except-bubble symmetry
 )
 from mcp_zeeker.core.filter_compiler import Filter
+from mcp_zeeker.core.upstream_answer import answer_rows
 
 log = structlog.get_logger()
 
@@ -363,7 +364,11 @@ async def compile_filter(
             resp = await DatasetteClient.current().get_table_rows(
                 database, parent_table, call1_params
             )
-            rows = resp.get("rows") or []
+            # SRCH-2: an error payload or wrong-shaped body is an upstream
+            # failure — never "no such parent", never negatively cached.
+            rows = answer_rows(resp)
+            if rows is None:
+                raise UpstreamCallFailed("unexpected upstream shape")
 
             if not rows:
                 # Negative cache (inline set — lock held). Repeat queries with
