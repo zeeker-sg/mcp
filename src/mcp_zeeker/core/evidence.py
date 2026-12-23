@@ -16,7 +16,14 @@ retrieve or verify it:
     lookup          how to retrieve this record with a public tool:
                       {"tool": "fetch", "arguments": {database, table, url}}
                         only where the table's URL is a reviewed unique key
-                        and fetch is open right now;
+                        and fetch is open right now. Such a lookup also
+                        carries `if_ambiguous`: {"tool": "query_table",
+                        "arguments": {database, table, filters: [locator
+                        exact url, + the hit's own title / date columns
+                        exact]}} (R03) — public columns only, values copied
+                        from the hit — the route that selects this record
+                        when its URL turns out to be shared (fetch then
+                        fails rather than return another record);
                       {"tool": "query_table", "arguments": {database, table,
                         filters: [{column: <locator>, op: "exact", value}]}}
                         otherwise — it returns every row sharing that source
@@ -26,7 +33,8 @@ retrieve or verify it:
 Everything is derived from the catalog declaration of the row's table and
 the plan target that produced it, plus the resolver's view of the table in
 the search's own discovery snapshot. No upstream request, no upstream text:
-the only value copied from the row is its own `url` (its citation locator).
+the only values copied from the row are its own `url` (its citation locator)
+and, inside `if_ambiguous`, its own public `title` and `date` values.
 Legacy responses never call this module.
 """
 
@@ -38,6 +46,7 @@ from enum import StrEnum
 from mcp_zeeker import config
 from mcp_zeeker.core.catalog import Operation
 from mcp_zeeker.core.config_lookup import PublicTable
+from mcp_zeeker.core.search import resolve_preview_columns
 
 # The keys a coverage-enabled search row gains, in emission order.
 LABEL_KEYS: tuple[str, ...] = (
@@ -66,17 +75,35 @@ class TableLabels:
     text_policy: str
     route: LookupRoute
     locator: str | None
+    # R03: (hit field, public column) pairs that narrow a shared URL to one
+    # record; set only on a FETCH route whose table permits query_table.
+    disambiguators: tuple[tuple[str, str], ...] | None = None
 
-    def lookup(self, url: object) -> dict:
+    def lookup(self, url: object, row: dict | None = None) -> dict:
         if not isinstance(url, str) or not url:
             # Unreachable for an emitted row (a row without its locator
             # fails its target), kept total for safety.
             return {"publisher_url": None}
         if self.route is LookupRoute.FETCH:
-            return {
+            out: dict = {
                 "tool": "fetch",
                 "arguments": {"database": self.database, "table": self.table, "url": url},
             }
+            if self.disambiguators is not None:
+                filters = [{"column": self.locator, "op": "exact", "value": url}]
+                for field, column in self.disambiguators:
+                    value = (row or {}).get(field)
+                    if _filter_value(value):
+                        filters.append({"column": column, "op": "exact", "value": value})
+                out["if_ambiguous"] = {
+                    "tool": "query_table",
+                    "arguments": {
+                        "database": self.database,
+                        "table": self.table,
+                        "filters": filters,
+                    },
+                }
+            return out
         if self.route is LookupRoute.QUERY_TABLE:
             return {
                 "tool": "query_table",
@@ -111,6 +138,23 @@ def table_labels(database: str, table: str, public: PublicTable | None) -> Table
         route = LookupRoute.QUERY_TABLE
     else:
         route = LookupRoute.PUBLISHER
+    disambiguators = None
+    if (
+        route is LookupRoute.FETCH
+        and public is not None
+        and locator in public.column_set
+        and public.permits(Operation.STRUCTURED_QUERY)
+    ):
+        # The hit's own title and date, through the same reviewed preview
+        # mapping search used to fill them (public columns only).
+        preview = resolve_preview_columns(database, table, set(public.column_set)) or {}
+        disambiguators = tuple(
+            (field, column)
+            for field in ("title", "date")
+            if (column := preview.get(field)) is not None
+            and column in public.column_set
+            and column != locator
+        )
     return TableLabels(
         database=database,
         table=table,
@@ -119,7 +163,17 @@ def table_labels(database: str, table: str, public: PublicTable | None) -> Table
         text_policy=decl.text_policy,
         route=route,
         locator=locator,
+        disambiguators=disambiguators,
     )
+
+
+def _filter_value(value: object) -> bool:
+    """A hit value usable as an exact filter: a non-blank string or a number."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    return isinstance(value, str) and bool(value.strip())
 
 
 def labelled_row(row: dict, collection: str, labels: TableLabels) -> dict:
@@ -130,5 +184,5 @@ def labelled_row(row: dict, collection: str, labels: TableLabels) -> dict:
         "source_type": labels.source_type,
         "summary_origin": labels.summary_origin,
         "text_policy": labels.text_policy,
-        "lookup": labels.lookup(row.get("url")),
+        "lookup": labels.lookup(row.get("url"), row),
     }

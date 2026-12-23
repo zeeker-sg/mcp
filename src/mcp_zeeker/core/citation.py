@@ -25,6 +25,7 @@ foundation here keeps the contract trivial to audit.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import string
 from collections import defaultdict
@@ -100,8 +101,10 @@ def locator_url_usable(value: object) -> bool:
     """True when `value` is a source locator a reader can follow (EVID-1).
 
     The rule, and nothing stricter: a `str` that starts with `http://` or
-    `https://` (any case) and has a non-empty host, with no whitespace in the
-    authority. Path, query and fragment are not inspected — real publisher
+    `https://` (any case) and has a well-formed authority: a non-empty host,
+    no whitespace, and a numeric port in 1–65535 when a `:` follows the host
+    (R18 — `:99999`, `:abc`, an empty `:` and `:0` are unusable). Path, query
+    and fragment are not inspected — real publisher
     links carry spaces there and must stay citable. The value is never
     normalised, stripped or re-encoded; callers emit it as stored.
 
@@ -116,10 +119,57 @@ def locator_url_usable(value: object) -> bool:
     authority = match.group(1)
     if not authority or any(ch.isspace() for ch in authority):
         return False
+    if not _authority_well_formed(authority):
+        return False
     try:
         return bool(urlsplit(value).hostname)
     except ValueError:
         return False
+
+
+def _authority_well_formed(authority: str) -> bool:
+    """R18: `[userinfo@]host[:port]` with a well-formed host and, when a `:`
+    follows the host, a numeric port in 1–65535 (no empty port, no `:0`).
+
+    The host is a bracketed IPv6 literal or dot-separated labels of letters,
+    digits, `-` and `_` (one trailing dot allowed). Userinfo is tolerated as
+    stored (a reader can still follow the link). Pure check, never a rewrite.
+    """
+    if "\\" in authority:
+        return False
+    hostport = authority.rpartition("@")[2]
+    if hostport.startswith("["):
+        end = hostport.find("]")
+        if end == -1:
+            return False
+        try:
+            ipaddress.IPv6Address(hostport[1:end])
+        except ValueError:
+            return False
+        rest = hostport[end + 1 :]
+        if rest == "":
+            return True
+        if not rest.startswith(":"):
+            return False
+        return _port_valid(rest[1:])
+    host, sep, port = hostport.partition(":")
+    if sep and not _port_valid(port):
+        return False
+    return _reg_name_valid(host)
+
+
+def _port_valid(port: str) -> bool:
+    return port.isascii() and port.isdigit() and 1 <= int(port) <= 65535
+
+
+def _reg_name_valid(host: str) -> bool:
+    if host.endswith("."):
+        host = host[:-1]
+    if not host:
+        return False
+    return all(
+        label and all(ch.isalnum() or ch in "-_" for ch in label) for label in host.split(".")
+    )
 
 
 def citation_locator_missing(database: str, table: str, row: dict) -> bool:
