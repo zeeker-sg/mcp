@@ -85,6 +85,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import math
 import os
@@ -220,7 +221,10 @@ def run_target(a: argparse.Namespace) -> int:
             )
             report.server = report.server.with_pool_timeouts(count)
         except ch.BadServerFigures as exc:
-            print(f"REFUSED: {exc}; the run's own findings follow", file=sys.stderr)
+            # A log that cannot be read, or a count given twice, leaves the count
+            # UNKNOWN: a hand-typed figure never survives a contradicting log.
+            report.server = dataclasses.replace(report.server, pool_timeouts=None)
+            print(f"REFUSED: {exc}; the pool-timeout count is unknown", file=sys.stderr)
     print(ch.render_http_markdown(report))
     status, reasons = report.verdict()
     if a.json:
@@ -363,7 +367,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="pace the steady state (a number > 0; default: full speed)",
     )
     t.add_argument(
-        "--expected-latency-ms", type=float, default=300.0, help="for the quota arithmetic only"
+        "--expected-latency-ms",
+        type=_finite_positive,
+        default=300.0,
+        help="for the quota arithmetic only",
     )
     t.add_argument(
         "--limit-burst", type=int, help="declared burst limit of this runner (default: anonymous)"

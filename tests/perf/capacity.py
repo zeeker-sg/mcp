@@ -270,15 +270,20 @@ SCOPE_CAPPED_AT_GROWTH = "search_all_databases"
 # The one refusal that is "by design": the server's fixed over-cap scope literal
 # (SRCH-1, `core/visibility.py`), read from the server, never copied.
 SCOPE_TOO_BROAD_TEXT = _INVALID_SCOPE_MESSAGES[ScopeProblem.TOO_BROAD]
+# The reviewed (1x) catalog, captured at import: the base every "x N" size is
+# grown from. Read here, not from `config.CATALOG` at call time, which a sized
+# environment has already replaced with the grown catalog.
+REVIEWED_CATALOG = config.CATALOG
 
 
-def plan_exceeds_cap(cls: ToolClass, multiplier: int) -> bool:
+def plan_exceeds_cap(cls: ToolClass, multiplier: int, *, base: Any = None) -> bool:
     """Whether the server's own planner rejects `cls`'s scope as too broad on
-    the catalog grown to `multiplier` (the same build the in-process and the
-    HTTP fixtures serve). Only a real over-cap plan makes a refusal expected."""
+    `base` (default: the reviewed catalog) grown to `multiplier`, the same build
+    the in-process and the HTTP fixtures serve. Only a real over-cap plan makes
+    a refusal expected."""
     if cls.kind != "search":
         return False
-    grown, _ = grow_catalog(config.CATALOG, multiplier)
+    grown, _ = grow_catalog(base if base is not None else REVIEWED_CATALOG, multiplier)
     values: dict[str, Any] = {"SEARCH_RANKING": cls.ranking} if cls.ranking else {}
     with patched_config(**values):
         passages = config.passage_search_enabled()
@@ -299,7 +304,7 @@ def plan_exceeds_cap(cls: ToolClass, multiplier: int) -> bool:
     return False
 
 
-def expected_refusal(cls: ToolClass, catalog_x: int | None) -> str | None:
+def expected_refusal(cls: ToolClass, catalog_x: int | None, *, base: Any = None) -> str | None:
     """The one refusal text that is by design for `cls` at catalog size
     `catalog_x`, or None (then EVERY refusal of `cls` is a failure).
 
@@ -311,7 +316,7 @@ def expected_refusal(cls: ToolClass, catalog_x: int | None) -> str | None:
         or catalog_x <= 1
         or cls.kind != "search"
         or cls.name.split("@")[0] != SCOPE_CAPPED_AT_GROWTH
-        or not plan_exceeds_cap(cls, catalog_x)
+        or not plan_exceeds_cap(cls, catalog_x, base=base)
     ):
         return None
     return SCOPE_TOO_BROAD_TEXT
@@ -328,14 +333,16 @@ def error_literal(text: str) -> str:
     return _REQUEST_ID_SUFFIX.sub("", _TOOL_ERROR_PREFIX.sub("", text, count=1), count=1)
 
 
-def is_refused_by_design(cls: ToolClass, raw: Raw | BaseException, catalog_x: int | None) -> bool:
+def is_refused_by_design(
+    cls: ToolClass, raw: Raw | BaseException, catalog_x: int | None, *, base: Any = None
+) -> bool:
     """THE shared scope-rejection rule of both capacity runners (in-process
     and HTTP): a response counts as "refused by design" only when it is the
     one expected refusal for this class at this catalog size, with exactly the
     expected text. Any other refusal (a blank query's `invalid_query`, any
     error at 1x, another scope literal, a capacity refusal, a transport error)
     is not exempt and is measured, so it fails its class."""
-    expected = expected_refusal(cls, catalog_x)
+    expected = expected_refusal(cls, catalog_x, base=base)
     if expected is None or not isinstance(raw, Raw) or raw.transport_error or not raw.is_error:
         return False
     return error_literal(raw.text) == expected
@@ -913,6 +920,7 @@ async def reference_stage(
     Gives the expected rows (from the warm call, validated), the upstream
     requests per call cold and warm, and the plan size of a search."""
     out: dict[str, dict] = {}
+    base = config.CATALOG  # before `sized_env` replaces it with the grown catalog
     for cls in classes:
         async with sized_env(multiplier, ranking=cls.ranking) as env:
             cold_res = await env.client.call_tool(cls.tool, cls.args, raise_on_error=False)
@@ -925,13 +933,13 @@ async def reference_stage(
             # One shared rule (`is_refused_by_design`): exempt only the expected
             # over-cap refusal, on BOTH calls. Anything else is a reference failure
             # (the problem names the error code only, never the query).
-            by_design = is_refused_by_design(cls, raw, multiplier) and is_refused_by_design(
-                cls, cold_raw, multiplier
-            )
+            by_design = is_refused_by_design(
+                cls, raw, multiplier, base=base
+            ) and is_refused_by_design(cls, cold_raw, multiplier, base=base)
             ref, problems = (None, []) if by_design else make_reference(cls, raw)
             if not by_design and raw.is_error:
                 problems = [f"the reference call was refused ({error_code(raw.text)})"]
-            elif not by_design and expected_refusal(cls, multiplier) is not None:
+            elif not by_design and expected_refusal(cls, multiplier, base=base) is not None:
                 ref, problems = None, ["expected the over-cap scope refusal, got an answer"]
             plan_targets = None
             if cls.kind == "search" and not raw.is_error and not by_design:

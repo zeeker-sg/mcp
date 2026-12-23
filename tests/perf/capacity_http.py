@@ -247,6 +247,13 @@ def plan_quota(
         or duration_s < 0
     ):
         raise BadRate("the steady-state duration must be a finite number of seconds >= 0")
+    if (
+        isinstance(expected_latency_ms, bool)
+        or not isinstance(expected_latency_ms, (int, float))
+        or not math.isfinite(expected_latency_ms)
+        or expected_latency_ms <= 0
+    ):
+        raise BadRate("the expected latency must be a finite number of milliseconds > 0")
     return QuotaPlan(
         concurrency,
         duration_s,
