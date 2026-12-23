@@ -137,8 +137,9 @@ _SODL_NAME: str = "Singapore Open Data Licence v1.0"
 # upstream table, column or index that is not declared here is
 # indistinguishable from one that does not exist; a search channel whose live
 # index holds an undeclared column is blocked. Drift is logged privately (counts
-# only — `catalog_drift`, CATALOG_DRIFT_FIELDS) and listed by name by
-# scripts/catalog_drift.py.
+# only — `catalog_drift`, CATALOG_DRIFT_FIELDS); scripts/catalog_drift.py
+# prints counts and a fingerprint, and names only with its local-only
+# --show-names flag (refused in CI).
 #
 # Review status: no data-steward approval has been recorded yet, so no
 # declaration names a reviewer. GRANDFATHERED = public at 3171d2f; PENDING =
@@ -1597,7 +1598,8 @@ SEARCH_OUTCOMES_FIELDS: tuple[str, ...] = (
 # PUB-1: the private `catalog_drift` event (core/database_summary_cache.py),
 # logged once per change of a database's drift fingerprint. COUNTS ONLY —
 # never a table, column or index name (an undeclared name is unreviewed
-# upstream data); scripts/catalog_drift.py lists the names for operators.
+# upstream data). scripts/catalog_drift.py prints the same counts and the
+# fingerprint; names only with its local-only --show-names flag (refused in CI).
 # Locked by tests/test_catalog_drift.py.
 CATALOG_DRIFT_FIELDS: tuple[str, ...] = (
     "database",

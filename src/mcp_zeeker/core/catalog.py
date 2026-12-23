@@ -670,7 +670,7 @@ class Drift:
     undeclared_columns: tuple[str, ...] = ()  # "table.column"
     unconfined_indexes: tuple[str, ...] = ()  # "table:record" / "table:passage"
     missing_tables: tuple[str, ...] = ()  # absent OR hidden upstream (unavailable)
-    missing_columns: tuple[str, ...] = ()  # "table.column"
+    missing_columns: tuple[str, ...] = ()  # "table.column" (fields and join keys)
     missing_indexes: tuple[str, ...] = ()  # "table:record" / "table:passage"
 
     def __bool__(self) -> bool:
@@ -765,12 +765,52 @@ def compute_drift(
                 missing_indexes.append(f"{decl.table}:passage")
             elif not channel_confined(idx, decl.passage_search.fields):
                 unconfined.append(f"{decl.table}:passage")
+    missing_columns.extend(_missing_join_keys(catalog, database, snap))
     return Drift(
         database=database,
         undeclared_tables=tuple(sorted(undeclared_tables)),
         undeclared_columns=tuple(sorted(undeclared_columns)),
         unconfined_indexes=tuple(sorted(unconfined)),
         missing_tables=tuple(sorted(missing_tables)),
-        missing_columns=tuple(sorted(missing_columns)),
+        missing_columns=tuple(sorted(set(missing_columns))),
         missing_indexes=tuple(sorted(missing_indexes)),
     )
+
+
+def join_key_columns(decl: TableDecl) -> tuple[tuple[str, str], ...]:
+    """`(table, column)` pairs that `decl`'s join routes read upstream and
+    that `problems()` does not require to be public fields: the parent
+    join's `parent_fk` (on the fragment), `parent_pk` and
+    `parent_match_order_by` (on the parent), and a passage route's `key` (on
+    the parent) and `link` (on the fragment). The runtime gate
+    (config_lookup.public_surface) closes the route when a key is absent;
+    the parent-match sort column is read by the join call itself."""
+    out: list[tuple[str, str]] = []
+    fr = decl.fragment_of
+    if fr is not None:
+        out += [
+            (decl.table, fr.parent_fk),
+            (fr.parent_table, fr.parent_pk),
+            (fr.parent_table, fr.parent_match_order_by),
+        ]
+    ps = decl.passage_search
+    if ps is not None:
+        out += [(decl.table, ps.key), (ps.fragment_table, ps.link)]
+    return tuple(out)
+
+
+def _missing_join_keys(catalog: Catalog, database: str, snap: dict[str, dict]) -> list[str]:
+    """R11: declared join keys absent upstream, as "table.column". A key on a
+    table that is absent or hidden is not listed: that table (or the channel
+    it backs) is already reported as unavailable."""
+    out: list[str] = []
+    for decl in catalog.tables_in(database):
+        if not decl.operations:
+            continue
+        for table, column in join_key_columns(decl):
+            info = snap.get(table)
+            if info is None or info["hidden"]:
+                continue
+            if column not in info["columns"]:
+                out.append(f"{table}.{column}")
+    return out
