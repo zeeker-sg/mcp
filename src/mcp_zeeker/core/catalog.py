@@ -671,15 +671,21 @@ def compute_drift(
 
 
 def join_key_columns(decl: TableDecl) -> tuple[tuple[str, str], ...]:
-    """`(table, column)` pairs that `decl`'s join routes read upstream but
-    that are not public fields: the parent join's `parent_fk` (on the
-    fragment) and `parent_pk` (on the parent), and a passage route's `key`
-    (on the parent) and `link` (on the fragment). The runtime gate
-    (config_lookup.public_surface) closes the route when one is absent."""
+    """`(table, column)` pairs that `decl`'s join routes read upstream and
+    that `problems()` does not require to be public fields: the parent
+    join's `parent_fk` (on the fragment), `parent_pk` and
+    `parent_match_order_by` (on the parent), and a passage route's `key` (on
+    the parent) and `link` (on the fragment). The runtime gate
+    (config_lookup.public_surface) closes the route when a key is absent;
+    the parent-match sort column is read by the join call itself."""
     out: list[tuple[str, str]] = []
     fr = decl.fragment_of
     if fr is not None:
-        out += [(decl.table, fr.parent_fk), (fr.parent_table, fr.parent_pk)]
+        out += [
+            (decl.table, fr.parent_fk),
+            (fr.parent_table, fr.parent_pk),
+            (fr.parent_table, fr.parent_match_order_by),
+        ]
     ps = decl.passage_search
     if ps is not None:
         out += [(decl.table, ps.key), (ps.fragment_table, ps.link)]

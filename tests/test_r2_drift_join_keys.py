@@ -192,6 +192,25 @@ def test_hidden_parent_table_with_its_key_present(route) -> None:
     assert f"{parent}.{key}" not in drift.missing_columns
 
 
+def _parent_routes() -> list[tuple[str, str, str]]:
+    return [
+        (t.database, t.fragment_of.parent_table, t.fragment_of.parent_match_order_by)
+        for t in config.CATALOG.tables
+        if t.fragment_of is not None and t.database in SNAPSHOT
+    ]
+
+
+@pytest.mark.parametrize("route", _parent_routes(), ids=lambda r: f"{r[0]}:{r[1]}")
+def test_missing_parent_match_sort_column_is_reported(route) -> None:
+    """The parent join sorts its parent lookup by `parent_match_order_by`.
+    No runtime gate closes the join when it is absent (the join call fails
+    upstream instead), so the class test above cannot see it: checked here,
+    and reported once even though it is also a declared parent field."""
+    db, parent, column = route
+    drift = _drift(db, _without(_snapshot_payload(db), (parent, column)))
+    assert drift.missing_columns == (f"{parent}.{column}",)
+
+
 @pytest.mark.parametrize("db", sorted({r[0] for r in _ROUTES}))
 def test_all_clear_is_unchanged(db: str) -> None:
     drift = _drift(db, _snapshot_payload(db)["tables"])
@@ -224,7 +243,7 @@ def test_script_default_output_counts_a_missing_key_without_naming_it(capsys, mo
     assert main([], transport=_transport_without_link()) == 1
     captured = capsys.readouterr()
     assert f"{_DB}: DRIFT (fingerprint " in captured.out
-    assert ": 1" in captured.out
+    assert "declared column or join key missing upstream: 1" in captured.out
     assert _LINK not in captured.out + captured.err
 
 
