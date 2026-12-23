@@ -51,7 +51,9 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
 - **Private drift reporting.** A successful summary refresh that finds drift
   logs one `catalog_drift` event per change of drift fingerprint: database,
   catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
-  never a name. `scripts/catalog_drift.py` (read-only, anonymous) prints the
+  never a name. A declared table (or a passage backing table) that
+  upstream marks hidden counts as missing: access is already closed, and the
+  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints the
   names and exits non-zero on drift; `.github/workflows/catalog-drift.yml`
   runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.

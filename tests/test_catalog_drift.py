@@ -144,9 +144,8 @@ def test_compute_drift_reports_a_declared_table_hidden_upstream() -> None:
     payload = _hide(_clean_payload(), "judgments")
     drift = compute_drift(config.CATALOG, _DB, payload["tables"], hidden_columns_for)
     assert bool(drift)
-    assert "judgments" in drift.missing_tables
-    # Hiding the parent closes its record and passage channels too.
-    assert {"judgments:record", "judgments:passage"} <= set(drift.missing_indexes)
+    # Reported like a missing table (its channels close with it).
+    assert drift.missing_tables == ("judgments",)
     assert drift.undeclared_tables == ()
 
 

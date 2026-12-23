@@ -566,7 +566,7 @@ class Drift:
     undeclared_tables: tuple[str, ...] = ()
     undeclared_columns: tuple[str, ...] = ()  # "table.column"
     unconfined_indexes: tuple[str, ...] = ()  # "table:record" / "table:passage"
-    missing_tables: tuple[str, ...] = ()
+    missing_tables: tuple[str, ...] = ()  # absent OR hidden upstream (unavailable)
     missing_columns: tuple[str, ...] = ()  # "table.column"
     missing_indexes: tuple[str, ...] = ()  # "table:record" / "table:passage"
 
@@ -634,7 +634,9 @@ def compute_drift(
         if not decl.operations:
             continue
         info = snap.get(decl.table)
-        if info is None:
+        # A declared table that upstream hides is unavailable exactly like a
+        # missing one: runtime access is already closed, the report says so.
+        if info is None or info["hidden"]:
             missing_tables.append(decl.table)
             continue
         permitted = set(decl.fields) | hidden_columns_for(database, decl.table)
@@ -650,7 +652,8 @@ def compute_drift(
                 unconfined.append(f"{decl.table}:record")
         if decl.passage_search is not None:
             frag = snap.get(decl.passage_search.fragment_table)
-            idx = frag["fts_columns"] if frag else None
+            # A hidden passage backing table closes the channel (unavailable).
+            idx = frag["fts_columns"] if frag and not frag["hidden"] else None
             if idx is None:
                 missing_indexes.append(f"{decl.table}:passage")
             elif not channel_confined(idx, decl.passage_search.fields):
