@@ -261,6 +261,22 @@ returns. Response shape is unchanged — no new key, no new null.
    after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
    ```
 
+   Second review (R06): the same holds when the answer contradicts its own
+   count. On the ranked (SQL) paths the count is repeated on every row and
+   is now checked on every row, not read from the first: rows that disagree,
+   or a row without a valid count, give an unknown count. And a non-empty
+   `next` continuation means more results exist: the search is `limited`,
+   and a count not larger than the rows returned is not reported.
+
+   ```text
+   ranked, two rows reporting 2 and 9:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   legacy, two rows, count 2, a continuation token:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   ```
+
 7. **Plain `bm25` returns a judgment once when both the judgment and one of
    its passages match.** The round-robin merge used to serve the record hit
    and the passage hit as two rows with the same URL (this was also the
@@ -277,6 +293,22 @@ returns. Response shape is unchanged — no new key, no new null.
    ```text
    before (bm25, limit=3): case note, judgment, judgment            (a second case note is cut off)
    after  (bm25, limit=3): case note, judgment, second case note
+   ```
+
+   Second review (R02): "its own parent record" is decided by the declared
+   parent key, not by the URL. Two records of one table can share a URL
+   (two `about_singapore_law` chapters on one page): when one matched as a
+   record and the other through a passage, the URL fold returned only the
+   first, as `complete` and not `limited`. The parent key is now read
+   privately on both paths (the record query selects it only while the
+   table's passage channel is open) and dropped before the response is
+   built; a hit without a usable key is never merged — there is no fallback
+   to the URL.
+
+   ```text
+   bm25, chapter A matches as a record, chapter B through a passage, one shared URL:
+   before: chapter A                       (coverage: complete, limited false)
+   after:  chapter A, chapter B            (coverage: complete, limited false)
    ```
 
 8. The `search` tool definition gains the optional input `include_coverage`
@@ -408,6 +440,16 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   `summary: null` in every ranking mode (before: the holding text). The
   issue is still searched and cited (`title` = `question`, `url` =
   `source_url`); no other route changes.
+- **Search citation inputs follow them too (second review, R10).** Search
+  names a column upstream (a SQL select list or a table-API `_col`) only
+  if it is one of the table's resolved public columns. A citation input
+  that is hidden or absent upstream is left out of the request and of the
+  citation; before, it was still requested (and dropped from the response),
+  so a column disappearing upstream failed the whole target. A declared
+  citation locator that is not public closes the table's search channels
+  before dispatch. Record, passage and index-warmer queries, all three
+  ranking modes; hidden and nonexistent send the same requests. Responses
+  are unchanged while every citation input is public.
 - **Operations follow upstream.** If upstream hides or drops a declared
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
@@ -434,12 +476,24 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
   never a name. A declared table (or a passage backing table) that
   upstream marks hidden counts as missing: access is already closed, and the
-  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
+  check says so. The internal join keys a route reads (the parent key and the
+  fragment link of every parent join and passage route) are checked too and
+  count under `missing_columns`: removing one closes passage search and the
+  parent join, and the check now says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
   per-kind counts and the fingerprint and exits non-zero on drift; the
   names are listed only with the local `--show-names` flag, which is
   refused when `GITHUB_ACTIONS` or `CI` is set (the job log is public).
   `.github/workflows/catalog-drift.yml` runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.
+- **Malformed column types take the fallback.** A `_zeeker_schemas.json`
+  body whose `column_definitions` is not a map of column name to type string
+  (for example the JSON text `[]`, a list of pairs, a non-string type, `null`
+  or a JSON string of JSON) is now a failed read: `describe_table` and
+  `query_table` answer with the fallback types (`config.COLUMN_TYPES`, else
+  `TEXT`) instead of an unmapped tool error. Likewise a `/-/metadata.json`
+  whose databases, tables, descriptions or licences have the wrong type is a
+  failed refresh (previous document, else the config descriptions and
+  licences) instead of being kept for the metadata TTL.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
   (public at 3171d2f), `pending` (only the PDPC guidance search opening,
   served in its metadata-only safe form) or `withdrawn`. No reviewer is
@@ -542,7 +596,26 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   whitespace. A placeholder (`unavailable`), a relative link, a host-less
   value or a non-string fails the call or the search target exactly as a
   blank locator does. Path, query and fragment are not inspected (a space in
-  the path is accepted) and the value is emitted as stored.
+  the path is accepted) and the value is emitted as stored. The authority
+  must also be well formed (review 2, R18): when a `:` follows the host the
+  port must be digits in 1–65535, so `:99999`, `:abc`, an empty `:` and `:0`
+  are unusable, as is a malformed host (`exa..mple`, a bad IPv6 literal).
+  Upper-case schemes, userinfo, IPv6 literals with a port and spaces in the
+  path stay usable.
+- The fragment parent join trusts a parent row only when it has a usable
+  stored ID (a non-blank string or an integer) and a usable stored locator
+  that is the URL requested (review 2, R01). A parent row with a missing,
+  blank or wrong-type ID, or a NULL, unusable or different URL, now fails
+  with `upstream_unavailable: upstream call failed` and is not cached, so a
+  corrected upstream is read on the next call; before, a missing ID was
+  cached as "no such parent" for the TTL. A negative answer is cached only
+  for the exact string looked up (a variant spelling that matched nothing no
+  longer hides the stored parent), and a parent URL that matched no parent
+  returns an empty page instead of reading the fragment table unfiltered.
+- `query_table` on `citation_principles` never returns a `key_principle`
+  without both its `source` and its `caution` (review 2, R07): if either
+  column is not public, or a returned row has it missing, blank or not text, the call
+  fails with `upstream_unavailable: upstream call failed`.
 - An HTTP 200 that is not a table answer — an upstream error payload
   (`"ok": false` or an `error`), or a missing, null or wrong-shaped `rows` —
   is an upstream failure on `query_table`, `fetch` and the fragment parent
