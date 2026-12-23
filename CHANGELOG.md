@@ -99,6 +99,9 @@ route, below).
   exact `query_table` filter on the table's citation locator (every row sharing it). Labels
   come from the catalog and the search plan, cost no upstream request, and contain no
   upstream text. See `docs/envelope.md` "Evidence labels on coverage rows".
+  The only row values a label copies are the row's own `url` (its citation locator) and,
+  inside a fetch lookup's `if_ambiguous`, its own `date` when that is a strict ISO-8601
+  calendar date or date-time (checked by shape and by parsing; migration note 8).
 - **Distinct evidence sharing a URL stays separate in `bm25_rrf`.** The fusion identity is
   now (table, URL) — a declared catalog fact, `RecordSearch.fusion_group`, by default the
   table itself. A passage still fuses into its own parent record; an exact score tie at one
@@ -111,9 +114,10 @@ route, below).
   `"<parent URL> at [<paragraph number>]"` (pinpoint omitted when missing) instead of a bare
   retrieval timestamp.
   "Lacks it" means the locator is not a usable link: a string starting with `http://` or
-  `https://` (any case) whose host has no whitespace. A blank, a placeholder
-  (`unavailable`), a relative link or a non-string all fail; path, query and fragment are
-  not inspected and the value is emitted as stored. The same check applies to the parent
+  `https://` (any case) whose host has no whitespace and whose authority is well formed
+  (port 1–65535, a valid host; review 2, R18 — see the PDPC guidance entry below). A blank,
+  a placeholder (`unavailable`), a relative link or a non-string all fail; path, query and
+  fragment are not inspected and the value is emitted as stored. The same check applies to the parent
   URL a passage is cited through. All 20 declared locators are URL columns (`source_url`,
   `decision_url`, `page_url`, `item_url`, `link`, `source_link`). There is no switch to
   relax it.
@@ -154,8 +158,10 @@ route, below).
    ```json
    {"title": "…", "url": "https://www.pdpc.gov.sg/…", "database": "pdpc", "table": "enforcement_decisions", "_citation": "…",
     "collection": "enforcement", "source_type": "enforcement_decision", "summary_origin": "unknown", "text_policy": "unreviewed",
-    "lookup": {"tool": "fetch", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "url": "https://www.pdpc.gov.sg/…"}}}
+    "lookup": {"tool": "fetch", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "url": "https://www.pdpc.gov.sg/…"},
+               "if_ambiguous": {"tool": "query_table", "arguments": {"database": "pdpc", "table": "enforcement_decisions", "filters": […]}}}}
    ```
+   (`if_ambiguous` on fetch routes only: migration note 8.)
 2. **`bm25_rrf` may return more rows per URL.** Before, a judgment, its case summary and its
    extracted issue at one URL collapsed into one row (whichever list ranked it best, scores
    summed). After, three rows, each with its own single-source score. Callers that
@@ -212,6 +218,37 @@ route, below).
    `tests/tools/test_newsroom_text_withheld.py` are what pin the title-only match. Whether
    any newsroom text may be served, and whether the summary may be matched on, is an open
    data-steward decision.
+8. **A unique URL lookup never returns another record as this one** (review 2, R03). On the
+   three tables whose URL is a declared one-row key (judgments, PDPC enforcement decisions,
+   Hansard reports), `fetch` with a URL that more than one record holds used to return the
+   first and log a warning. After, it fails with `invalid_query: more than one record has
+   this URL; read them with query_table using an exact filter on the table's URL column`.
+   No record in the current public data shares a URL on those tables, so this is a
+   defensive path. Other URL-keyed tables keep the first-row answer. On every table, only
+   rows stored at exactly the requested URL count: a returned row at another URL is never
+   served or counted (the server logs a counts-only `fetch_stray_rows` event), and if no
+   row is at exactly that URL the call fails with `upstream_unavailable: upstream call
+   failed` (before: the first row was served whatever URL it held). A coverage row whose
+   `lookup` is `fetch` gains `if_ambiguous` (additive): `{"tool": "query_table",
+   "arguments": {"database", "table", "filters": [<locator> exact <url>, <date column>
+   exact <date>]}}`, with the date filter only when the row's `date` is a strict ISO-8601
+   date or date-time. It never carries the title. It may return more than one record, all
+   at that URL and including the hit's own: compare the returned rows' title and date with
+   the hit. Before / after for a judgments hit:
+   `"lookup": {"tool": "fetch", "arguments": {…, "url": "https://www.elitigation.sg/gd/s/2026_SGHC_1"}}` →
+   `"lookup": {"tool": "fetch", "arguments": {…}, "if_ambiguous": {"tool": "query_table",
+   "arguments": {…, "filters": [{"column": "source_url", …}, {"column": "decision_date",
+   …}]}}}`. No frozen golden changes (none fetches an ambiguous URL).
+9. **The citation guard reads the fields the caller receives** (review 2, R04). Before, a row
+   whose locator column was hidden or absent from the public schema, but which upstream
+   returned anyway, passed the guard and was cited without it (`"PDPC guidance: … — "`).
+   After, `query_table` and `fetch` check the locator among the public field values the
+   `_citation` is rendered from, and fail such a row with `upstream_unavailable`.
+10. **A passage is cited only with its parent's stored URL** (review 2, R01). Before, a parent
+    row with an ID but a NULL URL produced `"<the caller's filter value> at [7]"`, and a
+    parent at a different URL was accepted and cached. After, the join validates the parent
+    row (see the PDPC guidance entry below) and the passage cites the URL the parent stores;
+    the caller's spelling of it never appears.
 
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 
@@ -754,7 +791,26 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   whitespace. A placeholder (`unavailable`), a relative link, a host-less
   value or a non-string fails the call or the search target exactly as a
   blank locator does. Path, query and fragment are not inspected (a space in
-  the path is accepted) and the value is emitted as stored.
+  the path is accepted) and the value is emitted as stored. The authority
+  must also be well formed (review 2, R18): when a `:` follows the host the
+  port must be digits in 1–65535, so `:99999`, `:abc`, an empty `:` and `:0`
+  are unusable, as is a malformed host (`exa..mple`, a bad IPv6 literal).
+  Upper-case schemes, userinfo, IPv6 literals with a port and spaces in the
+  path stay usable.
+- The fragment parent join trusts a parent row only when it has a usable
+  stored ID (a non-blank string or an integer) and a usable stored locator
+  that is the URL requested (review 2, R01). A parent row with a missing,
+  blank or wrong-type ID, or a NULL, unusable or different URL, now fails
+  with `upstream_unavailable: upstream call failed` and is not cached, so a
+  corrected upstream is read on the next call; before, a missing ID was
+  cached as "no such parent" for the TTL. A negative answer is cached only
+  for the exact string looked up (a variant spelling that matched nothing no
+  longer hides the stored parent), and a parent URL that matched no parent
+  returns an empty page instead of reading the fragment table unfiltered.
+- `query_table` on `citation_principles` never returns a `key_principle`
+  without both its `source` and its `caution` (review 2, R07): if either
+  column is not public, or a returned row has it missing, blank or not text, the call
+  fails with `upstream_unavailable: upstream call failed`.
 - An HTTP 200 that is not a table answer — an upstream error payload
   (`"ok": false` or an `error`), or a missing, null or wrong-shaped `rows` —
   is an upstream failure on `query_table`, `fetch` and the fragment parent
