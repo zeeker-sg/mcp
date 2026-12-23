@@ -58,7 +58,7 @@ Every message is a fixed literal. The ones a client is most likely to see:
 | `invalid_query: invalid argument value` | An argument fails its schema (type, range, enum) |
 | `invalid_filter_op: unsupported filter operator` | A filter `op` outside the supported set |
 | `invalid_cursor: cursor is malformed` | A `cursor` that fails its schema or does not decode |
-| `upstream_unavailable: upstream call failed` | Upstream Datasette failed (5xx, connection error or timeout) |
+| `upstream_unavailable: upstream call failed` | Upstream Datasette failed (5xx, connection error or timeout), or answered HTTP 200 with a body that is not a table answer or that contradicts itself (for example zero rows together with a positive row count, or one record at a unique URL together with a continuation token) |
 | `Tool call failed` | An unexpected server fault. No code: the 11 codes are a closed set, so treat this as retryable-unknown |
 
 `not_found` and `unsupported_table_for_fetch` name the `database.table` the caller asked
