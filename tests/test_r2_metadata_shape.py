@@ -66,6 +66,18 @@ def test_the_captured_production_document_is_accepted() -> None:
     assert DB in normalize_metadata(doc)
 
 
+def test_odd_entries_outside_the_served_databases_are_tolerated() -> None:
+    """Only what is looked up is checked: a list under the `*` defaults or
+    under a database the server does not serve does not fail the document
+    (a rejected document is re-fetched on every lookup)."""
+    from mcp_zeeker.core.metadata_cache import normalize_metadata
+
+    doc = _good()
+    doc["databases"]["*"] = {"tables": []}
+    doc["databases"]["zz-unserved"] = []
+    assert normalize_metadata(doc)[DB] == _good()["databases"][DB]
+
+
 @pytest.mark.parametrize("doc", BAD_DOCS.values(), ids=BAD_DOCS.keys())
 async def test_cold_malformed_document_is_not_cached(doc) -> None:
     calls: list[str] = []
