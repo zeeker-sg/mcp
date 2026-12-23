@@ -202,6 +202,24 @@ def test_a_blank_query_is_never_exempt_in_the_reference_stage(ranking, size) -> 
         assert entry["problems"] == ["the reference call was refused (invalid_query)"], c.name
 
 
+def test_the_cap_is_judged_on_the_reviewed_catalog_grown_once(monkeypatch) -> None:
+    """Invariant (R05): "the cap really is exceeded" is asked of the reviewed
+    catalog grown to the size, even inside a sized environment (whose
+    `config.CATALOG` is already the grown one): never of a catalog grown twice."""
+    seen: list[tuple[int, int]] = []
+    real = cap.grow_catalog
+
+    def spy(base, multiplier):
+        seen.append((len(base.tables), multiplier))
+        return real(base, multiplier)
+
+    monkeypatch.setattr(cap, "grow_catalog", spy)
+    alldb = _search("search_all_databases")
+    run_virtual(lambda: cap.reference_stage([alldb], 10, virtual_now))
+    reviewed = len(cap.REVIEWED_CATALOG.tables)
+    assert seen and all(n == reviewed for n, _ in seen), seen
+
+
 def test_a_by_design_flag_outside_the_over_cap_scope_fails_the_verdict() -> None:
     """Invariant (R05, defence in depth): the verdict exempts no refusal that is
     not the over-cap scope at a grown catalog, whatever the runner recorded."""
@@ -777,6 +795,55 @@ def test_the_cli_counts_the_server_log_in_the_recorded_window(
     assert code == expected_exit, out
     if expected_status:
         assert f"## Verdict: {expected_status}" in out.out
+
+
+@pytest.mark.parametrize("log", ["one event", "unreadable"])
+def test_a_live_run_never_keeps_a_hand_typed_zero_against_the_log(
+    monkeypatch, tmp_path, capsys, log
+) -> None:
+    """Invariant (R13): on a --target-url run, a log that contradicts a
+    hand-typed `pool_timeouts: 0` (or cannot be read) leaves the count unknown;
+    the run cannot PASS."""
+    from scripts.perf import load_report
+
+    server = TimedServer()
+    monkeypatch.setattr(ch, "_post", server)
+    report = run_virtual(
+        lambda: ch.run_http(
+            None, TARGET, _cold_plan(1), classes=[LT], clock=virtual_now, catalog_x=1
+        )
+    )
+
+    async def fake_run_http(*args, **kwargs):
+        return copy.copy(report)
+
+    monkeypatch.setattr(ch, "run_http", fake_run_http)
+    (tmp_path / "server.json").write_text(json.dumps({"pool_timeouts": 0, "peak_rss_mb": 100}))
+    path = tmp_path / "server.log"
+    if log == "one event":
+        path.write_text(_rec("upstream_pool_timeout", report.window_start) + "\n")
+    argv = ["--target-url", "https://staging.example.com", "--catalog-size", "1", "--cold-only"]
+    argv += ["--concurrency", "1", "--server-metrics", str(tmp_path / "server.json")]
+    argv += ["--server-log", str(path), "--json", str(tmp_path / "r.json")]
+    code = load_report.run_target(load_report.build_parser().parse_args(argv))
+    saved = json.loads((tmp_path / "r.json").read_text())
+    assert saved["server_figures"]["pool_timeouts"] is None
+    assert code != 0 and saved["verdict"] != "PASS"
+    assert "the pool-timeout count is unknown" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("latency", ["nan", "inf", "0", "-5"])
+def test_a_non_finite_expected_latency_is_refused(latency) -> None:
+    """Invariant (R14): the quota arithmetic's latency is a finite number > 0."""
+    from scripts.perf import load_report
+
+    with pytest.raises(SystemExit):
+        load_report.build_parser().parse_args(["--expected-latency-ms", latency])
+    with pytest.raises(ch.BadRate):
+        ch.plan_quota(
+            concurrency=1, duration_s=1, expected_latency_ms=float(latency), cold_requests=1,
+            burst_requests=0, limits=BIG,
+        )  # fmt: skip
 
 
 def test_the_pool_timeout_count_is_given_once(tmp_path, capsys) -> None:
