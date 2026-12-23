@@ -25,14 +25,15 @@ only the `pdpc` database.
 - **Rejected before dispatch**, with code `invalid_query` and a fixed message
   that never repeats the caller's input (`docs/errors.md`): an empty
   `collections`, more than 9 IDs, an unknown ID, a query-only collection
-  (`citing-cases` — use `query_table`), `collections` together with a
-  non-empty `databases`, and a scope of more than 32 table/channel pairs
+  (`citing-cases` — use `query_table`), `collections` together with any
+  non-null `databases` (an empty `databases` list included), and a scope of more than 32 table/channel pairs
   (`config.SEARCH_MAX_PLAN_TARGETS`; the plan is never truncated). Today's
   largest scope is 22 pairs, so the cap is reachable only as the catalog
   grows. An unknown database still fails with `unknown_database`.
-- **`databases: []` with `collections`.** An empty `databases` has always
-  meant "not specified", so it is accepted alongside `collections` and the
-  collections are searched. Only a non-empty `databases` conflicts.
+- **`databases: []` with `collections` is two selectors** (PRD SRCH-1), and
+  is rejected like any other pair, also as the JSON string `"[]"`. With
+  `collections`, omit `databases` or pass `null`. An empty `databases` on its
+  own still means the default scope.
 - **A table is searched only through a collection.** A table that upstream
   indexes but no collection lists is never planned, so a new feed cannot join
   a search through index discovery. `Catalog.problems()` now reports a

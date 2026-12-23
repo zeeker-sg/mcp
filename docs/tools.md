@@ -552,8 +552,9 @@ Pass **one** selector, or none:
 
 - `collections` takes 1–9 IDs as an array, or as a JSON-encoded array string (the same
   convention as `databases`). Duplicates are ignored and order does not matter.
-- `collections` with a non-empty `databases` is rejected. An empty or null `databases` has
-  always meant "not specified", so it may accompany `collections`.
+- `collections` with any non-null `databases` is rejected, including `databases: []` (or `"[]"`).
+  With `collections`, omit `databases` or pass `null`. Without `collections`, an empty
+  `databases` still means the default collections.
 - An empty `collections`, an unknown ID, a query-only collection (`citing-cases`) and a
   scope of more than 32 table/channel pairs are rejected with `invalid_query` before any
   upstream request — see [Search scope errors](errors.md#search-scope-errors).

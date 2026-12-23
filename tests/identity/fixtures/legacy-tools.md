@@ -43,6 +43,12 @@ sorts definitions by name and sorts JSON keys to make changes easy to review.
   `/5/description` changed and `/5/input_schema/properties/collections`
   added). Captured in-process with the same `Client(mcp).list_tools()` call
   the boundary test uses, for the same reason as the previous refresh.
+- Refreshed for the SRCH-1 review fix (empty `databases` with `collections`
+  is two selectors): only the `search` tool's `collections` property
+  description changed — "(an empty `databases` list counts as omitted)" became
+  ": with `collections`, omit `databases` or pass null". Nothing else differs.
+  Captured with `scripts/capture_legacy_tools.py` (loopback, run outside the
+  agent sandbox).
 
 ## Refreshing
 
