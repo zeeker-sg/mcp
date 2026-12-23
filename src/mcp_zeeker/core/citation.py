@@ -25,9 +25,11 @@ foundation here keeps the contract trivial to audit.
 
 from __future__ import annotations
 
+import re
 import string
 from collections import defaultdict
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from mcp_zeeker import config
 
@@ -89,12 +91,45 @@ def citation_locator_column(database: str, table: str) -> str | None:
     return config.CITATION_LOCATOR_COLUMNS.get((database, table))
 
 
+# Scheme and authority of an absolute http(s) URL, anchored at the first
+# character: the authority runs to the first "/", "?" or "#".
+_HTTP_AUTHORITY = re.compile(r"https?://([^/?#]*)", re.IGNORECASE)
+
+
+def locator_url_usable(value: object) -> bool:
+    """True when `value` is a source locator a reader can follow (EVID-1).
+
+    The rule, and nothing stricter: a `str` that starts with `http://` or
+    `https://` (any case) and has a non-empty host, with no whitespace in the
+    authority. Path, query and fragment are not inspected — real publisher
+    links carry spaces there and must stay citable. The value is never
+    normalised, stripped or re-encoded; callers emit it as stored.
+
+    A blank value, a placeholder such as "unavailable", a relative link, a
+    scheme-less host and any non-string are all unusable.
+    """
+    if not isinstance(value, str):
+        return False
+    match = _HTTP_AUTHORITY.match(value)
+    if match is None:
+        return False
+    authority = match.group(1)
+    if not authority or any(ch.isspace() for ch in authority):
+        return False
+    try:
+        return bool(urlsplit(value).hostname)
+    except ValueError:
+        return False
+
+
 def citation_locator_missing(database: str, table: str, row: dict) -> bool:
-    """True when `row` lacks the declared source locator (blank, whitespace or
-    NULL), so no safe citation can be built for it. Callers fail the retrieval
-    call or the search target explicitly instead of emitting the row."""
+    """True when `row` lacks a usable declared source locator — blank, NULL, a
+    placeholder, a relative link or a non-string (`locator_url_usable`) — so
+    no safe citation can be built for it. Callers fail the retrieval call or
+    the search target explicitly instead of emitting the row. Every declared
+    locator is a URL column."""
     locator = citation_locator_column(database, table)
-    return locator is not None and _is_blank(row.get(locator))
+    return locator is not None and not locator_url_usable(row.get(locator))
 
 
 def citation_input_columns(database: str, table: str) -> set[str]:

@@ -2037,6 +2037,20 @@ REQUEST_BUDGET_FIELDS: tuple[str, ...] = (
 # overrides for operational tuning / staged rollout.
 SEARCH_RANKING: str = os.getenv("SEARCH_RANKING", "bm25_rrf" if UPSTREAM_TOKEN else "legacy")
 
+
+def passage_search_enabled() -> bool:
+    """Whether this installation can dispatch passage search at all.
+
+    Passage (fragment MaxP) search runs only on the owner-token SQL path, so
+    the ranking mode decides it: off in "legacy". Read at call time
+    (SEARCH_RANKING may be overridden). The collection directory reads this
+    to show the channels a caller can actually use; the search planner
+    (core/search.py `declared_search_targets` / `fragment_sources_for`)
+    applies the same rule, pinned by tests/test_directory_channels_mode.py.
+    """
+    return SEARCH_RANKING != "legacy"
+
+
 # Issue #12: per-table BM25 column weights — THE single tuning point for
 # search relevance (acceptance criterion: "configurable in one place").
 # Keyed "<db>.<table>" (URL_COLUMNS flat-key style) → {fts_column: weight}.

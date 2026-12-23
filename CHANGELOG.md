@@ -97,6 +97,9 @@ search received a few slots each, so they all ran out of time together.
   as the queue ahead of it, at the pace searches are finishing right now, is longer
   than the time it has. Direct lookups take no admission and keep their reserve; the
   FTS warmer yields while a search is waiting for admission.
+  When a waiting search is refused, the search behind it starts at once if its
+  permits are free (review fix: it used to wait out its budget beside an idle permit).
+  A waiting search that can still be served is never overtaken.
 - **One wave.** `SEARCH_FAN_OUT_CONCURRENCY` now defaults to the plan cap (32, was
   10): admission already limits each search to its own targets, so a search of more
   than 10 targets no longer needs two or three rounds on an idle server.
@@ -302,9 +305,51 @@ returns. Response shape is unchanged — no new key, no new null.
    (`"<db>.<table>_fragments"`, a public table name).
 
 5. **A malformed upstream answer fails its target** (`upstream_error`)
-   instead of aborting the search with an unformatted error.
+   instead of aborting the search with an unformatted error — and instead of
+   counting as zero hits. A search answer must be an object whose `rows` is
+   a list of objects and which is not an upstream error payload
+   (`"ok": false` or a non-empty `error`). Only `{"rows": []}` is a zero.
 
-6. The `search` tool definition gains the optional input `include_coverage`
+   Both guidance targets answering HTTP 200 with `{"ok": false, "error": "busy"}`:
+
+   ```text
+   before: {"data": [], "pagination": {"upstream_total_hits": {"pdpc.guidance_by_topic": 0, "pdpc.regulatory_guidance": 0}, "failed_tables": 0}}
+           (with coverage: query_status "complete", two completed targets with hits 0)
+   after:  error  upstream_unavailable: all search targets failed [request_id: …]
+           (one such target beside a good one: its rows are absent, "failed_tables": 1,
+            with coverage: partial, failed / upstream_error / retry_later)
+   ```
+
+6. **An impossible hit count is reported as unknown.** A count that is
+   negative, not an integer, or smaller than the number of rows the same
+   answer returned is treated exactly like a missing count (note 4): the
+   rows are kept, the `upstream_total_hits` entry is absent, and coverage
+   shows `hits: null` with `limited: true`.
+
+   ```text
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": -1}   (coverage: hits -1, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   ```
+
+7. **Plain `bm25` returns a judgment once when both the judgment and one of
+   its passages match.** The round-robin merge used to serve the record hit
+   and the passage hit as two rows with the same URL (this was also the
+   3171d2f behaviour of `SEARCH_RANKING=bm25`), so the copy could push
+   another source out of the limit. A passage hit now folds into its own
+   parent record — same database, same table, same URL — before the limit
+   is applied; the copy that ranked better in its own list is kept (a tie
+   keeps the record). Rows of different tables that share a URL (a judgment
+   and a case note) stay separate, as do two rows of one list.
+   `upstream_total_hits` is unchanged (record and passage totals are still
+   reported separately). `legacy` has no passage lists and `bm25_rrf`
+   already fused them; neither changes.
+
+   ```text
+   before (bm25, limit=3): case note, judgment, judgment            (a second case note is cut off)
+   after  (bm25, limit=3): case note, judgment, second case note
+   ```
+
+8. The `search` tool definition gains the optional input `include_coverage`
    (`boolean`, default `false`) and the optional output property
    `pagination.coverage`; its description explains `failed_tables` and
    coverage. The `search_timing` log event is now also emitted when a search
@@ -339,14 +384,15 @@ only the `pdpc` database.
 - **Rejected before dispatch**, with code `invalid_query` and a fixed message
   that never repeats the caller's input (`docs/errors.md`): an empty
   `collections`, more than 9 IDs, an unknown ID, a query-only collection
-  (`citing-cases` — use `query_table`), `collections` together with a
-  non-empty `databases`, and a scope of more than 32 table/channel pairs
+  (`citing-cases` — use `query_table`), `collections` together with any
+  non-null `databases` (an empty `databases` list included), and a scope of more than 32 table/channel pairs
   (`config.SEARCH_MAX_PLAN_TARGETS`; the plan is never truncated). Today's
   largest scope is 22 pairs, so the cap is reachable only as the catalog
   grows. An unknown database still fails with `unknown_database`.
-- **`databases: []` with `collections`.** An empty `databases` has always
-  meant "not specified", so it is accepted alongside `collections` and the
-  collections are searched. Only a non-empty `databases` conflicts.
+- **`databases: []` with `collections` is two selectors** (PRD SRCH-1), and
+  is rejected like any other pair, also as the JSON string `"[]"`. With
+  `collections`, omit `databases` or pass `null`. An empty `databases` on its
+  own still means the default scope.
 - **A table is searched only through a collection.** A table that upstream
   indexes but no collection lists is never planned, so a new feed cannot join
   a search through index discovery. `Catalog.problems()` now reports a
@@ -373,15 +419,17 @@ properties, and the tool description gained two sentences about the directory.
 **zero Datasette requests** (it works with upstream blocked; the live view still reports
 `upstream_unavailable`). Each row carries the catalog revision, id, label, purpose, source type,
 database, tables, operations (`search` / `query_table` / `fetch`, `"all"` or the tables that offer
-them), configured search channels (a record-only configuration says so in `limitations`), default
+them), the search channels this installation can use (declared channels minus `passage` when
+the ranking mode cannot run passage search, as in the default no-token `legacy` mode; a
+record-only row says so in `limitations`), default
 search membership, limitations, attribution, the reviewed **index** license (never a grant over
 source text; the newsrooms conflict is surfaced), lookup hints, aliases, `availability:
 "unchecked"`, `basis: "declared"`, `evidence_date` (the reviewed schema snapshot date,
 `config.CATALOG_EVIDENCE_DATE`), `source_freshness: "unknown"` and a `_citation` for the directory
 entry. `q` matches id, label and aliases literally and case-insensitively; paging is by `limit`
 (1–20, default 10) with an opaque cursor bound to revision, view, normalised `q` and `limit`.
-Unsupported views, malformed `q`/`limit`, and collection-only options on the live view are
-`invalid_query`; a stale or foreign cursor is `invalid_cursor`. All messages are fixed text.
+Unsupported views, malformed `q`/`limit` (including a Boolean `limit`, rejected before integer
+coercion), and collection-only options on the live view are `invalid_query`; a stale or foreign cursor is `invalid_cursor`. All messages are fixed text.
 See `docs/tools.md` and `docs/collections.md`. No new error code, no new dependency.
 
 Migration: none for existing callers. `tests/identity/fixtures/legacy-tools.json` was refreshed for
@@ -417,6 +465,14 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   channel opens only when its FTS index exists upstream and indexes nothing
   but the declared search fields; an index holding any other column blocks
   that channel only (structured query and fetch stay open).
+- **Search preview overrides follow the same restrictions.** A table's
+  reviewed preview mapping (`RecordSearch.preview`) is checked against the
+  resolved public columns and the heavy-field policy before use. An
+  unavailable optional field (`date`, `summary`) is suppressed to null; an
+  unavailable `title` or `url` locator means the table is not searched.
+  Before, an override was taken verbatim, so a hidden `page_url` on a
+  guidance table was still selected and returned in `url`. Hidden and
+  nonexistent columns behave identically, with the same upstream requests.
 - **Operations follow upstream.** If upstream hides or drops a declared
   field, the operations that need it close: `fetch` when the URL column
   goes, the fragment parent join when a join key, the parent URL or the
@@ -428,6 +484,11 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   no reviewed text policy or parent join; reopening them awaits data-steward
   review. `sg-law-cookies.unresolved_terms` has no record locator, so no
   citation. All four are withheld from every tool.
+- **Each operation needs its own grant.** `describe_table` and `query_table`
+  need the structured-query grant; a table public only for search or fetch
+  fails them like a nonexistent table (same error, same upstream requests)
+  and is not listed by `list_tables` or counted in `table_count`. Every
+  current table has the grant, so no output changes.
 - **No stale visibility.** `DatabaseSummaryCache` no longer serves an
   expired `/{db}.json` summary — not to callers waiting on a refresh, not
   after a failed refresh. The summary decides visibility, so a stale copy
@@ -436,9 +497,13 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
 - **Private drift reporting.** A successful summary refresh that finds drift
   logs one `catalog_drift` event per change of drift fingerprint: database,
   catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
-  never a name. `scripts/catalog_drift.py` (read-only, anonymous) prints the
-  names and exits non-zero on drift; `.github/workflows/catalog-drift.yml`
-  runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
+  never a name. A declared table (or a passage backing table) that
+  upstream marks hidden counts as missing: access is already closed, and the
+  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
+  per-kind counts and the fingerprint and exits non-zero on drift; the
+  names are listed only with the local `--show-names` flag, which is
+  refused when `GITHUB_ACTIONS` or `CI` is set (the job log is public).
+  `.github/workflows/catalog-drift.yml` runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
   (public at 3171d2f), `pending` (only the PDPC guidance search opening,
@@ -495,6 +560,11 @@ Python return value, so they never saw it.
   and the full judgment text (`content_text`) is an explicit opt-in that is
   `process-only` under the table's content policy. `search_cookies` now says
   cookies are derived summaries, not the court's words.
+- `search_cookies` no longer tells the caller to `fetch` a cookie or judgment by
+  `source_url`: neither table declares the URL unique and `fetch` returns only the
+  first match. It now says to use the search hit's `lookup` when it has one, else an
+  `exact` `query_table` filter on `source_url`, and to compare `headline` / `citation`
+  before relying on a row.
 - Prompt errors are fixed literals plus `[request_id: ...]`
   (`ErrorEnrichmentMiddleware.on_get_prompt`): `invalid_query: Missing or invalid
   prompt arguments`, `invalid_query: Unknown prompt`, and `Prompt could not be
@@ -533,6 +603,12 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   target fails (counted in `failed_tables`). The mechanism
   (`config.CITATION_LOCATOR_COLUMNS`) is declared for the two guidance tables
   only.
+- The locator must be a usable link, not merely non-blank: a string that
+  starts with `http://` or `https://` (any case) and has a host with no
+  whitespace. A placeholder (`unavailable`), a relative link, a host-less
+  value or a non-string fails the call or the search target exactly as a
+  blank locator does. Path, query and fragment are not inspected (a space in
+  the path is accepted) and the value is emitted as stored.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one
