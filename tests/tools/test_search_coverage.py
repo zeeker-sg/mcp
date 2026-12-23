@@ -1290,6 +1290,32 @@ async def test_replay_never_forgives_a_leak(ranking, _budget, monkeypatch) -> No
     assert log == [0], "no replay"
 
 
+async def test_replay_never_forgives_wrong_hits_beside_a_deadline_miss(
+    ranking, _budget, monkeypatch
+) -> None:
+    """(e) Invariant (R16): the per-target checks (outcome and hits of every
+    target that did NOT miss the budget, the coverage block) run on the same
+    attempt as a real deadline miss, before `DeadlineMiss` is raised. One
+    healthy target is slow (a real miss) and another reports the wrong hits:
+    the first attempt fails on the hits; there is no replay. (A check that
+    raised `DeadlineMiss` as soon as any target was late would replay this
+    and pass.)"""
+    seed = _seed_with(
+        lambda e: sum(1 for k in _completed(e) if k[2] == RECORD) >= 3 and len(_completed(e)) >= 3,
+        7500,
+    )
+    keys = [k for k in _completed(_expected(seed)) if k[2] == RECORD]
+    slow_key, wrong_key = keys[0], keys[1]
+
+    def after(upstream, _result) -> None:
+        upstream._hits[wrong_key] = (1, 987)
+
+    log = _perturb(monkeypatch, before=_slow([slow_key], 1.0), after=after)
+    with pytest.raises(AssertionError):
+        await run_with_timing_replay(seed, monkeypatch)
+    assert log == [0], "no replay"
+
+
 async def test_a_deadline_miss_on_the_replay_fails(ranking, _budget, monkeypatch) -> None:
     """(e) A miss that persists with the generous budget is a failure."""
     seed = _seed_with(lambda e: len(_completed(e)) >= 2, 7500)
