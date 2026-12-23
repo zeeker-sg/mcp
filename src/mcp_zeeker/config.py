@@ -1584,6 +1584,25 @@ SEARCH_OUTCOMES_FIELDS: tuple[str, ...] = (
     "uncitable_record",
 )
 
+# Locked field set for the `fetch_stray_rows` event (review 2, R03). Emitted
+# by `fetch` whenever upstream returned any row stored at a URL other than the
+# requested one — such rows are never served or counted as matches — including
+# when a match was also found. Validated public names and counts only:
+#   returned_rows  rows upstream returned for the exact URL filter
+#   matched_rows   rows stored at exactly the requested URL
+#   stray_rows     returned_rows - matched_rows
+# NEVER the requested URL, a stray row's URL, or anything else the caller sent.
+FETCH_STRAY_ROWS_FIELDS: tuple[str, ...] = (
+    "request_id",
+    "ip_prefix",
+    "tool",
+    "database",
+    "table",
+    "returned_rows",
+    "matched_rows",
+    "stray_rows",
+)
+
 # Locked field set for the `upstream_admission` event (PERF-1). Emitted by
 # UpstreamClassMiddleware at most ONCE per tool call, and only when at least
 # one of that call's upstream requests had to queue for a slot — so healthy

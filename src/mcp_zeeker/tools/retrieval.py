@@ -554,8 +554,7 @@ async def query_table(
     # locator — the URL the caller's exact parent filter matched. Without
     # that join no row of a fragment table can be cited, so the call fails
     # before the table-rows request (fixed literal). A parent URL that
-    # matched no parent (compile_filter dropped every filter) returns an
-    # empty page instead of an unfiltered read of the whole table.
+    # matched no parent already returned an empty page (Step 7.5, R01).
     fragment_parent_locator: str | None = None
     if is_fragment_route(database, table):
         if fragment_join_active and fragment_parent_meta is not None:
@@ -577,17 +576,6 @@ async def query_table(
                 fragment_parent_locator = fragment_join.ParentPKCache.current().parent_locator(
                     database, fragment_parent_meta["parent_table"], raw_parent_url
                 )
-        elif (
-            fragment_parent_meta is not None
-            and parent_url_for_qhash is not None
-            and not normalized_filters
-        ):
-            return Envelope.for_rows(
-                database=database,
-                table=table,
-                rows=[],
-                pagination=Pagination(next_cursor=None, truncated=False),
-            )
         if fragment_join_active and not locator_url_usable(fragment_parent_locator):
             # Joined, but the parent's locator is unknown or not a usable
             # link (the same check as a record row's own locator): fail closed.
@@ -667,7 +655,11 @@ async def query_table(
     # EVID-1: a row that cannot be cited fails the whole call explicitly —
     # never a timestamp-only citation, never a silently dropped row. Fixed
     # literal; the log binds identifiers only (INJ-05).
-    if any(citation_locator_missing(database, table, r) for r in upstream_rows):
+    # R04: the guard reads the same public field values the citation is
+    # rendered from — a locator upstream returns for a hidden or undeclared
+    # column never makes a row citable.
+    public_rows = [{k: v for k, v in r.items() if k in visible} for r in upstream_rows]
+    if any(citation_locator_missing(database, table, r) for r in public_rows):
         log.warning("query_table_uncitable_row", database=database, table=table)
         raise_upstream_unavailable()
     # R07: every returned principle carries a present, non-blank `source` and
@@ -678,7 +670,7 @@ async def query_table(
         log.warning("query_table_principle_context_missing", database=database, table=table)
         raise_upstream_unavailable()
     reshaped: list[dict] = []
-    for upstream_row in upstream_rows:
+    for upstream_row, public_row in zip(upstream_rows, public_rows, strict=True):
         row: dict = {c: upstream_row[c] for c in light_to_emit if c in upstream_row}
         if heavy_to_emit:
             retrieved = {c: upstream_row[c] for c in heavy_to_emit if c in upstream_row}
@@ -725,7 +717,7 @@ async def query_table(
             row["_citation"] = synthesize_citation(
                 database,
                 table,
-                {k: v for k, v in upstream_row.items() if k in visible},
+                public_row,
                 retrieved_at_for_call,
             )
         # D6.1-02: drop placeholder columns we added only for citation
@@ -865,7 +857,10 @@ async def fetch(
          For fragment tables (currently unreachable via fetch because none are in
          URL_COLUMNS), the parent_fk would also be stripped — defensive coverage.
       6. len(rows) > 1 → log.warning("fetch_ambiguous_url", database=..., table=...,
-         match_count=...). URL is NEVER bound (INJ-05). Return the FIRST row.
+         match_count=...). URL is NEVER bound (INJ-05). On a table whose URL
+         is a declared unique key the call then fails (R03, invalid_query);
+         elsewhere the FIRST row is returned. A row whose stored URL is not
+         exactly `url` is upstream_unavailable (R03).
       7. Reshape row to emit_cols (sorted) and wrap in Envelope.for_rows — no
          pagination (single-row response).
     """
@@ -926,6 +921,27 @@ async def fetch(
     # parameters and the match count. Never bind `url` (INJ-05 / T-03-16). The
     # threat-model grep enforces absence of `url=` on the fetch_ambiguous_url
     # log line.
+    # R03: only a row whose stored URL is exactly the requested one is "the
+    # record at this URL". A row at another URL is a wrong upstream answer:
+    # never served and never counted as a match. No exact match at all fails
+    # the call (fixed literal; the caller's URL is never echoed).
+    returned = len(rows)
+    rows = [r for r in rows if r.get(url_col) == url]
+    if len(rows) != returned:
+        # Counts and validated names only (config.FETCH_STRAY_ROWS_FIELDS):
+        # never the requested or the stray URL.
+        log.warning(
+            "fetch_stray_rows",
+            tool="fetch",
+            database=database,
+            table=table,
+            returned_rows=returned,
+            matched_rows=len(rows),
+            stray_rows=returned - len(rows),
+        )
+    if not rows:
+        log.warning("fetch_url_mismatch", database=database, table=table)
+        raise_upstream_unavailable()
     if len(rows) > 1:
         log.warning(
             "fetch_ambiguous_url",
@@ -933,6 +949,14 @@ async def fetch(
             table=table,
             match_count=len(rows),
         )
+        # R03: where the URL is advertised as a unique key, an ambiguous URL
+        # fails instead of silently returning the first record. Other
+        # URL-keyed tables keep the legacy first-row answer.
+        if pt.decl.unique_url:
+            raise ToolError(
+                "invalid_query: more than one record has this URL; "
+                "read them with query_table using an exact filter on the table's URL column"
+            )
 
     # Step 7: reshape the first row into a single emit_cols-keyed dict.
     # `sorted(emit_cols)` gives deterministic key order — useful for snapshot
@@ -946,7 +970,9 @@ async def fetch(
     first = rows[0]
     # EVID-1: never emit a row without its source locator (fixed literal; the
     # log binds identifiers only — INJ-05).
-    if citation_locator_missing(database, table, first):
+    # R04: guard and citation read the same public fields.
+    first_public = {k: v for k, v in first.items() if k in visible}
+    if citation_locator_missing(database, table, first_public):
         log.warning("fetch_uncitable_row", database=database, table=table)
         raise_upstream_unavailable()
     row_dict = {c: first[c] for c in sorted(emit_cols) if c in first}
@@ -957,7 +983,7 @@ async def fetch(
     # citation-template placeholder column that emit_cols may not include.
     # PUB-1: public fields only (upstream returns every column on this path).
     row_dict["_citation"] = synthesize_citation(
-        database, table, {k: v for k, v in first.items() if k in visible}, get_tool_started_at()
+        database, table, first_public, get_tool_started_at()
     )
 
     # D6.1-02 / Finding #2: defense-in-depth strip. `fetch` has no `columns=`

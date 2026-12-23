@@ -150,9 +150,17 @@ no `null` is added.
 
 `lookup` is one of:
 
-- `{"tool": "fetch", "arguments": {"database", "table", "url"}}` — only where the table's URL
-  is a reviewed one-row-per-URL key (judgments, PDPC enforcement decisions, Hansard reports)
-  and `fetch` is open for the table right now;
+- `{"tool": "fetch", "arguments": {"database", "table", "url"}, "if_ambiguous": {...}}` —
+  only where the table's URL is a reviewed one-row-per-URL key (judgments, PDPC enforcement
+  decisions, Hansard reports) and `fetch` is open for the table right now. If more than one
+  record turns out to share that URL, `fetch` fails with `invalid_query` instead of returning
+  one of them; `if_ambiguous` is then the route to use: `{"tool": "query_table",
+  "arguments": {"database", "table", "filters": [<locator> exact <url>, <date column> exact
+  <date>]}}`. The date filter is added only when the row's own `date` is a strict ISO-8601
+  calendar date or date-time (`YYYY-MM-DD`, or `YYYY-MM-DDThh:mm[:ss[.ffffff]][Z|±hh:mm]`,
+  checked by shape and by parsing); the title is never copied. It may return more than one
+  record, all stored at that URL and including this one: compare each returned row's title
+  and date (data, like any row) with the hit;
 - `{"tool": "query_table", "arguments": {"database", "table", "filters": [{"column": <citation
   locator>, "op": "exact", "value": <url>}]}}` — every other table. It returns every row that
   shares the locator (for example several guidance records on one page), never an arbitrary
@@ -193,6 +201,21 @@ Example — `search(query="retention", collections=["guidance", "enforcement"], 
           "database": "pdpc",
           "table": "enforcement_decisions",
           "url": "https://example.test/pdpc/enforcement_decisions/0"
+        },
+        "if_ambiguous": {
+          "tool": "query_table",
+          "arguments": {
+            "database": "pdpc",
+            "table": "enforcement_decisions",
+            "filters": [
+              {
+                "column": "decision_url",
+                "op": "exact",
+                "value": "https://example.test/pdpc/enforcement_decisions/0"
+              },
+              {"column": "decision_date", "op": "exact", "value": "2026-01-01"}
+            ]
+          }
         }
       }
     },

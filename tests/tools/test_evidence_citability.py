@@ -220,10 +220,13 @@ async def test_fetch_row_without_its_locator_fails_the_call(monkeypatch, db_tabl
     url = "https://example.test/fetch/1"
     row = snapshot_row(db, table, 0, **{url_col: url})
     row[locator] = row[locator] if locator != url_col else url
-    # The row fetch finds is uncitable when its locator is blank. Where the
+    # The row fetch finds is uncitable when its locator is unusable. Where the
     # locator IS the fetch key the only way to get there is an upstream that
-    # ignores the key, so play that.
-    bad = {**row, locator: ""}
+    # ignores the key, so play that. Review 2 (R03): fetch also refuses a row
+    # whose stored URL is not the requested one, so the caller asks for the
+    # very (unusable) value the row stores — only the locator guard stops it.
+    bad = {**row, locator: "unavailable"}
+    url = bad[url_col]
     up.set_rows(db, table, RECORD, [bad])
     monkeypatch.setattr(
         FilteringUpstream,
