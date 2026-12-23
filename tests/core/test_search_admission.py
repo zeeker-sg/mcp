@@ -402,11 +402,12 @@ def test_freed_permits_go_to_the_next_search_when_an_arrival_sheds_the_head() ->
 
         async def small():
             await asyncio.sleep(0.25)
-            await _hold(admission, 1, 0.5, log, "small", max_wait_s=1.0, run_within_s=1.5)
+            return await _hold(admission, 1, 0.5, log, "small", max_wait_s=1.0, run_within_s=1.5)
 
-        await asyncio.gather(quick(), long_holder(), big(), small())
+        results = await asyncio.gather(quick(), long_holder(), big(), small())
         assert ("big", "shed", pytest.approx(0.25)) in log
         assert ("small", "start", pytest.approx(0.25)) in log, log
+        assert results[3].waited is False and results[3].wait_ms == 0.0, "it never waited"
         assert _idle(admission)
 
     run_virtual(main)

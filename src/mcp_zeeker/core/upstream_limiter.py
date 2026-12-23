@@ -442,11 +442,14 @@ class SearchAdmission:
         )
         self._waiters.append(waiter)
         # Refusing a hopeless head here may let this arrival (or a waiter
-        # between) start at once: settle, don't just shed. If this waiter is
-        # granted, the wait below returns immediately.
+        # between) start at once: settle, don't just shed.
         self._settle()
         if waiter.shed:
             raise SearchShed("search capacity is busy")
+        if waiter.granted:
+            # Admitted on arrival, after the head ahead of it was refused: it
+            # never waited.
+            return SearchGrant(weight=weight, waited=False, wait_ms=0.0, token=waiter.token)
         try:
             with anyio.move_on_after(None if max_wait_s is None else wait_s):
                 await waiter.event.wait()
