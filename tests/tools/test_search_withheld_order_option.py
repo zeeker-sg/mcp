@@ -227,8 +227,9 @@ async def test_legacy_ranking_is_the_same_under_both_settings(monkeypatch, date_
 @pytest.mark.parametrize("ranking", ["legacy", "bm25", "bm25_rrf"])
 @pytest.mark.parametrize("date_order", [False, True])
 async def test_no_withheld_column_is_requested_or_served(monkeypatch, ranking, date_order) -> None:
-    """Whatever the option, the withheld summary is never selected and never
-    in a row. Only its effect on the order differs."""
+    """Whatever the option, no withheld column is selected and no withheld
+    value is in a row (the row's `summary` slot stays null). Only the effect
+    of the summary's length on the order differs."""
     if date_order:
         _use_date_order(monkeypatch)
     rows, up = await _search(monkeypatch, ranking)
@@ -237,5 +238,10 @@ async def test_no_withheld_column_is_requested_or_served(monkeypatch, ranking, d
         for request in up.search_requests(table):
             params = request.url.params
             assert not withheld & set(params.get_list("_col"))
+            for column in withheld:
+                assert f'"{column}"' not in params.get("sql", "")
+    assert rows
     for row in rows:
-        assert not set(config.CATALOG.table(DB, row["table"]).withheld_fields) & set(row)
+        for column in config.CATALOG.table(DB, row["table"]).withheld_fields:
+            assert row.get(column) is None
+        assert row["match_context"] is None

@@ -325,11 +325,11 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         # The upstream record index covers title AND summary. The summary is
         # withheld, so matching is restricted to the title (a column-qualified
         # MATCH on the SQL paths, `_search_title=` on the table API): a query
-        # can never match or count a summary. Nor can a summary's LENGTH move
-        # a hit: BM25 normalises by the token length of the whole indexed
-        # row, so a table with withheld fields is not ranked by it at all
-        # (SEARCH_METADATA_RANKED_TABLES — public date, newest first; the
-        # weights below are then unused). `fields`
+        # can never match or count a summary. A summary's LENGTH can still
+        # move a hit under the default ordering: BM25 normalises by the token
+        # length of the whole indexed row. SEARCH_WITHHELD_TABLE_ORDER=date
+        # orders these tables on the public date instead (the weights below
+        # are then unused). `fields`
         # still names both, so the index is recognised as the reviewed one,
         # while any OTHER index column appearing upstream closes the channel.
         record_search=RecordSearch(
@@ -1735,19 +1735,35 @@ SEARCH_MATCH_COLUMNS: dict[str, str] = {
 }
 
 # PUB-1 / EVID-1 (second review, R09): "<db>.<table>" of searchable tables
-# that declare withheld fields (the newsroom feeds). Their hits are ordered
-# on approved metadata — the public date, newest first, then the row's other
-# public columns — and carry no relevance score: FTS5's bm25() normalises by
-# the token length of the whole indexed row, so on an index that also holds
-# a withheld field the LENGTH of that field would move a hit and its score,
-# whatever the column weights. Whether length normalisation over withheld
-# text is acceptable is a data steward's decision; until it is made, the
-# score is not computed. Sole reader: core.search (`_metadata_ranked`), which
-# every search and warm query goes through. DERIVED from
-# `TableDecl.withheld_fields`, so a table that gains a withheld field is
-# covered by the declaration alone.
-SEARCH_METADATA_RANKED_TABLES: frozenset[str] = frozenset(
+# that declare withheld fields (the newsroom feeds). DERIVED from
+# `TableDecl.withheld_fields`, whatever the option below says, so a table
+# that gains a withheld field is covered by the declaration alone.
+SEARCH_WITHHELD_FIELD_TABLES: frozenset[str] = frozenset(
     t.key for t in _PUBLIC_TABLES if t.record_search is not None and t.withheld_fields
+)
+
+# How the ranked modes (bm25, bm25_rrf) order those tables. An operator
+# option, env SEARCH_WITHHELD_TABLE_ORDER:
+#   "bm25" (default; also unset or any unrecognised value) — ranked by bm25()
+#       like every other table, `_score` served. Known cost (R09): FTS5's
+#       bm25() normalises by the token length of the whole indexed row, so
+#       on an index that also holds a withheld field the LENGTH of that
+#       field can move a hit and its score, whatever the column weights.
+#   "date" — hits are ordered on approved metadata: the public date, newest
+#       first, then the row's other public columns. bm25() is not called and
+#       `_score` is null.
+# Either way a query is matched on the title only (SEARCH_MATCH_COLUMNS) and
+# `legacy` ranking is untouched. Whether length normalisation over withheld
+# text is acceptable is a data steward's decision; "date" is the setting
+# that removes it.
+_WITHHELD_ORDER_RAW: str = os.getenv("SEARCH_WITHHELD_TABLE_ORDER", "").strip().lower()
+SEARCH_WITHHELD_TABLE_ORDER: str = "date" if _WITHHELD_ORDER_RAW == "date" else "bm25"
+
+# The tables ordered on metadata instead of bm25: the withheld-field tables
+# under "date", none under "bm25". Sole reader: core.search
+# (`_metadata_ranked`), which every search and warm query goes through.
+SEARCH_METADATA_RANKED_TABLES: frozenset[str] = (
+    SEARCH_WITHHELD_FIELD_TABLES if SEARCH_WITHHELD_TABLE_ORDER == "date" else frozenset()
 )
 
 # EVID-1: tables whose rows are distinct records even when they share a URL,

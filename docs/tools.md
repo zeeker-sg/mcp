@@ -601,6 +601,12 @@ a judgment, a case summary of it and a commentary linking to it are three rows, 
 its own citation. A judgment's passage hit still fuses into the judgment's own row. Operators
 can restore the old URL-only fusion with `SEARCH_RRF_SEPARATE_SOURCES=0`.
 
+The eight `sg-gov-newsrooms` feeds match on the title only, because their summaries are
+withheld. In the ranked modes they are ordered by BM25 like every other table. BM25 weighs a
+row by the length of everything indexed, so the length of a withheld summary can still move
+a hit. Operators can set `SEARCH_WITHHELD_TABLE_ORDER=date` to order these feeds by
+publication date, newest first, instead; their `_score` is then `null`.
+
 - `query_status: "complete"` with no rows means no match anywhere in the declared scope.
 - `query_status: "partial"` means some targets did not run; an empty list is then **not**
   "no matches". Each gap names a `reason` and a `next` action.

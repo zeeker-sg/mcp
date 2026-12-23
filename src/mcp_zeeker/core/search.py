@@ -679,7 +679,8 @@ def _match_target(db: str, table: str, fts_quoted: str) -> str:
 def _metadata_ranked(db: str, table: str) -> bool:
     """Whether `db.table`'s hits are ordered on approved metadata instead of
     bm25 (PUB-1 / EVID-1): sole reader of config.SEARCH_METADATA_RANKED_TABLES
-    — the tables that declare withheld fields."""
+    — the tables that declare withheld fields when the operator option
+    SEARCH_WITHHELD_TABLE_ORDER is "date", none under the default "bm25"."""
     return f"{db}.{table}" in config.SEARCH_METADATA_RANKED_TABLES
 
 
