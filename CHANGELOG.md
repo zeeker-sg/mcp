@@ -168,15 +168,18 @@ route, below).
   on the table API (`legacy` ranking) and a column-qualified `MATCH` on the ranked SQL paths
   (`bm25`, `bm25_rrf`), for hits, totals and the warm-up queries alike. The restriction is a
   reviewed declaration (`match_fields`); the caller's query is still only a bound parameter.
-  Ranking does not use it either (second review, R09): the index's BM25 normalises by the
-  token length of the whole indexed row, so the length of a withheld summary moved a title
-  match up or down — and changed its `_score` — whatever the column weights. A table that
-  declares withheld fields is therefore not ranked by BM25 at all. In `bm25` and `bm25_rrf`
-  its title matches are ordered on approved metadata: `published_date`, newest first
-  (undated last), then title, URL and the row's other public columns; `_score` is `null`,
-  and `_fused_score` reflects that position only. `legacy` is unchanged (the table API never
-  ranked by the index). Whether BM25's length normalisation over withheld text is acceptable
-  is a data steward's decision; until it is made the score is not computed. Migration note 11.
+  Ranking is an operator option (second review, R09). The index's BM25 normalises by the
+  token length of the whole indexed row, so the length of a withheld summary can move a title
+  match up or down, and change its `_score`, whatever the column weights.
+  `SEARCH_WITHHELD_TABLE_ORDER` chooses how `bm25` and `bm25_rrf` order a table that declares
+  withheld fields. `bm25` is the default (also when unset or unrecognised): the table is ranked
+  by BM25 like every other and serves its `_score`, as before the review. `date` orders its
+  title matches on approved metadata: `published_date`, newest first (undated last), then
+  title, URL and the row's other public columns; `_score` is `null`, and `_fused_score`
+  reflects that position only. Matching is on the title under both settings, and `legacy` is
+  unchanged (the table API never ranked by the index). Whether BM25's length normalisation
+  over withheld text is acceptable is a data steward's decision; `date` is the setting that
+  removes it. Migration note 11.
   If the index gains any column that is not declared, or loses the title, the feed's search
   channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 
@@ -296,15 +299,17 @@ route, below).
     parent at a different URL was accepted and cached. After, the join validates the parent
     row (see the PDPC guidance entry below) and the passage cites the URL the parent stores;
     the caller's spelling of it never appears.
-11. **Newsroom hits are ordered newest first in the ranked modes, with no `_score`** (second
-    review, R09). Applies to the same eight feeds, in `bm25` and `bm25_rrf` only.
+11. **Optional: newsroom hits ordered newest first in the ranked modes, with no `_score`**
+    (second review, R09). Off by default, so nothing changes unless the operator sets
+    `SEARCH_WITHHELD_TABLE_ORDER=date`. Applies to the same eight feeds, in `bm25` and
+    `bm25_rrf` only.
 
     ```text
     search("law reform", databases=["sg-gov-newsrooms"]), bm25, two title matches in mlaw_news
-    before: ordered by BM25 (which moved with the length of each withheld summary)
+    default (bm25): ordered by BM25 (which moves with the length of each withheld summary)
             {"title": "…", "date": "2025-03-02", "_score": -4.89, …}
             {"title": "…", "date": "2026-01-05", "_score": -4.11, …}
-    after:  ordered by published_date, newest first, then title, then URL
+    with SEARCH_WITHHELD_TABLE_ORDER=date: ordered by published_date, newest first, then title, then URL
             {"title": "…", "date": "2026-01-05", "_score": null, …}
             {"title": "…", "date": "2025-03-02", "_score": null, …}
     ```
