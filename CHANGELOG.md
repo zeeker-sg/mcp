@@ -45,10 +45,12 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   longer hides the stored parent), and a parent URL that matched no parent
   returns an empty page instead of reading the fragment table unfiltered.
   The parent answer's match count is checked in the same step: a
-  `filtered_table_rows_count` that is not a non-negative integer or null
-  (text, a list, a fraction, a boolean) is also `upstream_unavailable` and
-  nothing is cached; before, it failed as `Tool call failed` after the parent
-  had been cached, and the next call was served from that answer.
+  `filtered_table_rows_count` that is not a non-negative integer or null is
+  also `upstream_unavailable` and nothing is cached. Before, a count `int()`
+  cannot parse (text, a list, an object) failed as `Tool call failed` after
+  the parent had been cached, so the next call was served from that answer;
+  a numeric string, a fraction, a boolean or a negative count was coerced
+  and accepted, and is now `upstream_unavailable` too.
 - `query_table` on `citation_principles` never returns a `key_principle`
   without both its `source` and its `caution` (review 2, R07): if either
   column is not public, or a returned row has it missing, blank or not text, the call

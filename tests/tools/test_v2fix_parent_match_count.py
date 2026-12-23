@@ -5,13 +5,15 @@ Invariant: the fragment parent join writes a cache entry only from a parent
 answer that is well formed in every part it reads. The parent row was already
 validated (R01); its `filtered_table_rows_count` is read too (FRAG-06
 multi-match warning), and before this fix it was parsed with `int()` AFTER both
-caches were written. A count that is not an integer (`"abc"`, a list, an
-object, a fraction, a numeric string), a boolean, or negative raised a raw
-ValueError/TypeError — masked on the wire as `Tool call failed`, not
-`upstream_unavailable` — and the parent it came with stayed cached, so the next
-call was served from that answer. Now such an answer is `upstream_unavailable`
-and nothing is cached: a corrected upstream is read on the next call. A null
-count (Datasette's own count timed out) is still read as one match.
+caches were written. A count `int()` cannot parse (`"abc"`, a list, an object)
+raised a raw ValueError/TypeError — not `upstream_unavailable` (the error
+middleware masks an unexpected exception as `Tool call failed`) — and the
+parent it came with stayed cached, so the next call was served from that
+answer. A numeric string, a fraction, a boolean or a negative count was
+silently coerced by `int()` and accepted. Now every count that is not a
+non-negative integer or null is `upstream_unavailable` and nothing is cached:
+a corrected upstream is read on the next call. A null count (Datasette's own
+count timed out) is still read as one match.
 """
 
 from __future__ import annotations
