@@ -28,6 +28,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import string
+import unicodedata
 from collections import defaultdict
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -108,10 +109,18 @@ def locator_url_usable(value: object) -> bool:
     links carry spaces there and must stay citable. The value is never
     normalised, stripped or re-encoded; callers emit it as stored.
 
+    Because it is emitted as stored into a citation and a `lookup`, it must
+    be one printable line: a control character, a line or paragraph break, an
+    invisible format character (zero-width, bidirectional override) or any
+    whitespace other than a plain space makes the whole value unusable,
+    wherever it sits. Plain spaces and non-ASCII letters stay usable.
+
     A blank value, a placeholder such as "unavailable", a relative link, a
     scheme-less host and any non-string are all unusable.
     """
     if not isinstance(value, str):
+        return False
+    if any(_unsafe_in_locator(ch) for ch in value):
         return False
     match = _HTTP_AUTHORITY.match(value)
     if match is None:
@@ -125,6 +134,15 @@ def locator_url_usable(value: object) -> bool:
         return bool(urlsplit(value).hostname)
     except ValueError:
         return False
+
+
+def _unsafe_in_locator(ch: str) -> bool:
+    """A character that may not appear anywhere in a locator: control (Cc),
+    format (Cf), line or paragraph separator (Zl, Zp), or whitespace other
+    than U+0020."""
+    if ch == " ":
+        return False
+    return ch.isspace() or unicodedata.category(ch) in {"Cc", "Cf", "Zl", "Zp"}
 
 
 def _authority_well_formed(authority: str) -> bool:

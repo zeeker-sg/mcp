@@ -819,6 +819,11 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   are unusable, as is a malformed host (`exa..mple`, a bad IPv6 literal).
   Upper-case schemes, userinfo, IPv6 literals with a port and spaces in the
   path stay usable.
+  The whole value must also be one printable line (found in verification of
+  review 2): a control character, a line or paragraph break, an invisible
+  format character (zero-width, bidirectional override) or any whitespace
+  other than a plain space makes it unusable, wherever it sits. No link in
+  the public data has one (20 tables read in full on 23 December 2026).
 - The fragment parent join trusts a parent row only when it has a usable
   stored ID (a non-blank string or an integer) and a usable stored locator
   that is the URL requested (review 2, R01). A parent row with a missing,
