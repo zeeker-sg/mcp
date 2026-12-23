@@ -368,7 +368,11 @@ async def test_each_merged_row_keeps_its_plan_target(ranking, monkeypatch) -> No
         return original(hits, plan, coverage=coverage)
 
     monkeypatch.setattr(search_module, "_emit_rows", spy)
-    async with catalog_env() as env:
+    # Three passages, two matching records: the third passage's parent did
+    # not match as a record, so it is a row of its own in every ranked mode.
+    upstream = CatalogUpstream()
+    upstream.set_hits("pdpc", "enforcement_decisions", PASSAGE, rows=3)
+    async with catalog_env(upstream) as env:
         result = await _search(env, collections=["guidance", "enforcement"], limit=50)
     (hits, plan) = captured[0]
     assert hits and len(hits) == len(result.structured_content["data"])
@@ -382,5 +386,9 @@ async def test_each_merged_row_keeps_its_plan_target(ranking, monkeypatch) -> No
         )
     channels = {h.target.channel for h in hits}
     assert Channel.RECORD in channels
-    if ranking == "bm25":  # round-robin keeps the passage list's own rows
+    if ranking == "bm25":
+        # Round-robin: a passage folds into its own parent record (SRCH-1),
+        # and a passage whose parent did not match keeps its own row.
         assert Channel.PASSAGE in channels
+        urls = [h.row["url"] for h in hits if h.row["table"] == "enforcement_decisions"]
+        assert len(urls) == len(set(urls)) == 3
