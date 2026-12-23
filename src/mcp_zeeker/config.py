@@ -325,9 +325,11 @@ def _newsroom(table: str, agency: str, source: str) -> TableDecl:
         # The upstream record index covers title AND summary. The summary is
         # withheld, so matching is restricted to the title (a column-qualified
         # MATCH on the SQL paths, `_search_title=` on the table API): a query
-        # can never match or count a summary. (BM25 still normalises by the
-        # token length of the whole indexed row, so the LENGTH of a summary —
-        # never its content — can move a title match up or down.) `fields`
+        # can never match or count a summary. Nor can a summary's LENGTH move
+        # a hit: BM25 normalises by the token length of the whole indexed
+        # row, so a table with withheld fields is not ranked by it at all
+        # (SEARCH_METADATA_RANKED_TABLES — public date, newest first; the
+        # weights below are then unused). `fields`
         # still names both, so the index is recognised as the reviewed one,
         # while any OTHER index column appearing upstream closes the channel.
         record_search=RecordSearch(
@@ -1731,6 +1733,22 @@ SEARCH_MATCH_COLUMNS: dict[str, str] = {
     for t in _PUBLIC_TABLES
     if t.record_search is not None and t.record_search.match_fields
 }
+
+# PUB-1 / EVID-1 (second review, R09): "<db>.<table>" of searchable tables
+# that declare withheld fields (the newsroom feeds). Their hits are ordered
+# on approved metadata — the public date, newest first, then the row's other
+# public columns — and carry no relevance score: FTS5's bm25() normalises by
+# the token length of the whole indexed row, so on an index that also holds
+# a withheld field the LENGTH of that field would move a hit and its score,
+# whatever the column weights. Whether length normalisation over withheld
+# text is acceptable is a data steward's decision; until it is made, the
+# score is not computed. Sole reader: core.search (`_metadata_ranked`), which
+# every search and warm query goes through. DERIVED from
+# `TableDecl.withheld_fields`, so a table that gains a withheld field is
+# covered by the declaration alone.
+SEARCH_METADATA_RANKED_TABLES: frozenset[str] = frozenset(
+    t.key for t in _PUBLIC_TABLES if t.record_search is not None and t.withheld_fields
+)
 
 # EVID-1: tables whose rows are distinct records even when they share a URL,
 # so bm25_rrf fusion never collapses two rows of the SAME list for them

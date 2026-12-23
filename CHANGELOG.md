@@ -24,6 +24,13 @@ route, below).
   URL lists the primary record (court, regulator, agency, Parliament) first.
   `SEARCH_RRF_SEPARATE_SOURCES=0` restores the previous fusion exactly (rollback switch,
   default on).
+  Second review (R02): "its own parent record" means the same declared parent key, not the
+  same URL. `bm25_rrf` fused a passage of one `about_singapore_law` chapter into the record
+  of another chapter published at the same URL (one row, credited with both matches). For
+  a table that declares a parent key, hits now fuse only on an equal key — read privately
+  on the record and passage paths, dropped before the response — and a hit without a
+  usable key is never fused. Tables without a declared parent key keep the (table, URL)
+  identity. The rollback switch still restores the URL-only fusion exactly.
 - **No uncitable evidence row on any table.** Every public table declares its source
   locator. A search target whose row lacks it fails with `uncitable_record`; `query_table`
   and now `fetch` fail with `upstream_unavailable`. A passage row is cited as
@@ -37,6 +44,12 @@ route, below).
   URL a passage is cited through. All 20 declared locators are URL columns (`source_url`,
   `decision_url`, `page_url`, `item_url`, `link`, `source_link`). There is no switch to
   relax it.
+  Second review (R04): search no longer points at a read that cannot be cited. When a
+  table's declared locator is not one of its public columns (hidden by the operator, or
+  missing upstream — the two look the same), its search targets are skipped as before, and
+  the coverage gap now says `"next": "retry_later"` where it said `"next": "query_table"`
+  (`preview_unresolvable` and `index_missing` gaps, record and passage, every ranking mode).
+  With the locator public the recommendation is unchanged.
 - **Licence fallback for conflicting terms.** `sg-gov-newsrooms` (licence metadata
   conflicts) now serves `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
   rights are granted"` with no licence URL, cold or warm, whatever upstream claims; its text
@@ -56,9 +69,15 @@ route, below).
   on the table API (`legacy` ranking) and a column-qualified `MATCH` on the ranked SQL paths
   (`bm25`, `bm25_rrf`), for hits, totals and the warm-up queries alike. The restriction is a
   reviewed declaration (`match_fields`); the caller's query is still only a bound parameter.
-  Ranking among title matches still uses the index's BM25 length normalisation, which counts
-  the tokens of the whole indexed row: the length of a summary, never its content, can move a
-  release up or down.
+  Ranking does not use it either (second review, R09): the index's BM25 normalises by the
+  token length of the whole indexed row, so the length of a withheld summary moved a title
+  match up or down — and changed its `_score` — whatever the column weights. A table that
+  declares withheld fields is therefore not ranked by BM25 at all. In `bm25` and `bm25_rrf`
+  its title matches are ordered on approved metadata: `published_date`, newest first
+  (undated last), then title, URL and the row's other public columns; `_score` is `null`,
+  and `_fused_score` reflects that position only. `legacy` is unchanged (the table API never
+  ranked by the index). Whether BM25's length normalisation over withheld text is acceptable
+  is a data steward's decision; until it is made the score is not computed. Migration note 11.
   If the index gains any column that is not declared, or loses the title, the feed's search
   channel closes (`skipped`, `index_missing`). There is no switch to re-enable the text.
 
@@ -84,6 +103,15 @@ route, below).
    de-duplicated by URL should de-duplicate by `(database, table, url)` or use the labels.
    Legacy and `bm25` ranking are unaffected. The `search` tool description no longer says
    that a document surfacing in multiple sources ranks higher.
+   Second review (R02): two records of a table with a declared parent key that share a URL
+   are two rows as well. Chapter A matching as a record and chapter B through a passage, one
+   shared URL — before: chapter A alone, `_fused_score` 2/61, `complete`, not `limited`;
+   after: chapter A and chapter B, 1/61 each.
+   Second review (R08): plain `bm25` applies the same exact-tie preference, before the
+   limit. Rows at the same rank of their lists that share a URL and have an equal score
+   list the primary record first; nothing else moves (different URLs, unequal scores and
+   `legacy` rows, which have no score, keep their order). A case note and its judgment
+   tied at rank 1, `limit=1` — before: the case note; after: the judgment.
 3. **Newsroom licence and summaries** (corrections in
    `tests/fixtures/contract/expected_corrections.json`, PR 8). Before:
    `"license": "CC-BY-4.0", "license_url": "https://creativecommons.org/licenses/by/4.0/",
@@ -165,6 +193,25 @@ route, below).
     parent at a different URL was accepted and cached. After, the join validates the parent
     row (see the PDPC guidance entry below) and the passage cites the URL the parent stores;
     the caller's spelling of it never appears.
+11. **Newsroom hits are ordered newest first in the ranked modes, with no `_score`** (second
+    review, R09). Applies to the same eight feeds, in `bm25` and `bm25_rrf` only.
+
+    ```text
+    search("law reform", databases=["sg-gov-newsrooms"]), bm25, two title matches in mlaw_news
+    before: ordered by BM25 (which moved with the length of each withheld summary)
+            {"title": "…", "date": "2025-03-02", "_score": -4.89, …}
+            {"title": "…", "date": "2026-01-05", "_score": -4.11, …}
+    after:  ordered by published_date, newest first, then title, then URL
+            {"title": "…", "date": "2026-01-05", "_score": null, …}
+            {"title": "…", "date": "2025-03-02", "_score": null, …}
+    ```
+
+    Which releases match, `total_hits` and per-target `hits` do not change. Callers that
+    sorted or thresholded on `_score` must treat `null` as "no relevance score" for these
+    rows; in `bm25_rrf` a feed's `_fused_score` is `1 / (60 + position)` in that date order.
+    When feeds are interleaved with other sources, a feed's first slot goes to its newest
+    title match rather than its best-scoring one. The `search` tool description still says
+    "BM25 scoring within each source table"; for these eight feeds that is no longer so.
 
 ### Changed — One deadline per tool call, whole-search admission, cancel and drain (PERF-1)
 
@@ -464,8 +511,9 @@ returns. Response shape is unchanged — no new key, no new null.
    (two `about_singapore_law` chapters on one page): when one matched as a
    record and the other through a passage, the URL fold returned only the
    first, as `complete` and not `limited`. The parent key is now read
-   privately on both paths (the record query selects it only while the
-   table's passage channel is open) and dropped before the response is
+   privately on both paths (the record query selects it only where it is
+   read: in `bm25` while the table's passage channel is open, in `bm25_rrf`
+   while `SEARCH_RRF_SEPARATE_SOURCES` is on) and dropped before the response is
    built; a hit without a usable key is never merged — there is no fallback
    to the URL.
 
