@@ -94,9 +94,10 @@ workload over the real streamable-HTTP transport (`POST <host>/mcp/`, stateless
   burst), against a staging instance that gives the runner its own allowance. The
   steady-state phase is a weighted mix of every class, drawn from a seeded unbounded
   stream; the burst phase is search-heavy.
-- **Only a complete gate run passes.** Exit 0 is `PASS` only; `FAIL` 1, `INVALID` 3 (stopped
-  early, nothing sent, a phase or class missing), `DIAGNOSTIC` 4 (asked for less than the
-  gate, e.g. `--cold-only`), `NOT_ESTABLISHED` 5 (a server-side figure is unknown).
+- **Only a complete gate run passes.** For a run, exit 0 is `PASS` only; `FAIL` 1, `INVALID`
+  3 (stopped early, nothing sent, a phase or class missing), `DIAGNOSTIC` 4 (asked for less
+  than the gate, e.g. `--cold-only`), `NOT_ESTABLISHED` 5 (a server-side figure is unknown).
+  `--dry-run` sends nothing and prints no verdict (0 when the plan fits, 2 when refused).
 - **Server-side figures are operator inputs.** The harness reads nothing but `tools/call`
   answers (it no longer polls `/admin/metrics`, which takes the soak bypass token). Count
   the server's `upstream_pool_timeout` log events over the run and sample its peak RSS on

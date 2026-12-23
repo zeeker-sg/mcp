@@ -402,7 +402,14 @@ the whole gate, ran all of it, and has every criterion known and passing gets it
 | — | 2 | refused target, plan or input; bad usage |
 | `INVALID` | 3 | not a measurement: stopped by the request budget, an HTTP 429 or a harness error; nothing sent; a requested class with no cold sample; the steady state shorter than asked or a mix class with no sample; burst requests not all sent; nothing produced a valid reference |
 | `DIAGNOSTIC` | 4 | ran as asked, but asked for less than the gate: `--cold-only`, `--duration` < 1800, `--concurrency` < 50, no burst, `--rate-per-minute`, `--max-requests`, a class subset |
-| `NOT_ESTABLISHED` | 5 | everything measured passes, but the server's pool-timeout count, its peak RSS or the declared cold start (`--fresh-server`) is missing |
+| `NOT_ESTABLISHED` | 5 | everything measured passes, but the server's pool-timeout count, its peak RSS or the declared cold start (`--fresh-server`) is missing — also when the `--server-metrics` file of a live run is unreadable or malformed (`REFUSED` on stderr, the figures stay unknown) |
+| (no verdict) | 0 / 2 | `--dry-run`: nothing sent; 0 when the plan fits the declared limits, 2 when it does not |
+| any of the above | as above | `--from-run run.json --server-metrics server.json`: nothing sent; the saved run's findings plus the figures. The run file is trusted as written; 2 if it has no recorded findings or the figures file is malformed |
+
+A run that asked for less than the gate stays `DIAGNOSTIC` even when it also measured a
+failure (the failures are listed): the label says the run cannot decide the gate. A short
+diagnostic run whose few draws missed a class of the mix also stays `DIAGNOSTIC`; in a
+gate-shaped run that is `INVALID`.
 
 The steady-state mix is a seeded, unbounded stream (same seed, same requests; constant
 memory), so a soak of any length keeps the mix in the table above. The earlier version drew

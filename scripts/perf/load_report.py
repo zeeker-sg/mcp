@@ -49,7 +49,9 @@ What only the server knows is an operator input, never guessed:
     load_report.py --from-run run.json --server-metrics server.json [--json final.json]
 
 Verdicts and exit codes (only a complete gate run with every criterion known
-and passing exits 0):
+and passing exits 0; --dry-run sends nothing, prints no verdict and exits 0 when
+the plan fits, 2 when it does not; --from-run recomputes the verdict of a saved
+run file, which it trusts as written):
   0 PASS             --target-url: cold + 1800 s x 50 workers + burst, all classes,
                      every criterion passes, server figures supplied and passing
                      in-process: every evaluated row passes (OFFLINE MOCK, not the gate)

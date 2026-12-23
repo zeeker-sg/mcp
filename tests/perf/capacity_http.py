@@ -179,7 +179,7 @@ class QuotaPlan:
             out.append(
                 f"burst of {self.burst_requests} exceeds the declared burst limit {self.limits.burst}"  # noqa: E501
             )
-        if self.steady_per_minute > self.limits.per_minute:
+        if self.duration_s > 0 and self.steady_per_minute > self.limits.per_minute:
             out.append(
                 f"steady rate {self.steady_per_minute:,.0f}/min exceeds the declared "
                 f"{self.limits.per_minute:,}/min"
@@ -560,11 +560,6 @@ class HttpReport:
                         f"the steady state ran {self.steady_elapsed_s:,.0f} s of the "
                         f"{plan.duration_s:,.0f} s requested"
                     )
-                empty = [
-                    n for n in self.steady_required if not (self.steady.get(n) and self.steady[n].n)
-                ]
-                if empty:
-                    invalid.append("no steady-state sample for " + ", ".join(empty))
         if plan.burst_requests > 0 and self.burst_sent < plan.burst_requests:
             invalid.append(
                 f"{self.burst_sent} of the {plan.burst_requests} burst requests were sent"
@@ -588,6 +583,15 @@ class HttpReport:
             diagnostic.append("a hard request cap (--max-requests) was set")
         if self.custom_classes:
             diagnostic.append("a subset of the tool classes was requested")
+
+        # A mix class that drew no steady sample: in a gate-shaped run the
+        # measurement is incomplete; in a run already short by request it is what
+        # a short sample does (a 4% class can miss ten draws), so it stays diagnostic.
+        empty = [n for n in self.steady_required if not (self.steady.get(n) and self.steady[n].n)]
+        if self.steady_ran and empty:
+            (diagnostic if diagnostic else invalid).append(
+                "no steady-state sample for " + ", ".join(empty)
+            )
 
         failed = [
             f"{r.cls}/{r.phase}: " + "; ".join(r.reasons) for r in self.gate_rows() if not r.passed
