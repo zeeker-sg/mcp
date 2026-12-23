@@ -16,7 +16,7 @@ import logging
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -412,6 +412,119 @@ async def test_idle_eviction_cannot_reset_a_partly_used_daily_counter(monkeypatc
         limiter._last_sweep_ts = 0.0
         assert (await _hit(client, "198.51.100.252")).status_code == 200
         assert ip not in limiter._store
+
+
+def _advance(clock, seconds: float) -> None:
+    """Move the monotonic AND the UTC clock together, as real time does."""
+    clock.t += seconds
+    clock.utc += timedelta(seconds=seconds)
+
+
+async def _sweep_now(client, limiter, xff: str) -> None:
+    """Make the next request run the idle sweep (a bystander's request)."""
+    limiter._last_sweep_ts = float("-inf")
+    assert (await _hit(client, xff)).status_code == 200
+
+
+async def test_evening_idle_sweep_keeps_todays_count_and_lockout(monkeypatch, clock):
+    """Review comment 4. Buckets last used at 18:00 UTC have been idle four hours
+    at 22:00, when only two hours remain to midnight. Neither the 4,000-request
+    bucket nor the locked 5,000-request bucket may be swept: both belong to
+    today. (Both clocks advance together — the earlier tests moved one at a time.)"""
+    clock.utc = datetime(2026, 3, 3, 18, 0, tzinfo=UTC)
+    app = make_app(clock)
+    partial, locked = "198.51.100.40", "198.51.100.41"
+    async with served(monkeypatch, app=app) as (client, _up):
+        assert (await _hit(client, partial)).status_code == 200
+        limiter = _limiter_of(app)  # the middleware stack is built on first use
+        assert (await _hit(client, locked)).status_code == 200
+        limiter._store[partial].daily_count = 4000
+        limiter._store[locked].daily_count = config.RATE_DAILY_LIMIT - 1
+        _advance(clock, 1)
+        assert (await _hit(client, locked, 1)).status_code == 200  # the 5,000th
+        _advance(clock, 1)
+        _assert_429(await _hit(client, locked, 2), 6 * 3600 - 2)
+
+        # the 15-minute pause PR #65 fixed: still kept
+        _advance(clock, config.RATE_IDLE_TTL_SECONDS + 60)
+        await _sweep_now(client, limiter, "198.51.100.252")
+        assert {partial, locked} <= set(limiter._store)
+
+        # 22:00: idle four hours, two hours left in the UTC day
+        _advance(clock, (datetime(2026, 3, 3, 22, 0, tzinfo=UTC) - clock.utc).total_seconds())
+        await _sweep_now(client, limiter, "198.51.100.253")
+        assert partial in limiter._store, "evening sweep reset a same-day count"
+        assert locked in limiter._store, "evening sweep lifted a same-day lockout"
+        assert limiter._store[partial].daily_count == 4000
+        _assert_429(await _hit(client, locked, 3), 2 * 3600)
+        assert (await _hit(client, partial, 4)).status_code == 200
+        assert limiter._store[partial].daily_count == 4001
+
+
+async def test_first_sweep_after_midnight_frees_yesterdays_buckets(monkeypatch, clock):
+    """After the UTC date changes, yesterday's count and lockout pin nothing:
+    an idle bucket may be swept, and whether swept or not the client starts the
+    new day with a fresh allowance."""
+    clock.utc = datetime(2026, 3, 3, 22, 0, tzinfo=UTC)
+    app = make_app(clock)
+    idle, recent = "198.51.100.42", "198.51.100.43"
+    async with served(monkeypatch, app=app) as (client, _up):
+        assert (await _hit(client, idle)).status_code == 200
+        limiter = _limiter_of(app)
+        limiter._store[idle].daily_count = config.RATE_DAILY_LIMIT
+        limiter._store[idle].daily_exceeded = True
+        _assert_429(await _hit(client, idle, 1), 2 * 3600)
+
+        _advance(clock, 3600 + 55 * 60)  # 23:55: this request also runs a sweep
+        assert (await _hit(client, recent)).status_code == 200
+        assert idle in limiter._store, "late-evening sweep lifted a same-day lockout"
+        limiter._store[recent].daily_count = config.RATE_DAILY_LIMIT
+        limiter._store[recent].daily_exceeded = True
+
+        _advance(clock, 10 * 60)  # 00:05 the next day
+        await _sweep_now(client, limiter, "198.51.100.254")
+        assert idle not in limiter._store, "idle past the TTL and no longer today's"
+        assert recent in limiter._store, "idle 10 minutes: within the standard TTL"
+        # Both start the new day fresh.
+        assert (await _hit(client, idle, 2)).status_code == 200
+        assert (await _hit(client, recent, 3)).status_code == 200
+        assert limiter._store[idle].daily_count == 1
+        assert limiter._store[recent].daily_count == 1
+        assert limiter._store[recent].daily_exceeded is False
+
+
+def test_store_cap_holds_when_every_bucket_is_pinned_by_todays_count():
+    """Pinning keeps same-day buckets out of the IDLE sweep only. The cap is
+    still a hard bound: at the cap, the least recently seen buckets go (pinned
+    or not), and the requesting client's own bucket is never the one evicted,
+    so a client cannot reset itself by making requests."""
+    t = [0.0]
+    cap = 50
+    limiter = RateLimitMiddleware(
+        None,
+        burst=config.RATE_BURST,
+        sustained_per_second=config.RATE_SUSTAINED_PER_SECOND,
+        daily_limit=config.RATE_DAILY_LIMIT,
+        store_cap=cap,
+        idle_ttl_seconds=config.RATE_IDLE_TTL_SECONDS,
+        time_provider=lambda: t[0],
+    )
+    now = datetime(2026, 3, 3, 12, tzinfo=UTC)
+    oldest = "203.0.113.0"
+    for i in range(cap * 4):
+        t[0] += 1.0
+        limiter._check_bucket(f"203.0.113.{i}", t[0], now)
+        assert len(limiter._store) <= cap
+        # every bucket is pinned for the idle sweep: today's count
+        assert all(
+            b.daily_count > 0 and b.daily_date == now.date() for b in limiter._store.values()
+        )
+        before = len(limiter._store)
+        limiter._sweep(t[0] + 6 * 3600, now)  # hours idle, same day: nothing swept
+        assert len(limiter._store) == before
+    assert len(limiter._store) <= cap
+    assert oldest not in limiter._store, "LRU: the least recently seen bucket went"
+    assert f"203.0.113.{cap * 4 - 1}" in limiter._store, "the requesting client stayed"
 
 
 def test_store_cap_eviction_keeps_the_requesting_client():
