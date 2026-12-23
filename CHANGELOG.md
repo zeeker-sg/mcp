@@ -13,15 +13,17 @@ properties, and the tool description gained two sentences about the directory.
 **zero Datasette requests** (it works with upstream blocked; the live view still reports
 `upstream_unavailable`). Each row carries the catalog revision, id, label, purpose, source type,
 database, tables, operations (`search` / `query_table` / `fetch`, `"all"` or the tables that offer
-them), configured search channels (a record-only configuration says so in `limitations`), default
+them), the search channels this installation can use (declared channels minus `passage` when
+the ranking mode cannot run passage search, as in the default no-token `legacy` mode; a
+record-only row says so in `limitations`), default
 search membership, limitations, attribution, the reviewed **index** license (never a grant over
 source text; the newsrooms conflict is surfaced), lookup hints, aliases, `availability:
 "unchecked"`, `basis: "declared"`, `evidence_date` (the reviewed schema snapshot date,
 `config.CATALOG_EVIDENCE_DATE`), `source_freshness: "unknown"` and a `_citation` for the directory
 entry. `q` matches id, label and aliases literally and case-insensitively; paging is by `limit`
 (1–20, default 10) with an opaque cursor bound to revision, view, normalised `q` and `limit`.
-Unsupported views, malformed `q`/`limit`, and collection-only options on the live view are
-`invalid_query`; a stale or foreign cursor is `invalid_cursor`. All messages are fixed text.
+Unsupported views, malformed `q`/`limit` (including a Boolean `limit`, rejected before integer
+coercion), and collection-only options on the live view are `invalid_query`; a stale or foreign cursor is `invalid_cursor`. All messages are fixed text.
 See `docs/tools.md` and `docs/collections.md`. No new error code, no new dependency.
 
 Migration: none for existing callers. `tests/identity/fixtures/legacy-tools.json` was refreshed for

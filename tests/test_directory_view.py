@@ -260,7 +260,10 @@ async def test_rows_validate_and_match_the_catalog(no_upstream_clients):
         assert json.dumps(raw)  # JSON-friendly
 
 
-async def test_operations_and_channels_follow_the_declarations(no_upstream_clients):
+async def test_operations_and_channels_follow_the_declarations(monkeypatch, no_upstream_clients):
+    # Ranked mode: every declared channel is enabled (legacy mode drops passage
+    # channels — tests/test_directory_channels_mode.py).
+    monkeypatch.setattr(config, "SEARCH_RANKING", "bm25_rrf")
     async with Client(mcp) as client:
         rows = {
             r["id"]: r for r in (await _call(client, view="collections")).structured_content["data"]
