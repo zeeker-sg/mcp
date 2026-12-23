@@ -59,15 +59,17 @@ properties, and the tool description gained two sentences about the directory.
 **zero Datasette requests** (it works with upstream blocked; the live view still reports
 `upstream_unavailable`). Each row carries the catalog revision, id, label, purpose, source type,
 database, tables, operations (`search` / `query_table` / `fetch`, `"all"` or the tables that offer
-them), configured search channels (a record-only configuration says so in `limitations`), default
+them), the search channels this installation can use (declared channels minus `passage` when
+the ranking mode cannot run passage search, as in the default no-token `legacy` mode; a
+record-only row says so in `limitations`), default
 search membership, limitations, attribution, the reviewed **index** license (never a grant over
 source text; the newsrooms conflict is surfaced), lookup hints, aliases, `availability:
 "unchecked"`, `basis: "declared"`, `evidence_date` (the reviewed schema snapshot date,
 `config.CATALOG_EVIDENCE_DATE`), `source_freshness: "unknown"` and a `_citation` for the directory
 entry. `q` matches id, label and aliases literally and case-insensitively; paging is by `limit`
 (1–20, default 10) with an opaque cursor bound to revision, view, normalised `q` and `limit`.
-Unsupported views, malformed `q`/`limit`, and collection-only options on the live view are
-`invalid_query`; a stale or foreign cursor is `invalid_cursor`. All messages are fixed text.
+Unsupported views, malformed `q`/`limit` (including a Boolean `limit`, rejected before integer
+coercion), and collection-only options on the live view are `invalid_query`; a stale or foreign cursor is `invalid_cursor`. All messages are fixed text.
 See `docs/tools.md` and `docs/collections.md`. No new error code, no new dependency.
 
 Migration: none for existing callers. `tests/identity/fixtures/legacy-tools.json` was refreshed for
@@ -114,6 +116,11 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   no reviewed text policy or parent join; reopening them awaits data-steward
   review. `sg-law-cookies.unresolved_terms` has no record locator, so no
   citation. All four are withheld from every tool.
+- **Each operation needs its own grant.** `describe_table` and `query_table`
+  need the structured-query grant; a table public only for search or fetch
+  fails them like a nonexistent table (same error, same upstream requests)
+  and is not listed by `list_tables` or counted in `table_count`. Every
+  current table has the grant, so no output changes.
 - **No stale visibility.** `DatabaseSummaryCache` no longer serves an
   expired `/{db}.json` summary — not to callers waiting on a refresh, not
   after a failed refresh. The summary decides visibility, so a stale copy
@@ -122,9 +129,13 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
 - **Private drift reporting.** A successful summary refresh that finds drift
   logs one `catalog_drift` event per change of drift fingerprint: database,
   catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
-  never a name. `scripts/catalog_drift.py` (read-only, anonymous) prints the
-  names and exits non-zero on drift; `.github/workflows/catalog-drift.yml`
-  runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
+  never a name. A declared table (or a passage backing table) that
+  upstream marks hidden counts as missing: access is already closed, and the
+  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
+  per-kind counts and the fingerprint and exits non-zero on drift; the
+  names are listed only with the local `--show-names` flag, which is
+  refused when `GITHUB_ACTIONS` or `CI` is set (the job log is public).
+  `.github/workflows/catalog-drift.yml` runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
   (public at 3171d2f), `pending` (only the PDPC guidance search opening,
