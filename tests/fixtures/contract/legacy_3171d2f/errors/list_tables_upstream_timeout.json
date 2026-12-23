@@ -1,0 +1,16 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "database": "zeeker-judgements"
+      },
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "Error calling tool 'list_tables': fake upstream timeout"
+      ],
+      "tool": "list_tables"
+    }
+  ],
+  "catalog_code": "(uncatalogued)"
+}
