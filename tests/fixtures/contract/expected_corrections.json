@@ -674,6 +674,46 @@
       ],
       "reason": "query_table re-read /{db}/_zeeker_schemas.json on every call; column types are now cached for one TTL (single-flight, expired entries never served). Result bytes unchanged (dispatch count lowered, PERF-1)",
       "pr": "PR 11 feat/next-11-load-harness"
+    },
+    {
+      "file": "errors/describe_table_unknown_database.json",
+      "pointer": "/calls/0/text_blocks/0",
+      "op": "replace",
+      "value": "unknown_database: Database not found",
+      "reason": "SAFE-1: the unknown_database literal no longer echoes the caller-supplied database name (fixed literal; hidden and nonexistent names stay indistinguishable)",
+      "pr": "PR 12 feat/next-12-safe-compat"
+    },
+    {
+      "file": "errors/list_tables_unknown_table_describe.json",
+      "pointer": "/calls/0/text_blocks/0",
+      "op": "replace",
+      "value": "unknown_table: Table not found",
+      "reason": "SAFE-1: the unknown_table literal no longer echoes the caller-supplied database.table (fixed literal; a hidden and a nonexistent table now produce byte-identical errors)",
+      "pr": "PR 12 feat/next-12-safe-compat"
+    },
+    {
+      "file": "errors/query_table_unknown_sort_column.json",
+      "pointer": "/calls/0/text_blocks/0",
+      "op": "replace",
+      "value": "unknown_column: Column not found",
+      "reason": "SAFE-1: the unknown_column literal no longer echoes the caller-supplied column name from sort/columns/filters (fixed literal)",
+      "pr": "PR 12 feat/next-12-safe-compat"
+    },
+    {
+      "file": "errors/list_tables_upstream_timeout.json",
+      "pointer": "/calls/0/text_blocks/0",
+      "op": "replace",
+      "value": "upstream_unavailable: upstream call failed",
+      "reason": "SAFE-1: list_tables leaked the raw upstream exception text ('Error calling tool ...: <httpx message>'); it now emits the catalogued upstream_unavailable literal like query_table (timeout-specific query_timeout mapping is owned by the request-deadline PR)",
+      "pr": "PR 12 feat/next-12-safe-compat"
+    },
+    {
+      "file": "errors/list_tables_upstream_timeout.json",
+      "pointer": "/catalog_code",
+      "op": "replace",
+      "value": "upstream_unavailable",
+      "reason": "SAFE-1: the list_tables upstream failure is now catalogued (was '(uncatalogued)')",
+      "pr": "PR 12 feat/next-12-safe-compat"
     }
   ]
 }

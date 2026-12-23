@@ -2,7 +2,7 @@
 
 [Back to docs](index.md)
 
-*Last updated: 2026-06-14*
+*Last updated: 2026-12-23*
 
 This privacy policy describes what data Zeeker MCP collects when you use the anonymous-tier
 MCP server at `mcp.zeeker.sg`. Zeeker is a read-only connector — it does not accept user
@@ -19,8 +19,8 @@ Each request to the MCP server generates one structured log line. The logged fie
 |--------------|-------------|
 | `request_id` | Random UUID generated per request; used to correlate log entries |
 | `tool` | Name of the MCP tool called (e.g. `search`, `query_table`) |
-| `database` | Database name requested (e.g. `pdpc`, `zeeker-judgements`) |
-| `table` | Table name requested (e.g. `enforcement_decisions`) |
+| `database` | Reserved field for the database name. Not currently written on `tool_call` lines; where a line does carry one, it is a validated public name (e.g. `pdpc`), never a name the caller typed |
+| `table` | Reserved field for the table name. Not currently written on `tool_call` lines; where a line does carry one, it is a validated public name (e.g. `enforcement_decisions`) |
 | `duration_ms` | Time in milliseconds from request receipt to response sent |
 | `status` | HTTP response status code (e.g. `200`, `429`, `500`) |
 | `ip_prefix` | Truncated IP prefix — first three octets of the caller's IPv4 address (e.g. `203.0.113`, the `/24` network), or the `/48` network base address for IPv6. The full IP address is never retained. Inputs that do not parse as a valid IP address are recorded as the fixed sentinel `_invalid` instead. |
@@ -36,7 +36,16 @@ Each request to the MCP server generates one structured log line. The logged fie
 - Any other user-supplied parameter values
 
 This design implements the no-echo guarantee from the server's injection-resistance posture:
-user-supplied values are not present in any stored or transmitted log data.
+user-supplied values are not present in any stored or transmitted log data. A tool name
+that is not one of the six published tools is logged as `(unknown)`.
+
+Log lines from the libraries the server runs on (the MCP framework, the HTTP client and
+the web server) are redacted as they are created: debug-level lines are replaced by a
+fixed placeholder, tracebacks are dropped (only the exception class name is kept),
+request arguments become `<redacted>`, query strings are stripped from URLs, and the web
+server's access line keeps only the IP prefix. When an unexpected fault is masked, the
+server logs one `tool_error_masked` line with the tool name and the exception class name
+only.
 
 ### 1.1 Session-start event
 
@@ -49,8 +58,8 @@ exactly:
 | `request_id` | Random UUID generated per request; used to correlate log entries |
 | `ip_prefix` | Truncated IP prefix (same `/24` IPv4 / `/48` IPv6 truncation as above — never the full IP) |
 | `protocol_version` | MCP protocol version advertised by the client (e.g. `2025-06-18`) |
-| `client_name` | Software client identity from the handshake (e.g. `claude-ai`, `mcp-remote`) |
-| `client_version` | Software client version string from the handshake |
+| `client_name` | Software client identity from the handshake (e.g. `claude-ai`, `mcp-remote`), cut to 64 characters |
+| `client_version` | Software client version string from the handshake, cut to 64 characters |
 
 This line records **software** client identity only — the name and version of the MCP client
 program. It is **not** a user identity, account, or session token, and contains no full IP

@@ -20,6 +20,7 @@ from mcp_zeeker.core.admin import admin_metrics
 from mcp_zeeker.core.http_client import build_http_client
 from mcp_zeeker.core.logging import configure_logging
 from mcp_zeeker.core.middleware.origin import OriginAllowlistMiddleware
+from mcp_zeeker.core.middleware.protocol_errors import TransportErrorRedactionMiddleware
 from mcp_zeeker.core.middleware.rate_limit import RateLimitMiddleware
 from mcp_zeeker.core.middleware.request_id import RequestIdMiddleware
 from mcp_zeeker.server import mcp  # FastMCP instance
@@ -37,6 +38,11 @@ configure_logging()
 # found" after a container restart — which breaks every long-lived MCP client
 # (Claude Desktop's mcp-remote bridge, Claude Code) on every redeploy.
 mcp_app = mcp.http_app(path="/", stateless_http=True)
+# SAFE-1: the MCP transport answers a malformed JSON-RPC envelope with HTTP 400
+# "Validation error: <pydantic text quoting the body>". Only HTTP 400 JSON
+# responses are rewritten (fixed literal + request ID); everything else streams
+# through untouched. See core/middleware/protocol_errors.py.
+_mcp_asgi = TransportErrorRedactionMiddleware(mcp_app)
 
 
 async def _mcp_get_status(scope, receive, send):
@@ -94,7 +100,7 @@ async def mcp_wrapper(scope, receive, send):
     if scope["type"] == "http" and scope["method"] == "GET" and _mount_relative_path(scope) == "/":
         await _mcp_get_status(scope, receive, send)
         return
-    await mcp_app(scope, receive, send)
+    await _mcp_asgi(scope, receive, send)
 
 
 @contextlib.asynccontextmanager

@@ -34,6 +34,7 @@ from mcp_zeeker.core.datasette_client import (
     UpstreamCallFailed,
 )
 from mcp_zeeker.core.envelope import Envelope, Pagination
+from mcp_zeeker.core.errors import raise_upstream_unavailable
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
 from mcp_zeeker.core.visibility import (
@@ -362,7 +363,13 @@ async def list_tables(
     if database not in config.ALLOWED_DATABASES:
         raise_unknown_database(database)
 
-    summary = await DatasetteClient.current().get_database(database)
+    try:
+        summary = await DatasetteClient.current().get_database(database)
+    except UpstreamCallFailed:
+        # SAFE-1: never let the upstream exception text (it carries the URL)
+        # reach the client. Same fixed literal as query_table's upstream path;
+        # timeout-specific mapping is owned by the request-deadline work.
+        raise_upstream_unavailable()
     surface = _structured_tables(public_surface(database, summary))
 
     rows = []
