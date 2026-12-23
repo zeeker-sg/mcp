@@ -929,10 +929,14 @@ async def check_random_scenario(seed: int, *, prepare=None, settle_s: float = 0.
         )
         if settle_s:
             await asyncio.sleep(settle_s)
-        assert env.limiter.in_flight_total == 0 and env.limiter.queued_total == 0, seed
+        if env.limiter.in_flight_total or env.limiter.queued_total:
+            # pytest.fail, not assert: a leak is never forgiven by the replay below.
+            pytest.fail(f"limiter not drained (seed {seed})")
         admission = env.limiter.search_admission
-        assert (admission.in_use, admission.waiting) == (0, 0), seed
-    assert upstream.in_flight == 0, seed
+        if (admission.in_use, admission.waiting) != (0, 0):
+            pytest.fail(f"search admission not drained (seed {seed})")
+    if upstream.in_flight:
+        pytest.fail(f"upstream requests not drained (seed {seed})")
     completed = [k for k, v in expected.items() if v == "completed"]
     text = result.content[0].text
     for forbidden in (COLUMN_MARKER, UPSTREAM_ERROR_MARKER, "fake upstream", "_fts"):
@@ -975,7 +979,8 @@ async def test_random_plans_and_failures_keep_the_invariants(ranking, block, mon
             # target can miss it and end as failed/deadline, which is correct
             # behaviour but not what the scenario expects. Replay the same
             # seed once with a generous budget; every invariant must hold
-            # exactly there, so a real defect still fails.
+            # exactly there, so a real defect still fails. Leaked permits or
+            # requests fail at once (pytest.fail is not an AssertionError).
             monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", 2.0)
             endings.add(await check_random_scenario(seed))
             monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", 0.05)
