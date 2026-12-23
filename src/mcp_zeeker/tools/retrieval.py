@@ -335,17 +335,6 @@ async def query_table(
     if fragment_join_active and limit > 100:
         raise ToolError("invalid_filter_op: limit exceeds fragment-join cap of 100")
 
-    # R01: a parent URL that matched no parent (compile_filter dropped every
-    # filter) is an empty page — never an unfiltered read of the fragments.
-    if fragment_parent_meta is not None and parent_url_for_qhash is not None:
-        if not normalized_filters:
-            return Envelope.for_rows(
-                database=database,
-                table=table,
-                rows=[],
-                pagination=Pagination(next_cursor=None, truncated=False),
-            )
-
     # Step 7: column partition (D3-04 / D3-05). Default (columns is None) emits
     # the configured light set — `retrieved_content` MUST NOT appear on any row.
     # When the caller passes an explicit allow-list, any HEAVY_COLUMNS member is
@@ -521,6 +510,19 @@ async def query_table(
             # decode_cursor raises ToolError(invalid_cursor: ...) on any failure;
             # propagate untouched — the fixed-literal message is the contract.
             datasette_next = decode_cursor(cursor, canonical_shape)
+
+    # R01: a parent URL that matched no parent (compile_filter dropped every
+    # filter) is an empty page — never an unfiltered read of the fragments.
+    # Placed after the cursor decode (verifier V1): the miss is still a
+    # validated call, so an undecodable cursor stays `invalid_cursor`.
+    if fragment_parent_meta is not None and parent_url_for_qhash is not None:
+        if not normalized_filters:
+            return Envelope.for_rows(
+                database=database,
+                table=table,
+                rows=[],
+                pagination=Pagination(next_cursor=None, truncated=False),
+            )
 
     # Step 10: compose Datasette params; _shape=objects is prepended by get_table_rows.
     # upstream_cols = light + heavy so Datasette returns every column we plan to

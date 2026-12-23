@@ -43,7 +43,9 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   cached as "no such parent" for the TTL. A negative answer is cached only
   for the exact string looked up (a variant spelling that matched nothing no
   longer hides the stored parent), and a parent URL that matched no parent
-  returns an empty page instead of reading the fragment table unfiltered.
+  returns an empty page instead of reading the fragment table unfiltered
+  (a `cursor` that does not decode for the request is still
+  `invalid_cursor`, as before).
   The parent answer's match count is checked in the same step: a
   `filtered_table_rows_count` that is not a non-negative integer or null is
   also `upstream_unavailable` and nothing is cached. Before, a count `int()`
