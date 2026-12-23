@@ -13,9 +13,11 @@ test here depends on the FTS-sidecar shim), in every ranking mode.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import random
+import sys
 
 import pytest
 import structlog
@@ -910,13 +912,48 @@ def random_scenario(rng: random.Random):
     return scope, selector, plan, upstream, expected
 
 
+# Fan-out budget of the random property, and of its one replay.
+_BUDGET_S = 0.05
+_REPLAY_BUDGET_S = 2.0
+# What each injected failure mode is expected to end as, once dispatched.
+_ANSWERED = ("completed", "upstream_error", "timeout", "uncitable_record")
+
+
+class DeadlineMiss(Exception):  # noqa: N818 — an outcome, not a defect
+    """The ONLY mismatch the timing replay forgives: targets that should have
+    answered (completed, or failed with an answer) ran out of the real-time
+    fan-out budget and ended failed/deadline, and nothing else differs.
+
+    Deliberately NOT an AssertionError, so no other failed check can ever be
+    mistaken for it. Raised by `check_random_scenario` only after every other
+    assertion has run and passed on the same response."""
+
+
+def _dispatched_reason(mode: int | str) -> str:
+    """The public reason a dispatched target fails with, by fault mode."""
+    if mode == "hang":
+        return "deadline"
+    if mode in ("timeout", "sql_interrupted"):
+        return "timeout"
+    return "upstream_error"
+
+
 async def check_random_scenario(seed: int, *, prepare=None, settle_s: float = 0.0) -> str:
     """Run one random scenario and assert the SRCH-2 invariants. Returns how
     the call ended ("complete" / "partial" / "unavailable" / "invalid").
 
+    Invariant (R16): every check runs on every attempt and fails at once —
+    drain, hidden-field markers, response shape, coverage/counter parity,
+    the outcome class (status and, for a dispatched failure, its reason) and
+    hits of every planned target, error text. The single exception is a
+    real-time deadline miss, identified positively: the only difference from
+    the expectation is that targets which should have answered ended
+    failed/deadline (plus what follows arithmetically). That case raises
+    `DeadlineMiss`, last.
+
     `prepare(rng, plan, upstream, expected)` may add faults (and correct
     `expected`) before the call; `settle_s` waits that long after the call
-    before the drain check (a metadata refresh abandoned by the search ends
+    before the drain checks (a metadata refresh abandoned by the search ends
     at its own ceiling, not with the search)."""
     rng = random.Random(seed)
     scope, selector, plan, upstream, expected = random_scenario(rng)
@@ -924,9 +961,10 @@ async def check_random_scenario(seed: int, *, prepare=None, settle_s: float = 0.
     if prepare is not None:
         prepare(rng, plan, upstream, expected)
     async with catalog_env(upstream) as env:
-        result = await env.client.call_tool(
-            "search", {"query": QUERY, "limit": limit, **scope}, raise_on_error=False
-        )
+        with capture_logs(processors=[structlog.contextvars.merge_contextvars]) as logs:
+            result = await env.client.call_tool(
+                "search", {"query": QUERY, "limit": limit, **scope}, raise_on_error=False
+            )
         if settle_s:
             await asyncio.sleep(settle_s)
         if env.limiter.in_flight_total or env.limiter.queued_total:
@@ -937,53 +975,116 @@ async def check_random_scenario(seed: int, *, prepare=None, settle_s: float = 0.
             pytest.fail(f"search admission not drained (seed {seed})")
     if upstream.in_flight:
         pytest.fail(f"upstream requests not drained (seed {seed})")
-    completed = [k for k, v in expected.items() if v == "completed"]
     text = result.content[0].text
     for forbidden in (COLUMN_MARKER, UPSTREAM_ERROR_MARKER, "fake upstream", "_fts"):
         assert forbidden not in text, (seed, forbidden)
-    if not completed:
-        # None completed → an error, never a successful empty list.
-        assert result.is_error, seed
+
+    # The expected outcome class of every planned target.
+    want: dict[tuple[str, str, str], tuple[str, str | None]] = {}
+    for key, status in expected.items():
+        mode = upstream._fail.get(key) if status == "failed" else None
+        want[key] = (status, None if mode is None else _dispatched_reason(mode))
+    want_counts = {
+        "completed": sum(1 for s, _ in want.values() if s == "completed"),
+        "skipped": sum(1 for s, _ in want.values() if s == "skipped"),
+        **{r: sum(1 for _, x in want.values() if x == r) for r in REASONS - SKIP_REASONS},
+    }
+
+    # The aggregate event agrees with itself and with the plan on every attempt.
+    (event,) = [e for e in logs if e.get("event") == "search_outcomes"]
+    assert event["planned"] == len(plan.targets), seed
+    assert event["completed"] + event["skipped"] + event["failed"] == event["planned"], seed
+    assert event["skipped"] + event["failed"] == sum(event[r] for r in REASONS), seed
+    assert event["skipped"] == want_counts["skipped"], seed  # decided before dispatch
+    assert sum(event[r] for r in SKIP_REASONS) == event["skipped"], seed
+    late = event["deadline"] - want_counts["deadline"]
+    assert late >= 0, (seed, "fewer deadline outcomes than hung targets")
+    # Only answered outcomes may turn into deadlines, and they must account
+    # for every extra deadline exactly.
+    lost = {k: want_counts[k] - event[k] for k in _ANSWERED}
+    assert all(v >= 0 for v in lost.values()), (seed, lost)
+    assert sum(lost.values()) == late, (seed, lost, late)
+
+    if result.is_error:
+        assert result.structured_content is None, seed
         assert text in (UNAVAILABLE, INVALID), (seed, text)
+        assert event["completed"] == 0, seed
+        if late:
+            # Every target that should have completed ran out of time. A
+            # deadline is never an invalid query.
+            assert text == UNAVAILABLE, (seed, text)
+            raise DeadlineMiss(f"seed {seed}: {late} target(s) missed the budget")
+        # None completed → an error, never a successful empty list.
+        assert want_counts["completed"] == 0, (seed, text)
         failed_modes = {
             upstream._fail[k] for k, v in expected.items() if v == "failed" and k in upstream._fail
         }
         dispatched_all_400 = bool(failed_modes) and failed_modes == {400}
         assert (text == INVALID) == dispatched_all_400, (seed, text, failed_modes)
         return "invalid" if text == INVALID else "unavailable"
+
     assert not result.is_error, (seed, text)
     coverage = _check_block(result, **selector)
-    got = {
-        (t.database, t.table, t.channel.value): entry["status"]
+    entries = {
+        (t.database, t.table, t.channel.value): entry
         for t, entry in zip(plan.targets, coverage["targets"], strict=True)
     }
-    assert got == expected, seed
+    # The event and the block describe the same outcomes.
+    assert event["completed"] == sum(1 for e in entries.values() if e["status"] == "completed")
+    for reason in REASONS:
+        assert event[reason] == sum(1 for e in entries.values() if e.get("reason") == reason)
+    missed = []
+    for key, (status, reason) in want.items():
+        entry = entries[key]
+        got = (entry["status"], None if entry["status"] == "skipped" else entry.get("reason"))
+        if got == (status, reason):
+            if status == "completed":
+                rows, total = upstream._hits.get(key, (upstream.default_rows, None))
+                assert entry["hits"] == (rows if total is None else total), (seed, key, entry)
+            continue
+        is_late = got == ("failed", "deadline") and (status, reason) != ("failed", "deadline")
+        assert is_late and status != "skipped", (seed, key, got, (status, reason))
+        missed.append(key)
+    assert len(missed) == late, (seed, missed, late)
     assert len(result.structured_content["data"]) <= limit
+    if missed:
+        raise DeadlineMiss(f"seed {seed}: {len(missed)} target(s) missed the budget")
     return coverage["query_status"]
+
+
+async def run_with_timing_replay(seed: int, monkeypatch) -> str:
+    """`check_random_scenario` under the real 50 ms fan-out budget, replayed
+    once with a generous budget ONLY on a `DeadlineMiss`. Any other failure —
+    an assertion, a leak (pytest.fail) — propagates from the first attempt.
+    On the replay everything must hold exactly, deadline included."""
+    try:
+        return await check_random_scenario(seed)
+    except DeadlineMiss:
+        # The 50 ms budget is real time: on a loaded machine a healthy target
+        # can miss it and end failed/deadline, which is correct behaviour but
+        # not what the scenario expects.
+        budget = config.SEARCH_FAN_OUT_TIMEOUT_S
+        monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", _REPLAY_BUDGET_S)
+        try:
+            return await check_random_scenario(seed)
+        except DeadlineMiss as again:
+            pytest.fail(f"deadline missed again on the replay: {again}")
+        finally:
+            monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", budget)
 
 
 @pytest.mark.parametrize("block", range(4))
 async def test_random_plans_and_failures_keep_the_invariants(ranking, block, monkeypatch) -> None:
-    """Exactly one outcome per planned tuple; `failed_tables` equals the
-    non-completed count; `upstream_total_hits` only holds completed public
-    targets; `query_status` follows the SRCH-2 table; a search with no
-    completed target is an error."""
-    monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", 0.05)
+    """Exactly one outcome per planned tuple, of the expected class;
+    `failed_tables` equals the non-completed count; `upstream_total_hits`
+    only holds completed public targets; `query_status` follows the SRCH-2
+    table; a search with no completed target is an error. Only a real-time
+    deadline miss is replayed (see `run_with_timing_replay`)."""
+    monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", _BUDGET_S)
     endings = set()
     for i in range(12):
         seed = RANKINGS.index(ranking) * 1000 + block * 100 + i
-        try:
-            endings.add(await check_random_scenario(seed))
-        except AssertionError:
-            # The 50 ms budget is real time: on a loaded machine a healthy
-            # target can miss it and end as failed/deadline, which is correct
-            # behaviour but not what the scenario expects. Replay the same
-            # seed once with a generous budget; every invariant must hold
-            # exactly there, so a real defect still fails. Leaked permits or
-            # requests fail at once (pytest.fail is not an AssertionError).
-            monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", 2.0)
-            endings.add(await check_random_scenario(seed))
-            monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", 0.05)
+        endings.add(await run_with_timing_replay(seed, monkeypatch))
     assert endings <= {"complete", "partial", "unavailable", "invalid"}
 
 
@@ -1028,6 +1129,176 @@ def test_random_plans_keep_the_invariants_when_time_runs_out(
             run_virtual(lambda s=seed: check_random_scenario(s, prepare=prepare, settle_s=settle_s))
         )
     assert endings <= {"complete", "partial", "unavailable", "invalid"}
+
+
+# -- the replay itself must be able to fail (R16) ----------------------------
+#
+# Each proof finds a seed of the right shape, then perturbs the FIRST attempt
+# (or every attempt) of `run_with_timing_replay` through a wrapped
+# `catalog_env`: a slow target (the real-time miss the replay exists for), a
+# leaked marker, a wrong outcome, a leak.
+
+
+def _seed_with(predicate, start: int) -> int:
+    for seed in range(start, start + 2000):
+        _scope, _sel, _plan, _up, expected = random_scenario(random.Random(seed))
+        if predicate(expected):
+            return seed
+    raise AssertionError("no seed of that shape")
+
+
+def _completed(expected) -> list[tuple[str, str, str]]:
+    return [k for k, v in expected.items() if v == "completed"]
+
+
+def _perturb(monkeypatch, *, before=None, after=None, attempts=(0,)) -> list[int]:
+    """Wrap this module's `catalog_env`: on the listed attempts, `before(upstream)`
+    runs before the call and `after(upstream, result)` after it. Returns the
+    attempt log (one entry per `check_random_scenario` run)."""
+    real = catalog_env
+    log: list[int] = []
+
+    @contextlib.asynccontextmanager
+    async def wrapped(upstream=None):
+        attempt = len(log)
+        log.append(attempt)
+        hit = attempt in attempts
+        if hit and before is not None:
+            before(upstream)
+        async with real(upstream) as env:
+            if hit and after is not None:
+                call = env.client.call_tool
+
+                async def call_tool(*args, **kwargs):
+                    result = await call(*args, **kwargs)
+                    after(upstream, result)
+                    return result
+
+                monkeypatch.setattr(env.client, "call_tool", call_tool)
+            yield env
+
+    monkeypatch.setattr(sys.modules[__name__], "catalog_env", wrapped)
+    return log
+
+
+def _slow(keys, seconds: float):
+    def before(upstream) -> None:
+        for key in keys:
+            upstream._slow[key] = seconds
+
+    return before
+
+
+def _expected(seed: int):
+    return random_scenario(random.Random(seed))[4]
+
+
+@pytest.fixture
+def _budget(monkeypatch) -> None:
+    monkeypatch.setattr(config, "SEARCH_FAN_OUT_TIMEOUT_S", _BUDGET_S)
+
+
+def _leak_marker(upstream, result) -> None:
+    block = result.content[0]
+    result.content[0] = block.model_copy(update={"text": block.text + COLUMN_MARKER})
+
+
+@pytest.mark.parametrize("shape", ["success", "error"])
+async def test_replay_never_forgives_a_marker_in_the_first_response(
+    ranking, shape, _budget, monkeypatch
+) -> None:
+    """(a) The reviewer's mutation: the forbidden column marker in the first
+    response only. It fails on that attempt; there is no replay."""
+    if shape == "success":
+        seed = _seed_with(lambda e: len(_completed(e)) >= 1, 7000)
+    else:
+        seed = _seed_with(lambda e: not _completed(e), 7000)
+    log = _perturb(monkeypatch, after=_leak_marker)
+    with pytest.raises(AssertionError, match=COLUMN_MARKER):
+        await run_with_timing_replay(seed, monkeypatch)
+    assert log == [0], "no replay"
+
+
+async def test_replay_never_forgives_a_marker_beside_a_deadline_miss(
+    ranking, _budget, monkeypatch
+) -> None:
+    """The deadline is raised last: a real miss on the same response does not
+    launder a failed check into a replay."""
+    seed = _seed_with(lambda e: len(_completed(e)) >= 2, 7100)
+    slow = _slow(_completed(_expected(seed))[:1], 1.0)
+    log = _perturb(monkeypatch, before=slow, after=_leak_marker)
+    with pytest.raises(AssertionError, match=COLUMN_MARKER):
+        await run_with_timing_replay(seed, monkeypatch)
+    assert log == [0], "no replay"
+
+
+@pytest.mark.parametrize("which", ["one", "all"])
+async def test_replay_forgives_a_real_deadline_miss_once(
+    ranking, which, _budget, monkeypatch
+) -> None:
+    """(b) A healthy target that misses the real-time budget on the first
+    attempt — one of several (a partial response), or every one that should
+    have completed (an `upstream_unavailable` error) — is replayed once and
+    the replay passes."""
+    seed = _seed_with(lambda e: len(_completed(e)) >= 2, 7200)
+    keys = _completed(_expected(seed))
+    log = _perturb(monkeypatch, before=_slow(keys[:1] if which == "one" else keys, 1.0))
+    with pytest.raises(DeadlineMiss):
+        await check_random_scenario(seed)
+    log.clear()
+    assert await run_with_timing_replay(seed, monkeypatch) in {"complete", "partial"}
+    assert log == [0, 1], "exactly one replay"
+    assert config.SEARCH_FAN_OUT_TIMEOUT_S == _BUDGET_S, "the budget is restored"
+
+
+@pytest.mark.parametrize("mismatch", [500, "timeout", "hits", "skipped"])
+async def test_replay_never_forgives_another_outcome_mismatch(
+    ranking, mismatch, _budget, monkeypatch
+) -> None:
+    """(c) A target that should have completed but failed for another reason
+    (an upstream error; a `timeout`, which is not a budget miss), reported
+    the wrong hits, or was skipped: fails on the first attempt, no replay."""
+    seed = _seed_with(lambda e: len(_completed(e)) >= 2 and _completed(e)[0][2] == RECORD, 7300)
+    key = _completed(_expected(seed))[0]
+
+    def before(upstream) -> None:
+        if mismatch == "skipped":
+            upstream.drop_index(key[0], key[1])
+        elif mismatch != "hits":
+            upstream.fail(*key, mismatch)
+
+    def after(upstream, _result) -> None:
+        # The served total no longer matches what upstream reported.
+        upstream._hits[key] = (1, 987)
+
+    log = _perturb(monkeypatch, before=before, after=after if mismatch == "hits" else None)
+    with pytest.raises(AssertionError):
+        await run_with_timing_replay(seed, monkeypatch)
+    assert log == [0], "no replay"
+
+
+async def test_replay_never_forgives_a_leak(ranking, _budget, monkeypatch) -> None:
+    """(d) An upstream request still in flight after the call fails at once."""
+    seed = _seed_with(lambda e: len(_completed(e)) >= 1, 7400)
+
+    def leak(upstream, _result) -> None:
+        upstream.in_flight += 1
+
+    log = _perturb(monkeypatch, after=leak)
+    with pytest.raises(pytest.fail.Exception, match="not drained"):
+        await run_with_timing_replay(seed, monkeypatch)
+    assert log == [0], "no replay"
+
+
+async def test_a_deadline_miss_on_the_replay_fails(ranking, _budget, monkeypatch) -> None:
+    """(e) A miss that persists with the generous budget is a failure."""
+    seed = _seed_with(lambda e: len(_completed(e)) >= 2, 7500)
+    keys = _completed(_expected(seed))[:1]
+    monkeypatch.setattr(sys.modules[__name__], "_REPLAY_BUDGET_S", 0.2)
+    log = _perturb(monkeypatch, before=_slow(keys, 5.0), attempts=(0, 1))
+    with pytest.raises(pytest.fail.Exception, match="deadline missed again"):
+        await run_with_timing_replay(seed, monkeypatch)
+    assert log == [0, 1]
 
 
 # ---------------------------------------------------------------------------
