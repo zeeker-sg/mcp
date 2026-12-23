@@ -474,8 +474,9 @@ returns. Response shape is unchanged — no new key, no new null.
    (two `about_singapore_law` chapters on one page): when one matched as a
    record and the other through a passage, the URL fold returned only the
    first, as `complete` and not `limited`. The parent key is now read
-   privately on both paths (the record query selects it only while the
-   table's passage channel is open) and dropped before the response is
+   privately on both paths (the record query selects it only where it is
+   read: in `bm25` while the table's passage channel is open, in `bm25_rrf`
+   while `SEARCH_RRF_SEPARATE_SOURCES` is on) and dropped before the response is
    built; a hit without a usable key is never merged — there is no fallback
    to the URL.
 

@@ -230,8 +230,10 @@ async def test_mixed_list_folds_only_the_matching_key(keyed) -> None:
 async def test_two_record_hits_sharing_a_url_are_two_rows(keyed, passage_channel) -> None:
     """Invariant, within ONE list: two chapters that both match as records
     and share a URL are two rows — also when the passage channel happens to
-    be closed (its index missing upstream), because the record query reads
-    the parent key whenever the table declares one and upstream has it."""
+    be closed (its index missing upstream). `bm25_rrf` needs the parent key
+    for that and reads it either way; plain `bm25` never merges two rows of
+    one list, so with the passage channel closed it has no use for the key
+    and does not name it."""
     up = _Projecting()
     if passage_channel == "closed":
         up.drop_index(DB, f"{TABLE}_fragments")
@@ -243,7 +245,8 @@ async def test_two_record_hits_sharing_a_url_are_two_rows(keyed, passage_channel
     assert sorted(r["title"] for r in _chapters(result)) == ["Chapter A", "Chapter B"]
     assert _targets(result)[(TABLE, "record")]["hits"] == 2
     assert _coverage(result)["limited"] is False
-    assert f'"{TABLE}"."{KEY}"' in up.sql_for(TABLE, RECORD)
+    key_read = keyed == "bm25_rrf" or passage_channel == "open"
+    assert (f'"{TABLE}"."{KEY}"' in up.sql_for(TABLE, RECORD)) is key_read
 
 
 async def test_rollback_switch_restores_url_only_fusion(monkeypatch) -> None:
@@ -259,6 +262,8 @@ async def test_rollback_switch_restores_url_only_fusion(monkeypatch) -> None:
     rows = _chapters(result)
     assert [r["title"] for r in rows] == ["Chapter A"]
     assert rows[0]["_fused_score"] == 2 / (RRF_K + 1)
+    # ... request included: URL-only fusion reads no key, so none is named.
+    assert f'"{TABLE}"."{KEY}"' not in up.sql_for(TABLE, RECORD)
 
 
 @pytest.mark.parametrize(
@@ -389,6 +394,29 @@ async def test_key_is_selected_only_for_a_table_that_declares_one(keyed) -> None
     # `commentaries` declares no passage route: its key is never named.
     assert f'"{KEY}"' not in up.sql_for("commentaries", RECORD)
     assert KEY not in config.CATALOG.table(DB, TABLE).fields  # private: not a public field
+
+
+@pytest.mark.parametrize("table", [TABLE, "commentaries"])
+async def test_record_query_names_public_columns_and_at_most_the_key(keyed, table) -> None:
+    """PUB-1 and SRCH-1 in one statement: the columns a record query names
+    are exactly the table's search columns — resolved public columns only
+    (second review, R10) — plus, for a table with a passage route, its
+    declared parent key and nothing else."""
+    from mcp_zeeker.core.datasette_client import DatabaseSummary
+    from mcp_zeeker.core.search import _search_select_columns, declared_search_targets
+    from tests.perf.catalog_upstream import snapshot_payload
+
+    up = _Projecting()
+    up.set_rows(DB, table, RECORD, [_chapter(up, KEY_A, "Chapter A", table=table)])
+    async with catalog_env(up) as env:
+        await _search(env, limit=20)
+    sql = up.sql_for(table, RECORD)
+    named = _NAMED.findall(sql.split("._score AS _score", 1)[0])
+    targets = declared_search_targets(DB, DatabaseSummary.model_validate(snapshot_payload(DB)))
+    record = next(r for r in targets.records if r.table == table)
+    public = _search_select_columns(DB, table, record.preview)
+    assert set(public) <= set(config.CATALOG.table(DB, table).fields)
+    assert named == [*public, KEY] if table == TABLE else named == public
 
 
 async def test_legacy_requests_never_name_the_key(monkeypatch) -> None:

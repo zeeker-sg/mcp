@@ -1,10 +1,14 @@
 """PUB-1 / EVID-1 (second review, R09): "Keep withheld newsroom text out of
 ranking decisions."
 
-INVARIANT. For a table that declares `withheld_fields`, the order of its
-search hits and every score a caller can see are a function of the table's
-approved (public) columns and the query only — never of a withheld column's
-content, length or presence, and never of the upstream row order.
+INVARIANT. For a table that declares `withheld_fields`, no withheld column's
+content, length or presence can move a search hit or change a score a caller
+sees. In the ranked modes (`bm25`, `bm25_rrf`) the order and the scores are
+a function of the table's approved (public) columns and the query only — not
+even of the stored row order. In `legacy` the server asks for no ranking and
+serves no score: the table API returns the title matches in the table's own
+order, which is upstream's to choose (today its default sort, the release
+date) and is not controlled here.
 
 The eight `sg-gov-newsrooms` feeds match on the title only, but their ranked
 SQL still ordered the matches by `bm25()`, and FTS5 normalises that score by

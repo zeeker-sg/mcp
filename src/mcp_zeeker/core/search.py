@@ -328,10 +328,10 @@ class RecordTarget:
     preview: dict[str, str | None]
     fts_table: str
     fts_columns: tuple[str, ...]  # confined index columns, FTS order
-    # SRCH-1: the declared parent-key column (`PassageSearch.key`), set when
-    # the table declares a passage route, passage search is enabled and
-    # upstream has the column — record hits are then identified by it, in
-    # the fold and in fusion. Private: see `_with_parent_key`.
+    # SRCH-1: the declared parent-key column (`PassageSearch.key`), set only
+    # where a record hit's key will actually be read (`_record_key_read`) on
+    # a table that declares a passage route and has the column upstream.
+    # Private: see `_with_parent_key`.
     parent_key: str | None = None
 
 
@@ -374,6 +374,23 @@ class SearchTargets:
     records: tuple[RecordTarget, ...]
     passages: tuple[FragmentSource, ...]
     skipped: tuple[ClosedChannel, ...]
+
+
+def _record_key_read(passage_open: bool) -> bool:
+    """Whether a record hit's parent key is read at all in this ranking mode
+    — the record query names that one non-public column only then (PUB-1).
+
+    - `bm25_rrf`: the key is the fusion identity, with the table's passage
+      channel open or closed (two records of one list that share a URL),
+      while SEARCH_RRF_SEPARATE_SOURCES is on. Off = the 3171d2f URL-only
+      fusion, which never reads a key: the request is the base request.
+    - plain `bm25`: the key is read by the passage fold only, so only while
+      the table's passage channel is open.
+    `legacy` never gets here with a passage route wanted.
+    """
+    if config.SEARCH_RANKING == "bm25_rrf":
+        return config.SEARCH_RRF_SEPARATE_SOURCES
+    return passage_open
 
 
 def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
@@ -437,7 +454,9 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
                         pt.record_index,
                         parent_key=(
                             decl.passage_search.key
-                            if wants_passage and decl.passage_search.key in t.columns
+                            if wants_passage
+                            and decl.passage_search.key in t.columns
+                            and _record_key_read(passage_open)
                             else None
                         ),
                     )
@@ -2222,7 +2241,7 @@ async def fan_out_search(
     # this call — the same rule `declared_search_targets` applies.
     key_columns = (
         {(db, s.parent_table): s.parent_key for db, s in fragment_sources or []}
-        if config.passage_search_enabled()
+        if config.passage_search_enabled() and _record_key_read(True)
         else {}
     )
     for db, table, preview in target_tables:
