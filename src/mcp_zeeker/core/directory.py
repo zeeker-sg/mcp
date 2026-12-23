@@ -109,6 +109,16 @@ def tolerant(value: object, handler) -> object:
         return REJECTED
 
 
+def tolerant_int(value: object, handler) -> object:
+    """`tolerant` for an integer option, rejecting Booleans BEFORE lax integer
+    coercion would turn `true` into 1 (JSON has no int/bool overlap; Python's
+    bool is an int subclass). Other coercions the framework accepts today
+    ("5", 1.0) are unchanged. Schema-invisible like `tolerant`."""
+    if isinstance(value, bool):
+        return REJECTED
+    return tolerant(value, handler)
+
+
 @dataclass(frozen=True)
 class DirectoryRequest:
     q: str | None  # normalised: trimmed + casefolded; None = unfiltered

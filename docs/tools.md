@@ -30,7 +30,7 @@ All optional. With none, the live inventory is returned exactly as before.
 |------|------|----------|---------|-------------|
 | `view` | string | no | `databases` | `databases`: the live inventory. `collections`: the reviewed [collection directory](collections.md). Any other value is `invalid_query`. |
 | `q` | string | no | none | Collections view only. Case-insensitive **literal** text matched against collection id, label and aliases (not purpose); 1–100 characters after trimming. No regex, glob or FTS syntax. |
-| `limit` | integer | no | 10 | Collections view only. 1–20. |
+| `limit` | integer | no | 10 | Collections view only. 1–20. A Boolean is `invalid_query`. |
 | `cursor` | string | no | none | Collections view only. The previous response's `pagination.next_cursor`. |
 
 `q`, `limit` and `cursor` default to *not supplied*. Supplying any of them with the live view

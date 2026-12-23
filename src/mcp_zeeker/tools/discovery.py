@@ -256,7 +256,7 @@ async def list_databases(
     ] = None,
     limit: Annotated[
         int | None,
-        WrapValidator(directory.tolerant),
+        WrapValidator(directory.tolerant_int),
         Field(
             default=None,
             json_schema_extra={"minimum": 1, "maximum": 20},
