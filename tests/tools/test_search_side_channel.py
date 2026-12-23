@@ -138,3 +138,77 @@ async def test_no_preview_columns_log_emitted(
             assert "query" not in kwargs
             assert "search" not in kwargs  # defensive — kwarg name like "search_query"
     assert fired, "expected at least one search_table_no_preview_columns warning"
+
+
+# ---------------------------------------------------------------------------
+# CAT-1 — operational tables never become search or warm targets
+# ---------------------------------------------------------------------------
+
+_OPERATIONAL = ("_zeeker_provenance", "_pdpc_detail_backfill")
+
+
+def _payload_with_searchable_operational() -> dict:
+    """Operational tables made to look fully searchable (fts index, title +
+    url columns) so only the publication gate can keep them out."""
+    return {
+        "tables": [
+            {
+                "name": n,
+                "hidden": False,
+                "count": 3,
+                "columns": ["id", "title", "source_url"],
+                "primary_keys": [],
+                "fts_table": f"{n}_fts",
+            }
+            for n in _OPERATIONAL
+        ]
+        + [
+            {
+                "name": f"{n}_fts",
+                "hidden": True,
+                "count": 3,
+                "columns": ["title", f"{n}_fts", "rank"],
+                "primary_keys": [],
+                "fts_table": f"{n}_fts",
+            }
+            for n in _OPERATIONAL
+        ]
+    }
+
+
+@pytest.mark.parametrize("mode", ["legacy", "bm25_rrf"])
+async def test_operational_tables_never_searched(
+    datasette_client, httpx_mock: pytest_httpx.HTTPXMock, monkeypatch, mode: str
+) -> None:
+    """CAT-1: with every allowed database listed explicitly, no request
+    touches either operational table, under either dispatch path."""
+    from mcp_zeeker.tools.search import search
+
+    monkeypatch.setattr(config, "SEARCH_RANKING", mode)
+    for database in config.ALLOWED_DATABASES:
+        httpx_mock.add_response(
+            url=_db_url(database), json=_payload_with_searchable_operational(), is_reusable=True
+        )
+
+    envelope = await search(query="x", databases=list(config.ALLOWED_DATABASES))
+
+    assert envelope.data == []
+    assert envelope.pagination.upstream_total_hits == {}
+    for request in httpx_mock.get_requests():
+        for name in _OPERATIONAL:
+            assert name not in str(request.url), f"operational table reached: {request.url}"
+
+
+async def test_operational_tables_never_warmed(
+    datasette_client, httpx_mock: pytest_httpx.HTTPXMock, monkeypatch
+) -> None:
+    """CAT-1: the FTS warmer reuses search discovery, so it never selects them."""
+    from mcp_zeeker.core.fts_warmer import select_warm_targets
+
+    monkeypatch.setattr(config, "SEARCH_RANKING", "bm25_rrf")
+    for database in config.ALLOWED_DATABASES:
+        httpx_mock.add_response(
+            url=_db_url(database), json=_payload_with_searchable_operational(), is_reusable=True
+        )
+        tables, fragments = await select_warm_targets(database)
+        assert tables == [] and fragments == []

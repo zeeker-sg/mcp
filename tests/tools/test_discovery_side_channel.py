@@ -206,3 +206,93 @@ async def test_unknown_database_does_not_call_get_database(
     assert len(db_reqs) == 0, (
         f"Expected no DB requests on unknown database, got: {[str(r.url) for r in db_reqs]}"
     )
+
+
+# ---------------------------------------------------------------------------
+# CAT-1 — operational tables withheld pending review, in EVERY database
+# ---------------------------------------------------------------------------
+
+_OPERATIONAL = ("_zeeker_provenance", "_pdpc_detail_backfill")
+
+
+def _payload_with_operational() -> dict:
+    return {
+        "tables": [
+            {"name": n, "hidden": False, "count": 7, "columns": ["id", "x"], "primary_keys": []}
+            for n in ("visible_table", *_OPERATIONAL)
+        ]
+    }
+
+
+@pytest.mark.parametrize("name", _OPERATIONAL)
+@pytest.mark.parametrize("database", config.ALLOWED_DATABASES)
+async def test_operational_table_indistinguishable_from_missing(
+    datasette_client: DatasetteClient,
+    metadata_cache_empty: MetadataCache,
+    httpx_mock: pytest_httpx.HTTPXMock,
+    database: str,
+    name: str,
+) -> None:
+    """CAT-1 / matrix row 02: an unreviewed direct route and a missing route
+    are indistinguishable — same helper, same message shape, no schema call."""
+    httpx_mock.add_response(
+        url=_db_url(database), json=_payload_with_operational(), is_reusable=True
+    )
+    counter = {"n": 0}
+
+    def counting_raise(db: str, table: str) -> None:
+        counter["n"] += 1
+        raise_unknown_table(db, table)
+
+    with patch("mcp_zeeker.core.visibility.raise_unknown_table", counting_raise):
+        with pytest.raises(ToolError) as exc_hidden:
+            await describe_table(database, name)
+        with pytest.raises(ToolError) as exc_missing:
+            await describe_table(database, "_no_such_table")
+
+    assert counter["n"] == 2
+    assert exc_hidden.value.args[0] == f"unknown_table: Table not found: {database}.{name}"
+    assert exc_hidden.value.args[0].replace(name, "X") == exc_missing.value.args[0].replace(
+        "_no_such_table", "X"
+    )
+    assert not [r for r in httpx_mock.get_requests() if "_zeeker_schemas" in str(r.url)]
+
+
+@pytest.mark.parametrize("database", config.ALLOWED_DATABASES)
+async def test_list_tables_withholds_operational_tables(
+    datasette_client: DatasetteClient,
+    httpx_mock: pytest_httpx.HTTPXMock,
+    database: str,
+) -> None:
+    """CAT-1: list_tables never lists the operational tables, in any database."""
+    from mcp_zeeker.tools.discovery import list_tables
+
+    httpx_mock.add_response(url=_db_url(database), json=_payload_with_operational())
+    httpx_mock.add_response(url=_metadata_url(), json={"databases": {}}, is_reusable=True)
+    async with httpx.AsyncClient(base_url=config.UPSTREAM_URL) as http:
+        mc = MetadataCache(http, config.UPSTREAM_URL, ttl=0)
+        token = MetadataCache.bind(mc)
+        try:
+            envelope = await list_tables(database)
+        finally:
+            MetadataCache.reset(token)
+            MetadataCache.clear_singleton()
+
+    assert [row["name"] for row in envelope.data] == ["visible_table"]
+
+
+async def test_list_databases_counts_exclude_operational_tables(
+    datasette_client: DatasetteClient,
+    httpx_mock: pytest_httpx.HTTPXMock,
+) -> None:
+    """CAT-1: list_databases table counts drop the withheld tables everywhere."""
+    from mcp_zeeker.tools.discovery import list_databases
+
+    for database in config.ALLOWED_DATABASES:
+        httpx_mock.add_response(url=_db_url(database), json=_payload_with_operational())
+
+    envelope = await list_databases()
+
+    assert {row["name"]: row["table_count"] for row in envelope.data} == {
+        database: 1 for database in config.ALLOWED_DATABASES
+    }

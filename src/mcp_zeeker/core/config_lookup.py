@@ -35,6 +35,22 @@ def hidden_columns_for(database: str, table: str) -> set[str]:
     )
 
 
+def hidden_tables_for(database: str) -> set[str]:
+    """Return every config-hidden table name for `database`.
+
+    config.HIDDEN_TABLES shape:
+      dict[str, set[str]] keyed on:
+      - "*"     — withheld from every database (CAT-1 operational tables)
+      - "<db>"  — per-database hidden tables
+
+    This is the ONLY call-site for config.HIDDEN_TABLES (enforced by
+    tests/test_config_lookup_single_source.py), so the global entries cannot
+    be forgotten for a database: discovery, retrieval, search and the FTS
+    warmer all see the same union.
+    """
+    return config.HIDDEN_TABLES.get("*", set()) | config.HIDDEN_TABLES.get(database, set())
+
+
 def url_column_for(database: str, table: str) -> str | None:
     """Return the URL column name for `database.table`, or None if not URL-keyed.
 

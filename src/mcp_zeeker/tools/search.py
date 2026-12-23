@@ -52,6 +52,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BeforeValidator, Field
 
 from mcp_zeeker import config
+from mcp_zeeker.core.config_lookup import hidden_tables_for
 from mcp_zeeker.core.envelope import Envelope
 from mcp_zeeker.core.fts_escape import escape_fts5, escape_user_query
 from mcp_zeeker.core.search import (
@@ -72,6 +73,60 @@ from mcp_zeeker.tools._param_coercion import _coerce_json_list
 log = structlog.get_logger()
 
 
+# SRCH-1: the scope sentences are generated from config so they cannot drift
+# from SEARCH_DEFAULT_DATABASES / ALLOWED_DATABASES (sg-parliament was once
+# missing from a hand-written list).
+_COUNT_WORDS = ("No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine")
+
+
+def _join_names(names: list[str]) -> str:
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _count_word(n: int) -> str:
+    return _COUNT_WORDS[n] if n < len(_COUNT_WORDS) else str(n)
+
+
+def _explicit_only_databases() -> list[str]:
+    return [db for db in config.ALLOWED_DATABASES if db not in config.SEARCH_DEFAULT_DATABASES]
+
+
+def _scope_sentences() -> str:
+    """Default-scope and explicit-only sentences for the search description."""
+    blurbs = config.SEARCH_DATABASE_BLURBS
+    default = _join_names([f"{db} ({blurbs[db]})" for db in config.SEARCH_DEFAULT_DATABASES])
+    explicit = _explicit_only_databases()
+    sentences = f"By default searches the core corpora only: {default}. "
+    if explicit:
+        # "db: blurb" entries; a blurb may itself end a sentence (the Open
+        # Hansard attribution is verbatim and ends with a period).
+        listed = "; ".join(f"{db}: {blurbs[db]}" for db in explicit)
+        noun = "database is" if len(explicit) == 1 else "databases are"
+        end = " " if listed.endswith(".") else ". "
+        sentences += (
+            f"{_count_word(len(explicit))} specialist {noun} searched ONLY when "
+            f"explicitly listed in `databases`: {listed}{end}"
+        )
+    return sentences
+
+
+def _databases_field_description() -> str:
+    """`databases` parameter description, generated from the same config."""
+    text = (
+        "Optional list of databases to search. Omitted (or empty) searches the "
+        f"default core scope: {_join_names(list(config.SEARCH_DEFAULT_DATABASES))}."
+    )
+    explicit = _explicit_only_databases()
+    if explicit:
+        text += (
+            " List databases explicitly to reach the specialist corpora "
+            f"({_join_names(explicit)}) or to narrow to a single database."
+        )
+    return text
+
+
 # D4-15 (as amended by issue #12) — ends with config.TOOL_TRAILER (INJ-01 /
 # ANNO-02), mentions auto-discovery semantics, preview-field null possibility,
 # heavy-text exclusion, relevance ranking (BM25 within sources + reciprocal-
@@ -79,14 +134,8 @@ log = structlog.get_logger()
 # default/max limits, and the anonymous-tier rate-limit literal (ANNO-03).
 _SEARCH_DESCRIPTION = (
     "Full-text search across Singapore legal databases on data.zeeker.sg. "
-    "By default searches the core corpora only: zeeker-judgements (court "
-    "judgments), sglawwatch (legal commentaries and headlines) and "
-    "sg-law-cookies (curated summaries of Singapore court judgments). Two "
-    "specialist databases are searched ONLY when explicitly listed in "
-    "`databases`: pdpc (PDPC enforcement decisions and guidance — use for "
-    "personal-data/PDPA questions) and sg-gov-newsrooms (government agency "
-    "press releases). "
-    "Searchable tables are auto-discovered from upstream FTS metadata; "
+    + _scope_sentences()
+    + "Searchable tables are auto-discovered from upstream FTS metadata; "
     "databases without a full-text index upstream are silently skipped. "
     "Returns preview rows with title, date, summary, url, database, table — "
     "any field except database/table may be null when the source table doesn't "
@@ -100,6 +149,8 @@ _SEARCH_DESCRIPTION = (
     "parameter to scope). "
     "When pagination.upstream_total_hits exceeds returned counts, narrow the query "
     "or follow up with query_table to drill into a specific table. "
+    "When pagination.failed_tables > 0 the results are incomplete: some "
+    "sources failed or timed out, so retry with a narrower `databases` scope. "
     "Default limit 20, max 100. "
     "Rate limits: 20/burst, 60/minute, 5000/day per IP. " + config.TOOL_TRAILER
 )
@@ -133,13 +184,7 @@ async def search(
         BeforeValidator(_coerce_json_list),
         Field(
             default=None,
-            description=(
-                "Optional list of databases to search. Omitted (or empty) "
-                "searches the default core scope: zeeker-judgements, "
-                "sglawwatch and sg-law-cookies. List databases explicitly to reach the "
-                "specialist corpora (pdpc, sg-gov-newsrooms) or to narrow "
-                "to a single database."
-            ),
+            description=_databases_field_description(),
         ),
     ] = None,
     limit: Annotated[
@@ -227,7 +272,7 @@ async def search(
     fragment_sources: list[tuple[str, FragmentSource]] = []
     for db in sorted(target_dbs):
         summary = await _get_database_summary(db)
-        hidden_set = config.HIDDEN_TABLES.get(db, set())
+        hidden_set = hidden_tables_for(db)
         visible = {t.name for t in summary.tables if not t.hidden and t.name not in hidden_set}
         discovery_visible[db] = visible
         discovered = await searchable_tables_for(db, summary=summary, visible=visible)
