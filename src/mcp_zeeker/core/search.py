@@ -122,13 +122,20 @@ def resolve_preview_columns(
 
     Resolution order per field:
       1. `SEARCH_PREVIEW_OVERRIDES["<db>.<table>"][<field>]` if present →
-         use that value verbatim (including `None`, which means "explicitly
-         suppress this field — emit null in the preview row").
+         the reviewed mapping for this field. `None` means "explicitly
+         suppress this field — emit null in the preview row". A column name
+         is used only if it is in `available` AND NOT in
+         `config.HEAVY_COLUMNS` (PUB-1: an override follows the same field
+         restrictions as any other read — a hidden or missing column is
+         never selected). Otherwise the field is suppressed; it does NOT
+         fall through to the default candidates.
       2. First column in `SEARCH_PREVIEW_DEFAULTS[<field>]` (ordered tuple)
          that is in `available` AND NOT in `config.HEAVY_COLUMNS` → use it.
       3. Otherwise → `None` (field will be null in the preview row).
 
-    Returns `None` (drop signal) when `title` or `url` cannot be resolved.
+    Returns `None` (drop signal) when `title` or `url` cannot be resolved —
+    including when the override naming it is unavailable, so a table whose
+    locator is not public is never dispatched.
     The caller (`searchable_tables_for`) drops the table from the fan-out
     with a structured `search_table_no_preview_columns` warning.
 
@@ -146,7 +153,9 @@ def resolve_preview_columns(
     out: dict[str, str | None] = {}
     for field, candidates in config.SEARCH_PREVIEW_DEFAULTS.items():
         if field in overrides:
-            out[field] = overrides[field]
+            override = overrides[field]
+            usable = override in available and override not in config.HEAVY_COLUMNS
+            out[field] = override if usable else None
             continue
         chosen: str | None = None
         for cand in candidates:

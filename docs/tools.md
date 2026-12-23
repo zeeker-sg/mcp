@@ -30,7 +30,7 @@ All optional. With none, the live inventory is returned exactly as before.
 |------|------|----------|---------|-------------|
 | `view` | string | no | `databases` | `databases`: the live inventory. `collections`: the reviewed [collection directory](collections.md). Any other value is `invalid_query`. |
 | `q` | string | no | none | Collections view only. Case-insensitive **literal** text matched against collection id, label and aliases (not purpose); 1–100 characters after trimming. No regex, glob or FTS syntax. |
-| `limit` | integer | no | 10 | Collections view only. 1–20. |
+| `limit` | integer | no | 10 | Collections view only. 1–20. A Boolean is `invalid_query`. |
 | `cursor` | string | no | none | Collections view only. The previous response's `pagination.next_cursor`. |
 
 `q`, `limit` and `cursor` default to *not supplied*. Supplying any of them with the live view
@@ -58,8 +58,11 @@ Keys, in order: `id`, `label`, `purpose`, `source_type`, `database`, `tables`, `
 
 - `operations` — tool name → `"all"` (every table of the collection offers it) or the list of
   tables that do. The eight newsroom feeds share one set, so they read `"all"`.
-- `search_channels` — configured channels: `record`, `passage`; `[]` when the collection is not
-  searchable. A record-only collection also says so in `limitations`.
+- `search_channels` — the channels this installation can use: the declared `record` / `passage`
+  channels, minus `passage` when the configured ranking mode cannot run passage search (the
+  default no-token `legacy` mode). `[]` when the collection is not searchable. A record-only
+  collection also says so in `limitations` ("Record search only here: passage search needs a
+  ranked search mode." when passages are declared but off).
 - `index_license*` — the reviewed license of the **index/metadata**. It is never a grant over
   source text. `index_license_status` is `conflicting` when upstream metadata disagrees with the
   configured value (newsrooms). `text_policy` is the declared redistribution position of the
@@ -659,7 +662,7 @@ instructions).
 | Prompt | Argument | Routes to |
 |--------|----------|-----------|
 | `search_judgements` | `query` (required) | `zeeker-judgements.judgments`: an exact neutral citation goes first to `query_table` (`exact` filter on `citation`); a `contains` match is only a candidate to inspect; metadata and `source_url` first, `content_text` only as an explicit, process-only opt-in |
-| `search_cookies` | `query` (required) | `sg-law-cookies` (derived summaries, not the court's words; follow `source_url` to the underlying source) |
+| `search_cookies` | `query` (required) | `sg-law-cookies` (derived summaries, not the court's words; follow `source_url` to the underlying source; a row is never identified by `source_url` alone: use the hit's `lookup` if it has one, else an `exact` `query_table` filter on `source_url` and compare `headline` / `citation`) |
 
 Prompt failures never echo the prompt name, the query or the rendered text. They
 return a fixed message with the request ID: `invalid_query: Missing or invalid prompt
