@@ -30,6 +30,16 @@
   unbounded stream (it ran out at call 100,001 before). `--rss-from-admin-metrics` is
   removed (it sent the soak bypass token); the server's pool-timeout count and peak RSS
   are operator inputs (`--server-metrics`, `--from-run`).
+- **Capacity harness, second review.** Both runners exempt only the over-cap scope
+  refusal of the all-databases search at a catalog size where the cap is exceeded; a blank
+  query or any refusal at 1x now fails its class (the blank-query run used to PASS).
+  `--target-url` runs require `--catalog-size 1|10`. A paced steady state never sends after
+  its window or more than its rate allows; `--rate-per-minute` and `--duration` must be
+  finite (rate > 0). `--server-log` counts `upstream_pool_timeout` events inside the run's
+  recorded window (no server record = unknown); "last minus first `pool_timeouts_total`"
+  is gone from the instructions (it read one timeout as zero). Rows sharing a URL are
+  duplicates only when every field but the score is equal. Operator tooling only: no tool
+  response changes.
 - **New log event `upstream_pool_timeout`** (`config.UPSTREAM_POOL_TIMEOUT_FIELDS`:
   `work_class`, `pool_timeouts_total`; counts only). The upstream client logs one per
   connection-pool acquisition timeout, before the error is translated; the error a caller
