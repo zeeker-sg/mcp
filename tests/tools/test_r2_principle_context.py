@@ -134,7 +134,7 @@ async def test_missing_companion_column_fails_before_reading(
 
 @pytest.mark.parametrize("columns", PROJECTIONS)
 @pytest.mark.parametrize("companion", ["source", "caution"])
-@pytest.mark.parametrize("value", ["<absent>", None, "", "   "])
+@pytest.mark.parametrize("value", ["<absent>", None, "", "   ", 7, ["x"], {"v": "x"}, True])
 async def test_row_missing_companion_value_fails(
     clients,
     httpx_mock: pytest_httpx.HTTPXMock,
@@ -142,9 +142,10 @@ async def test_row_missing_companion_value_fails(
     columns: list[str],
     value: object,
 ) -> None:
-    """Invariant (R07), missing value: a returned row without a present,
-    non-blank companion value fails the call instead of returning the
-    principle without it."""
+    """Invariant (R07), missing value or wrong type: a returned row without a
+    present, non-blank text companion value fails the call instead of
+    returning the principle without it (a number, list, object or bool is
+    not a provenance or caution text)."""
     from mcp_zeeker.tools.retrieval import query_table
 
     _bind(httpx_mock, list(STUB))
