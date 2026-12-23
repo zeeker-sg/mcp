@@ -53,9 +53,11 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   catalog revision, six counts and a fingerprint (`CATALOG_DRIFT_FIELDS`) —
   never a name. A declared table (or a passage backing table) that
   upstream marks hidden counts as missing: access is already closed, and the
-  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints the
-  names and exits non-zero on drift; `.github/workflows/catalog-drift.yml`
-  runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
+  check says so. `scripts/catalog_drift.py` (read-only, anonymous) prints
+  per-kind counts and the fingerprint and exits non-zero on drift; the
+  names are listed only with the local `--show-names` flag, which is
+  refused when `GITHUB_ACTIONS` or `CI` is set (the job log is public).
+  `.github/workflows/catalog-drift.yml` runs it daily when the `CATALOG_DRIFT_ENABLED` repository variable is
   `true`, or on manual dispatch. It is not part of normal CI.
 - **Reviews.** Every declaration carries a review status: `grandfathered`
   (public at 3171d2f), `pending` (only the PDPC guidance search opening,

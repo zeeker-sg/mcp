@@ -2,13 +2,19 @@
 
 Operator tool, never imported by the server. Read-only and anonymous: one
 GET of ``<upstream>/<db>.json`` per allowed database, no credentials, no
-row data. Unlike the runtime ``catalog_drift`` log event (counts and a
-fingerprint only), this prints table, column and index NAMES, because the
-operator reviewing drift needs them.
+row data.
+
+By default it prints, per database, the drift fingerprint and a count per
+kind of drift — like the runtime ``catalog_drift`` log event, never a name.
+Undeclared table and column names are unreviewed upstream data, and the
+scheduled workflow runs this in a public job log. ``--show-names`` lists the
+table, column and index names for local review; it is refused (counts only)
+when ``GITHUB_ACTIONS`` or ``CI`` is set, and the workflow never passes it.
 
 Usage::
 
-    uv run python scripts/catalog_drift.py                 # report; exit 1 on drift
+    uv run python scripts/catalog_drift.py                 # counts; exit 1 on drift
+    uv run python scripts/catalog_drift.py --show-names    # local only: list names
     uv run python scripts/catalog_drift.py --upstream URL  # another Datasette
     uv run python scripts/catalog_drift.py --capture PATH  # write a names-only snapshot
 
@@ -24,6 +30,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import sys
 
 import httpx
@@ -42,6 +49,13 @@ _KINDS = (
 )
 
 
+def _in_ci() -> bool:
+    return any(
+        os.environ.get(var, "").strip().lower() not in ("", "0", "false")
+        for var in ("GITHUB_ACTIONS", "CI")
+    )
+
+
 def _fetch(client: httpx.Client, db: str) -> list:
     response = client.get(f"/{db}.json")
     response.raise_for_status()
@@ -57,7 +71,16 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     parser.add_argument("--upstream", default="https://data.zeeker.sg")
     parser.add_argument("--capture", metavar="PATH", help="write a names-only snapshot")
     parser.add_argument("--timeout", type=float, default=30.0)
+    parser.add_argument(
+        "--show-names",
+        action="store_true",
+        help="local diagnostics: list drifted names (refused in CI)",
+    )
     args = parser.parse_args(argv)
+    show_names = args.show_names
+    if show_names and _in_ci():
+        print("warning: --show-names is refused in CI; printing counts only", file=sys.stderr)
+        show_names = False
 
     headers = {"User-Agent": "zeeker-mcp-catalog-drift"}
     fetched: dict[str, list] = {}
@@ -100,8 +123,14 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
         drifted = True
         print(f"{db}: DRIFT (fingerprint {drift.fingerprint()})")
         for attr, label in _KINDS:
-            for name in getattr(drift, attr):
-                print(f"  {label}: {name}")
+            names = getattr(drift, attr)
+            if not names:
+                continue
+            if show_names:
+                for name in names:
+                    print(f"  {label}: {name}")
+            else:
+                print(f"  {label}: {len(names)}")
     return 1 if drifted else 0
 
 

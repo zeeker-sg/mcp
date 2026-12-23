@@ -1,6 +1,6 @@
-"""scripts/catalog_drift.py: read-only, anonymous, prints names, exit status
-reflects drift. Offline: the upstream is an httpx.MockTransport serving the
-reviewed snapshot."""
+"""scripts/catalog_drift.py: read-only, anonymous, counts-only by default
+(names only behind a local flag), exit status reflects drift. Offline: the
+upstream is an httpx.MockTransport serving the reviewed snapshot."""
 
 from __future__ import annotations
 
@@ -105,5 +105,6 @@ def test_drift_workflow_is_opt_in_pinned_and_outside_normal_ci() -> None:
     assert "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951" in wf
     assert "pull_request" not in wf and "push:" not in wf
     # Names stay out of the public job log: the workflow never asks for them.
-    assert "--show-names" not in wf
+    steps = [ln for ln in wf.splitlines() if not ln.lstrip().startswith("#")]
+    assert not any("--show-names" in ln for ln in steps)
     assert "catalog_drift" not in (root / "ci.yml").read_text()
