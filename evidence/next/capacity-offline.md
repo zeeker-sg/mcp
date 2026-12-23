@@ -458,8 +458,9 @@ from a list of 100,000 calls and crashed at call 100,001 — about a third of th
      **before** the run started (the last such event before the window; 0 if the log since the
      process started has none). Do **not** subtract the first in-window event's total from the
      last: the counter is incremented before each event is logged, so a single timeout would
-     read as zero. Zero is established only by a log that shows the server running in the
-     window (its request records) and no event; an empty, missing or unreadable log leaves the
+     read as zero. Zero is established only by a log that shows the server running across the
+     whole window (its records within 60 s of the run's start and of its end) and no event; a
+     log rotated or cut mid-run, or an empty, missing or unreadable log, leaves the
      figure unknown (`NOT_ESTABLISHED`), never 0. Give the count once: a `--server-log` and a
      `pool_timeouts` key together are refused.
    - *Peak RSS.* On the staging host, sample the server process's resident set every 10 s for the

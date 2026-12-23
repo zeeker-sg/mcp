@@ -737,10 +737,30 @@ def _rec(event: str, at: float, **kw) -> str:
         ("only non-JSON noise", ["uvicorn started", "", "Traceback ..."], None),
         ("records only long before the window", [_rec("tool_call", 1_000.0)], None),
         ("records only long after the window", [_rec("tool_call", 9_000_000.0)], None),
-        ("a record in the window, no event", [_rec("tool_call", 5_000.0)], 0),
+        (
+            "records covering the window, no event",
+            [_rec("tool_call", 4_000.0), _rec("tool_call", 5_000.0), _rec("tool_call", 6_000.0)],
+            0,
+        ),
+        # A log that does not cover the window cannot show zero (R13): a log
+        # rotated or cut mid-run has lost whatever the rest of the run logged.
+        ("one record mid-window only, no event", [_rec("tool_call", 5_000.0)], None),
+        ("log stops early in the run", [_rec("x", 4_000.0), _rec("x", 4_100.0)], None),
+        ("log starts late in the run", [_rec("x", 5_900.0), _rec("x", 6_000.0)], None),
+        ("only a record in the slack before the run", [_rec("x", 4_000.0 - 30)], None),
+        ("covered within the skew slack", [_rec("x", 4_000.0 + 50), _rec("x", 6_000.0 - 50)], 0),
+        (
+            "an event in a log that does not cover the window still counts",
+            [_rec("upstream_pool_timeout", 5_000.0, pool_timeouts_total=3)],
+            1,
+        ),
         (
             "one event before the window (not counted), none inside",
-            [_rec("upstream_pool_timeout", 1_000.0, pool_timeouts_total=1), _rec("x", 5_000.0)],
+            [
+                _rec("upstream_pool_timeout", 1_000.0, pool_timeouts_total=1),
+                _rec("x", 4_000.0),
+                _rec("x", 6_000.0),
+            ],
             0,
         ),
         ("one event inside", [_rec("upstream_pool_timeout", 5_000.0, pool_timeouts_total=7)], 1),
@@ -750,8 +770,10 @@ def _rec(event: str, at: float, **kw) -> str:
 )
 def test_the_window_count_and_unknown_telemetry(label, lines, expected) -> None:
     """Invariant (R13): events are counted inside the run window (+- the skew
-    slack); a log with no server record in the window is unknown (None), never
-    zero; an event whose time is unreadable is counted (fail safe)."""
+    slack); zero needs a log that COVERS the window (a record within the slack
+    of its start and of its end), otherwise it is unknown (None), never zero;
+    any event found is counted even in a log that does not cover the window;
+    an event whose time is unreadable is counted (fail safe)."""
     assert ch.pool_timeouts_from_log(lines, start=4_000.0, end=6_000.0) == expected, label
 
 

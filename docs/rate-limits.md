@@ -119,10 +119,13 @@ workload over the real streamable-HTTP transport (`POST <host>/mcp/`, stateless
   `--limit-*` flags (the values above are an example that carries this plan, about 300,000
   requests at 10,000 a minute; with the default anonymous limits the plan is refused). Add
   `--dry-run` first to see the quota arithmetic without sending anything. The steady-state
-  phase is a weighted mix of every class, drawn from a seeded unbounded stream. It sends at
-  most the planned number of requests (sized from `--expected-latency-ms`, default 300 ms,
-  or from `--rate-per-minute`) and nothing after the `--duration` window; the burst phase is
-  search-heavy.
+  phase is a weighted mix of every class, drawn from a seeded unbounded stream. It sends
+  nothing after the `--duration` window. With `--rate-per-minute` it also sends at most the
+  planned number of requests. Without it (the gate) the loop runs at the server's speed: the
+  planned count, sized from `--expected-latency-ms` (default 300 ms), is only an estimate, and a
+  faster server gets more requests, up to the declared `--limit-per-day` (reaching it stops the
+  run, `INVALID`) — so declare per-minute and per-day allowances for the speed you expect.
+  The burst phase is search-heavy.
 - **Only a complete gate run passes.** For a run, exit 0 is `PASS` only; `FAIL` 1, `INVALID`
   3 (stopped early, nothing sent, a phase or class missing), `DIAGNOSTIC` 4 (asked for less
   than the gate, e.g. `--cold-only`), `NOT_ESTABLISHED` 5 (a server-side figure is unknown).
@@ -132,9 +135,10 @@ workload over the real streamable-HTTP transport (`POST <host>/mcp/`, stateless
   - *Pool timeouts:* pass the server's JSON log with `--server-log server.log`. The harness
     counts the `upstream_pool_timeout` events stamped inside the run's recorded window (a
     minute of slack each side); it saves that window in `run.json`, so
-    `--from-run run.json --server-log server.log` counts the same way later. A log with no
-    server records in the window gives an **unknown** count, not zero, and the verdict is
-    `NOT_ESTABLISHED`. Counting by hand instead: count the events in the log cut to the run
+    `--from-run run.json --server-log server.log` counts the same way later. A log that
+    does not cover the window (no server record within a minute of its start and of its end:
+    an empty log, or one rotated or cut mid-run) gives an **unknown** count, not zero, and the
+    verdict is `NOT_ESTABLISHED`. Counting by hand instead: count the events in the log cut to the run
     window, or read `pool_timeouts_total` from the last in-window event and subtract the
     counter reading taken **before** the run (the last such event before the window; `0` if
     the log since the process started has none). Do not subtract the
