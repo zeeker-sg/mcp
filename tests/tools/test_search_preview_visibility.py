@@ -303,3 +303,97 @@ async def test_hidden_locator_target_is_reported_as_skipped(
     # The legacy response reports the same gap the only way it can.
     assert "coverage" not in legacy.structured_content["pagination"]
     assert legacy.structured_content["pagination"]["failed_tables"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Evidence labels (EVID-1): coverage-enabled rows add `lookup`
+# ---------------------------------------------------------------------------
+
+
+def _lookup_values(row: dict) -> list[str]:
+    """Every string a row's `lookup` carries (publisher link, fetch url,
+    filter columns and values)."""
+    lookup = row.get("lookup") or {}
+    out = [v for v in lookup.values() if isinstance(v, str)]
+    arguments = lookup.get("arguments") or {}
+    out += [v for v in arguments.values() if isinstance(v, str)]
+    for f in arguments.get("filters") or []:
+        out += [str(f.get("column")), str(f.get("value"))]
+    return out
+
+
+@pytest.mark.strict_fts_index
+@pytest.mark.parametrize("mode", _MODES)
+@pytest.mark.parametrize(
+    "scope",
+    [{"collections": ["guidance"]}, {"databases": ["pdpc"], "include_coverage": True}],
+    ids=["collection", "database-coverage"],
+)
+async def test_hidden_locator_never_reaches_a_lookup(
+    monkeypatch: pytest.MonkeyPatch, mode: str, scope: dict
+) -> None:
+    """`lookup.publisher_url`, the fetch url and the query_table filter of a
+    coverage-enabled row come from the same checked preview resolution as
+    `url`: with `guidance_by_topic.page_url` hidden there is no such row, and
+    no lookup anywhere names the hidden column or carries one of its values.
+    Hidden and nonexistent are the same response."""
+    from tests.perf.catalog_upstream import CatalogUpstream, catalog_env
+    from tests.perf.harness import freeze_retrieved_at
+
+    monkeypatch.setattr(config, "SEARCH_RANKING", mode)
+    freeze_retrieved_at(monkeypatch)
+    arguments = {"query": "retention", **scope}
+
+    missing_upstream = CatalogUpstream()
+    missing_upstream.drop_column("pdpc", "guidance_by_topic", "page_url")
+    async with catalog_env(missing_upstream) as env:
+        missing = await env.client.call_tool("search", arguments)
+
+    _hide(monkeypatch, "guidance_by_topic", "page_url")
+    hidden_upstream = CatalogUpstream()
+    async with catalog_env(hidden_upstream) as env:
+        hidden = await env.client.call_tool("search", arguments)
+
+    assert hidden.structured_content == missing.structured_content
+    assert hidden_upstream.dispatched() == missing_upstream.dispatched()
+    rows = hidden.structured_content["data"]
+    assert rows and all("lookup" in r for r in rows), "coverage-enabled rows carry a lookup"
+    assert "guidance_by_topic" not in {r["table"] for r in rows}
+    hidden_values = "https://example.test/pdpc/guidance_by_topic/"
+    assert hidden_values not in hidden.content[0].text
+    for row in rows:
+        values = _lookup_values(row)
+        assert not [v for v in values if v.startswith(hidden_values)]
+        if row["table"] == "regulatory_guidance":
+            # The sibling table's own locator is public and is what its
+            # lookup names — the same value the row shows as `url`.
+            assert row["url"] in values
+    gap = next(
+        t
+        for t in hidden.structured_content["pagination"]["coverage"]["targets"]
+        if t["table"] == "guidance_by_topic"
+    )
+    assert (gap["status"], gap["reason"], gap["next"]) == (
+        "skipped",
+        "preview_unresolvable",
+        "query_table",
+    )
+
+
+def test_lookup_of_a_table_without_a_public_locator_names_no_column() -> None:
+    """The label resolution itself: when the locator is not in the resolved
+    public columns the lookup never names it as a filter column."""
+    from mcp_zeeker.core.config_lookup import public_surface
+    from mcp_zeeker.core.evidence import LookupRoute, table_labels
+    from tests.perf.catalog_upstream import CatalogUpstream
+
+    upstream = CatalogUpstream()
+    upstream.drop_column("pdpc", "guidance_by_topic", "page_url")
+    from mcp_zeeker.core.datasette_client import DatabaseSummary
+
+    summary = DatabaseSummary.model_validate(upstream.schema["pdpc"])
+    public = public_surface("pdpc", summary).get("guidance_by_topic")
+    assert public is not None and "page_url" not in public.column_set
+    labels = table_labels("pdpc", "guidance_by_topic", public)
+    assert labels.route is LookupRoute.PUBLISHER
+    assert "page_url" not in str(labels.lookup("https://example.test/x"))
