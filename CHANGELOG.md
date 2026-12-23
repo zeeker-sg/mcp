@@ -43,6 +43,11 @@ tool uses it — `list_databases` counts, `list_tables`, `describe_table`,
   no reviewed text policy or parent join; reopening them awaits data-steward
   review. `sg-law-cookies.unresolved_terms` has no record locator, so no
   citation. All four are withheld from every tool.
+- **Each operation needs its own grant.** `describe_table` and `query_table`
+  need the structured-query grant; a table public only for search or fetch
+  fails them like a nonexistent table (same error, same upstream requests)
+  and is not listed by `list_tables` or counted in `table_count`. Every
+  current table has the grant, so no output changes.
 - **No stale visibility.** `DatabaseSummaryCache` no longer serves an
   expired `/{db}.json` summary — not to callers waiting on a refresh, not
   after a failed refresh. The summary decides visibility, so a stale copy
