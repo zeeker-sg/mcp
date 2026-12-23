@@ -10,7 +10,8 @@ Two modes, one workload, one verification, one gate:
   Against a STAGING server over the deployed transport (you run this; CI never does):
     uv run python scripts/perf/load_report.py --target-url https://staging.example \\
         --catalog-size 1 --duration 1800 --concurrency 50 --burst 20 --fresh-server \\
-        --limit-burst 200 --limit-per-minute 20000 --limit-per-day 1000000 --json out.json
+        --expected-latency-ms 10 --limit-burst 200 --limit-per-minute 300000 \\
+        --limit-per-day 10000000 --json out.json
     add --dry-run first: it prints the quota arithmetic and exits.
 
 In-process: every non-fragment tool class (list_databases, list_tables,

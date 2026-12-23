@@ -103,21 +103,28 @@ workload over the real streamable-HTTP transport (`POST <host>/mcp/`, stateless
   ```
   uv run python scripts/perf/load_report.py --target-url https://<staging-host> \
       --catalog-size 1 --duration 1800 --concurrency 50 --burst 20 --fresh-server \
-      --limit-burst 200 --limit-per-minute 20000 --limit-per-day 1000000 \
+      --expected-latency-ms 10 \
+      --limit-burst 200 --limit-per-minute 300000 --limit-per-day 10000000 \
       --server-log server.log --json run.json
   ```
 
   Repeat both with `--catalog-size 10` against the 10x catalog. Run them against a staging
   instance that gives the runner its own allowance, and declare that allowance with the
-  `--limit-*` flags (the values above are an example that carries this plan, about 300,000
-  requests at 10,000 a minute; with the default anonymous limits the plan is refused). Add
+  `--limit-*` flags. The values above are an example sized for the gate: the run is unpaced, so
+  it sends `workers x 60,000 / mean latency in ms` requests a minute (50 workers at 300 ms is
+  10,000 a minute and 300,000 in all; at 20 ms it is 150,000 a minute and 4,500,000 in all).
+  Planning for 10 ms means a healthy server cannot reach the declared daily allowance and end
+  the run `INVALID`; that happens only below a 9 ms mean. The instance must really grant the
+  runner at least that much, because one HTTP 429 also ends the run `INVALID`. An allowance
+  sized for 300 ms (20,000 a minute, 1,000,000 a day) is reached by any server answering
+  faster than about 90 ms on average. With the default anonymous limits the plan is refused. Add
   `--dry-run` first to see the quota arithmetic without sending anything. The steady-state
   phase is a weighted mix of every class, drawn from a seeded unbounded stream. It sends
   nothing after the `--duration` window. With `--rate-per-minute` it also sends at most the
   planned number of requests. Without it (the gate) the loop runs at the server's speed: the
   planned count, sized from `--expected-latency-ms` (default 300 ms), is only an estimate, and a
   faster server gets more requests, up to the declared `--limit-per-day` (reaching it stops the
-  run, `INVALID`) — so declare per-minute and per-day allowances for the speed you expect.
+  run, `INVALID`) — so plan with the fastest mean latency you expect, as the example does.
   The burst phase is search-heavy.
 - **Only a complete gate run passes.** For a run, exit 0 is `PASS` only; `FAIL` 1, `INVALID`
   3 (stopped early, nothing sent, a phase or class missing), `DIAGNOSTIC` 4 (asked for less
