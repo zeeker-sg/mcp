@@ -127,6 +127,22 @@ returns. Response shape is unchanged — no new key, no new null.
    after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
    ```
 
+   Second review (R06): the same holds when the answer contradicts its own
+   count. On the ranked (SQL) paths the count is repeated on every row and
+   is now checked on every row, not read from the first: rows that disagree,
+   or a row without a valid count, give an unknown count. And a non-empty
+   `next` continuation means more results exist: the search is `limited`,
+   and a count not larger than the rows returned is not reported.
+
+   ```text
+   ranked, two rows reporting 2 and 9:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   legacy, two rows, count 2, a continuation token:
+   before: "upstream_total_hits": {"pdpc.guidance_by_topic": 2}    (coverage: hits 2, limited false)
+   after:  "upstream_total_hits": {}                               (coverage: hits null, limited true)
+   ```
+
 7. **Plain `bm25` returns a judgment once when both the judgment and one of
    its passages match.** The round-robin merge used to serve the record hit
    and the passage hit as two rows with the same URL (this was also the

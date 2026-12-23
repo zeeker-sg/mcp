@@ -758,7 +758,7 @@ def build_bm25_sql(
     - `count(*) OVER ()` sits at the `_ranked` level, where it sees the FULL
       MATCH result set (window functions are evaluated before LIMIT), giving
       the upstream-total-hits count in the SAME query (no second COUNT
-      round-trip). `_one_table` reads `_total` from the first row.
+      round-trip). `_one_table` checks `_total` on every row.
     - Only the top-`<n>` rowids reach the JOIN against the content table, so
       the (potentially large) preview/citation columns are materialized for
       at most `per_table_limit` rows — this is what keeps the biggest corpus
@@ -1183,8 +1183,9 @@ class TargetOutcome:
     exactly one of these.
 
     - completed: `hits` is upstream's match count (None when upstream did not
-      report one), `fetched` the rows this target returned, `capped` whether
-      upstream said its response was truncated.
+      report one, or its answer contradicts it), `fetched` the rows this
+      target returned, `capped` whether upstream said its response was
+      truncated or continues.
     - skipped / failed: `reason` and `next` are set; `hits` is None (a gap is
       never a zero). `http_status` is the upstream status of a failed
       dispatch when one was received (internal — used only to tell an
@@ -1282,6 +1283,62 @@ def _as_count(value: object, fetched: int) -> int | None:
     if value < 0 or value < fetched:
         return None
     return value
+
+
+def _window_count(raw_rows: list[dict]) -> int | None:
+    """The SQL paths' match count: the `_total` window count, which upstream
+    computes once and repeats on EVERY returned row.
+
+    It is a count only when every row carries the same valid integer
+    (`_as_count`: an int, not a bool, not negative, not below the rows
+    returned). A row that disagrees, or has no usable `_total`, makes the
+    count unknown — the answer contradicts itself, so no row's figure can be
+    trusted. No row at all means the query matched nothing: a true zero.
+    """
+    if not raw_rows:
+        return 0
+    fetched = len(raw_rows)
+    counts = {_as_count(r.get("_total"), fetched) for r in raw_rows}
+    # `_as_count` returns only real ints or None, so equal set members are
+    # the same integer (never True/1 or 2.0/2 collapsing into one).
+    if len(counts) != 1:
+        return None
+    return counts.pop()
+
+
+def _continues(result: dict) -> bool:
+    """True when the upstream answer says more rows exist beyond the ones it
+    returned: a `next` continuation that is anything but null or empty. A
+    malformed value counts too — it cannot establish that everything was
+    returned. Only its presence is read, never its content."""
+    token = result.get("next")
+    return token is not None and token != ""
+
+
+def _count_and_cap(result: dict, raw_rows: list[dict], *, window: bool) -> tuple[int | None, bool]:
+    """`(match count or None, capped)` for one upstream answer (SRCH-2).
+
+    A count is reported only when everything in the answer agrees with it:
+
+    - `window=True` (SQL paths): the per-row window count, checked on every
+      row (`_window_count`);
+    - `window=False` (table API): `filtered_table_rows_count`, which is null
+      when upstream's own count timed out — unknown, not zero;
+    - a continuation (`_continues`) means more results exist, so a count
+      that is not larger than the rows returned is contradicted and unknown.
+
+    `capped` is True when upstream truncated the answer or offered a
+    continuation: the rows are kept, and the search is `limited`.
+    """
+    fetched = len(raw_rows)
+    if window:
+        total = _window_count(raw_rows)
+    else:
+        total = _as_count(result.get("filtered_table_rows_count"), fetched)
+    more = _continues(result)
+    if more and total is not None and total <= fetched:
+        total = None
+    return total, bool(result.get("truncated")) or more
 
 
 def _answer_rows(result: object) -> list[dict] | None:
@@ -1401,17 +1458,12 @@ async def _one_table(
     if _uncitable(db, table, raw_rows, table):
         answers[item.target] = _Answer(error=UncitableRecord())
         return
-    if use_sql:
-        # Issue #12: the SQL endpoint has no filtered_table_rows_count.
-        # `count(*) OVER ()` in build_bm25_sql computed the full MATCH count
-        # BEFORE LIMIT — identical on every returned row. No row at all means
-        # the query matched nothing: a true zero.
-        total = _as_count(raw_rows[0].get("_total"), len(raw_rows)) if raw_rows else 0
-    else:
-        # filtered_table_rows_count is present on every table response
-        # (04-RESEARCH Probe 6), but null when upstream's own count timed
-        # out: that is unknown, not zero.
-        total = _as_count(result.get("filtered_table_rows_count"), len(raw_rows))
+    # Issue #12: the SQL endpoint has no filtered_table_rows_count;
+    # `count(*) OVER ()` in build_bm25_sql computed the full MATCH count
+    # BEFORE LIMIT, on every returned row. The table API reports
+    # filtered_table_rows_count (04-RESEARCH Probe 6). Either is a count only
+    # when the whole answer agrees with it (`_count_and_cap`).
+    total, capped = _count_and_cap(result, raw_rows, window=use_sql)
     rows = _normalized_rows(db, table, preview, raw_rows, scored=use_sql)
     if rows is None:
         answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
@@ -1420,7 +1472,7 @@ async def _one_table(
         rows=rows,
         total=total,
         fetched=len(raw_rows),
-        capped=bool(result.get("truncated")),
+        capped=capped,
     )
 
 
@@ -1471,17 +1523,19 @@ async def _one_fragment(
         answers[item.target] = _Answer(error=UncitableRecord())
         return
     # `count(*) OVER ()` in build_maxp_sql runs after GROUP BY and before
-    # LIMIT → the number of DISTINCT matched parent documents; identical on
-    # every returned row (no row = the query matched nothing).
+    # LIMIT → the number of DISTINCT matched parent documents, on every
+    # returned row (no row = the query matched nothing). Checked on every
+    # row, like the record path (`_count_and_cap`).
+    total, capped = _count_and_cap(result, raw_rows, window=True)
     rows = _normalized_rows(db, source.parent_table, source.preview, raw_rows, scored=True)
     if rows is None:
         answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
         return
     answers[item.target] = _Answer(
         rows=rows,
-        total=_as_count(raw_rows[0].get("_total"), len(raw_rows)) if raw_rows else 0,
+        total=total,
         fetched=len(raw_rows),
-        capped=bool(result.get("truncated")),
+        capped=capped,
     )
 
 
