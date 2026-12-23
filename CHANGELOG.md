@@ -881,9 +881,17 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   recovered upstream was not read again and a caller was told the record does
   not exist. Zero rows with a zero, null or absent count, no token and no
   truncation is still a genuine miss (a null count is Datasette's own count
-  query timing out). `query_table` is unchanged: it passes the token and the
-  truncation flag to the caller, and on a continuation page zero rows with a
-  positive count is an ordinary last page.
+  query timing out). `query_table` applies the same rule to a
+  first page only (found in verification): with no cursor sent, no
+  continuation token and no truncation, the rows returned are handed to the
+  caller as the whole answer, so a row count above them is
+  `upstream_unavailable` (the server logs `query_table_inconsistent_answer`
+  with the database and table only). This is the route `fetch`'s ambiguity
+  error names. A page that carries a token or `truncated: true` reaches the
+  caller as before, and on a continuation page zero rows with a positive count
+  is still an ordinary last page. `next_url` without `next` counts as a
+  continuation token on all three paths. In 12 filtered first-page reads of
+  the public tables on 23 December every count equalled the rows returned.
 - `bm25_rrf` fusion no longer collapses two rows of the same guidance table
   that share a URL (`config.SEARCH_RRF_DISTINCT_WITHIN_LIST`). Every other
   table fuses exactly as before — e.g. several matching issues of one
