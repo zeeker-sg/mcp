@@ -397,38 +397,50 @@ async def test_policy_license_unaffected_by_upstream_drift(
         },
         is_reusable=True,
     )
-    # 4. Stub /{database}/_zeeker_schemas.json (column-types lookup).
-    httpx_mock.add_response(
-        url=f"{config.UPSTREAM_URL}/{database}/_zeeker_schemas.json",
-        json={
-            "columns": [
-                "resource_name",
-                "schema_version",
-                "schema_hash",
-                "column_definitions",
-                "created_at",
-                "updated_at",
-            ],
-            "rows": [],
-        },
-        is_reusable=True,
-    )
-    # 5. Stub /{database}/{table}.json row payload — fill every column.
-    base = re.escape(config.UPSTREAM_URL.rstrip("/"))
-    table_url_re = re.compile(rf"^{base}/{re.escape(database)}/{re.escape(table)}\.json(\?.*)?$")
-    row = {c: "fixture" for c in cols}
-    row[heavy_col] = "heavy fixture body"
-    httpx_mock.add_response(
-        url=table_url_re,
-        json={
-            "rows": [row],
-            "columns": cols,
-            "next": None,
-            "truncated": False,
-            "filtered_table_rows_count": 1,
-        },
-        is_reusable=True,
-    )
+    # EVID-1 (review comment 3): a table whose text is withheld has no heavy
+    # column to request, so there is no `_policy` block to drift — the request
+    # is refused as an unknown column before the table is read, even though
+    # the column exists upstream (step 3).
+    withheld = heavy_col in config.CATALOG.table(database, table).withheld_fields
+    if not withheld:
+        # 4. Stub /{database}/_zeeker_schemas.json (column-types lookup).
+        httpx_mock.add_response(
+            url=f"{config.UPSTREAM_URL}/{database}/_zeeker_schemas.json",
+            json={
+                "columns": [
+                    "resource_name",
+                    "schema_version",
+                    "schema_hash",
+                    "column_definitions",
+                    "created_at",
+                    "updated_at",
+                ],
+                "rows": [],
+            },
+            is_reusable=True,
+        )
+        # 5. Stub /{database}/{table}.json row payload — fill every column.
+        base = re.escape(config.UPSTREAM_URL.rstrip("/"))
+        table_url_re = re.compile(
+            rf"^{base}/{re.escape(database)}/{re.escape(table)}\.json(\?.*)?$"
+        )
+        row = {c: "fixture" for c in cols}
+        row[heavy_col] = "heavy fixture body"
+        # EVID-1: a record row is citable only with a usable source locator.
+        locator = config.CITATION_LOCATOR_COLUMNS.get((database, table))
+        if locator is not None:
+            row[locator] = "https://example.test/record/1"
+        httpx_mock.add_response(
+            url=table_url_re,
+            json={
+                "rows": [row],
+                "columns": cols,
+                "next": None,
+                "truncated": False,
+                "filtered_table_rows_count": 1,
+            },
+            is_reusable=True,
+        )
 
     # 6. Bind DatasetteClient + MetadataCache + ParentPKCache + tool_started_at.
     async with httpx.AsyncClient(base_url=config.UPSTREAM_URL) as http:
@@ -463,6 +475,16 @@ async def test_policy_license_unaffected_by_upstream_drift(
                     f"{config.LICENSES[database][0]!r}, got {warm_lic!r}"
                 )
 
+            if withheld:
+                from fastmcp.exceptions import ToolError
+
+                with pytest.raises(ToolError, match="^unknown_column: Column not found"):
+                    await query_table(database=database, table=table, columns=[heavy_col], limit=1)
+                assert (
+                    config.CONTENT_POLICIES[(database, table)]["license"]
+                    == (config.LICENSE_UNCONFIRMED[0])
+                )
+                return
             envelope = await query_table(
                 database=database,
                 table=table,

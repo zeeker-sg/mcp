@@ -37,10 +37,20 @@ def hidden_columns_for(database: str, table: str) -> set[str]:
     This is the ONLY call-site for config.HIDDEN_COLUMNS. Never read
     config.HIDDEN_COLUMNS directly from handlers — always use this helper.
     Centralizes the union logic and makes future changes a one-line edit.
+
+    EVID-1: the table's declared `withheld_fields` (disputed text that is not
+    public pending review) are part of the answer. They are never in the
+    declared public fields, so this adds nothing to what is stripped; it is
+    what tells the drift check that these upstream columns are known and
+    deliberately withheld rather than undeclared.
     """
-    return config.HIDDEN_COLUMNS.get("*", set()) | config.HIDDEN_COLUMNS.get(
+    hidden = config.HIDDEN_COLUMNS.get("*", set()) | config.HIDDEN_COLUMNS.get(
         f"{database}.{table}", set()
     )
+    decl = config.CATALOG.table(database, table)
+    if decl is not None and decl.withheld_fields:
+        hidden = hidden | set(decl.withheld_fields)
+    return hidden
 
 
 def hidden_tables_for(database: str) -> set[str]:
@@ -171,7 +181,7 @@ def public_surface(database: str, summary: DatabaseSummary) -> dict[str, PublicT
         rs = decl.record_search
         if rs is not None and up.fts_table and up.fts_table != name:
             idx = fts_index_columns(summary.tables, up.fts_table)
-            if channel_confined(idx, tuple(c for c in rs.fields if c in colset)):
+            if _record_channel_open(rs, idx, colset):
                 ops.add(Operation.SEARCH_RECORD)
                 record_index = tuple(idx)
         passage_index = None
@@ -202,6 +212,27 @@ def public_surface(database: str, summary: DatabaseSummary) -> dict[str, PublicT
             passage_index=passage_index,
         )
     return out
+
+
+def _record_channel_open(rs, index_columns: list[str] | None, public_columns: set[str]) -> bool:
+    """PUB-1 / EVID-1: may this table's record index be searched right now?
+
+    Unrestricted matching (no `match_fields`): the live index must hold only
+    declared search fields that are public columns — the query is matched
+    against the whole index, so every indexed column must be approved text.
+
+    Restricted matching (`match_fields` declared): the query is matched
+    against the match field alone, so the index may also hold the OTHER
+    declared index fields (withheld text is tolerated in the index, never
+    matched). The channel opens only if the match field is a public column
+    AND is in the live index. Any index column that is not a declared index
+    field still blocks the channel, exactly as before.
+    """
+    if not rs.match_fields:
+        return channel_confined(index_columns, tuple(c for c in rs.fields if c in public_columns))
+    if not channel_confined(index_columns, rs.fields):
+        return False
+    return all(c in public_columns and c in index_columns for c in rs.match_fields)
 
 
 def public_table(database: str, table: str, summary: DatabaseSummary) -> PublicTable | None:

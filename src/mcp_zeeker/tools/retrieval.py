@@ -62,6 +62,7 @@ from mcp_zeeker.core.citation import (
     fragment_citation,
     fragment_pinpoint_column,
     is_fragment_route,
+    locator_url_usable,
     placeholder_columns,
     synthesize_citation,
 )
@@ -553,11 +554,12 @@ async def query_table(
                 rows=[],
                 pagination=Pagination(next_cursor=None, truncated=False),
             )
-        if fragment_join_active and not (fragment_parent_locator or "").strip():
-            # Joined, but the parent's locator is unknown: fail closed.
+        if fragment_join_active and not locator_url_usable(fragment_parent_locator):
+            # Joined, but the parent's locator is unknown or not a usable
+            # link (the same check as a record row's own locator): fail closed.
             log.warning("query_table_uncitable_fragment", database=database, table=table)
             raise_upstream_unavailable()
-        if not (fragment_parent_locator or "").strip():
+        if not locator_url_usable(fragment_parent_locator):
             log.warning("query_table_uncitable_fragment", database=database, table=table)
             raise_uncitable_fragment_query()
 
