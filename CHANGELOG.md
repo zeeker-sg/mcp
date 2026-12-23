@@ -172,7 +172,11 @@ route, below).
    rows stored at exactly the requested URL count: a returned row at another URL is never
    served or counted (the server logs a counts-only `fetch_stray_rows` event), and if no
    row is at exactly that URL the call fails with `upstream_unavailable: upstream call
-   failed` (before: the first row was served whatever URL it held). A coverage row whose
+   failed` (before: the first row was served whatever URL it held). On the three
+   unique-URL tables, a stray row that took one of the two slots of the lookup makes the
+   answer `upstream_unavailable` too, unless the answer's own count shows that every
+   matching row was returned: otherwise a second record at exactly that URL could have
+   been hidden. A coverage row whose
    `lookup` is `fetch` gains `if_ambiguous` (additive): `{"tool": "query_table",
    "arguments": {"database", "table", "filters": [<locator> exact <url>, <date column>
    exact <date>]}}`, with the date filter only when the row's `date` is a strict ISO-8601

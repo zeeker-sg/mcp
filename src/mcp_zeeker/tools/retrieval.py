@@ -118,6 +118,20 @@ def _principle_context_columns(database: str, table: str, heavy: list[str]) -> t
     return ()
 
 
+def _window_settled(result: dict, returned: int) -> bool:
+    """True when a table-rows answer shows it returned EVERY matching row: a
+    `filtered_table_rows_count` that is an integer equal to the rows returned
+    and no continuation (R03). Only presence and counts are read."""
+    count = result.get("filtered_table_rows_count")
+    token = result.get("next")
+    return (
+        isinstance(count, int)
+        and not isinstance(count, bool)
+        and count == returned
+        and (token is None or token == "")
+    )
+
+
 def _blank(value: object) -> bool:
     """True unless `value` is a non-blank string (R07: a companion is text)."""
     return not isinstance(value, str) or not value.strip()
@@ -860,7 +874,8 @@ async def fetch(
          match_count=...). URL is NEVER bound (INJ-05). On a table whose URL
          is a declared unique key the call then fails (R03, invalid_query);
          elsewhere the FIRST row is returned. A row whose stored URL is not
-         exactly `url` is upstream_unavailable (R03).
+         exactly `url` is upstream_unavailable (R03), and so is a unique-URL
+         answer whose stray rows may have hidden another exact match.
       7. Reshape row to emit_cols (sorted) and wrap in Envelope.for_rows — no
          pagination (single-row response).
     """
@@ -940,6 +955,13 @@ async def fetch(
             stray_rows=returned - len(rows),
         )
     if not rows:
+        log.warning("fetch_url_mismatch", database=database, table=table)
+        raise_upstream_unavailable()
+    # R03 (verifier V1): stray rows took slots of the two-row window. Unless the
+    # answer shows nothing else matched (a valid count equal to the rows it
+    # returned, no continuation), another record may be stored at exactly this
+    # URL, so a declared-unique lookup cannot be answered from it.
+    if pt.decl.unique_url and len(rows) != returned and not _window_settled(result, returned):
         log.warning("fetch_url_mismatch", database=database, table=table)
         raise_upstream_unavailable()
     if len(rows) > 1:
