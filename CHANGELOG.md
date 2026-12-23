@@ -2,6 +2,49 @@
 
 ## [Unreleased]
 
+### Fixed — Both prompts failed on `prompts/get`; prompt errors echoed the query and the rendered text
+
+`search_judgements` and `search_cookies` listed correctly but every `prompts/get`
+failed with JSON-RPC -32603 in production: the handlers returned `list[dict]`,
+which the FastMCP 4.2 renderer rejects, and the error message carried the
+rendered instructions and the caller's input. The old tests only inspected the
+Python return value, so they never saw it.
+
+- Both handlers now return a plain `str` (one user message). Names and the single
+  required `query` argument are unchanged.
+- The maintained instructions are module constants placed FIRST; the user's text
+  comes LAST, verbatim, after a marker line that labels it as data. Nothing
+  follows it, so a hostile query cannot close a delimiter or alter the
+  instructions.
+- `search_judgements` advice corrected: an exact neutral citation goes first to
+  `query_table` with an `exact` filter on `citation`; a `contains` match is only a
+  candidate for inspection (show several candidates, or say the lookup is
+  unresolved); the default drill-down asks for metadata and `source_url` only,
+  and the full judgment text (`content_text`) is an explicit opt-in that is
+  `process-only` under the table's content policy. `search_cookies` now says
+  cookies are derived summaries, not the court's words.
+- `search_cookies` no longer tells the caller to `fetch` a cookie or judgment by
+  `source_url`: neither table declares the URL unique and `fetch` returns only the
+  first match. It now says to use the search hit's `lookup` when it has one, else an
+  `exact` `query_table` filter on `source_url`, and on either route (a cookie's `lookup`
+  is itself that filter) to compare `headline` / `citation` before relying on a row.
+- Prompt errors are fixed literals plus `[request_id: ...]`
+  (`ErrorEnrichmentMiddleware.on_get_prompt`): `invalid_query: Missing or invalid
+  prompt arguments`, `invalid_query: Unknown prompt`, and `Prompt could not be
+  rendered` for a handler fault (no catalog code; the catalog stays at 11). No
+  query, prompt name, rendered text or traceback is returned. A non-string
+  argument value is still rejected first by the MCP SDK as `Invalid request
+  parameters` (fixed, but no request ID in the message). All shapes are in
+  `docs/errors.md` under "Prompt errors". FastMCP's own
+  stdlib log records for prompt rendering are redacted (no traceback, no raw
+  `arguments` debug line).
+- Tests now go through the protocol: in-memory client tests and real-transport
+  tests on the legacy `initialize` path and the 2026-07-28 stateless path, plus a
+  test that `prompts/get` / `prompts/list` share the per-IP rate-limit bucket.
+
+Migration: none for tool callers. A client that previously (incorrectly) saw
+-32603 on `prompts/get` now receives one `user` message.
+
 ### Fixed — IPv6 clients could share a rate-limit bucket
 
 The rate limiter read the client address from `X-Forwarded-For` by treating

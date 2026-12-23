@@ -1,0 +1,24 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "database": "zeeker-judgements",
+        "filters": [
+          {
+            "column": "court",
+            "op": "in",
+            "value": "SGDC"
+          }
+        ],
+        "table": "judgments"
+      },
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "invalid_filter_op: in/notin value must be a flat list of str/int/float"
+      ],
+      "tool": "query_table"
+    }
+  ],
+  "catalog_code": "invalid_filter_op"
+}

@@ -1,0 +1,17 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "database": "zeeker-judgements",
+        "table": "judgments"
+      },
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "upstream_unavailable: upstream call failed"
+      ],
+      "tool": "query_table"
+    }
+  ],
+  "catalog_code": "upstream_unavailable"
+}
