@@ -207,6 +207,11 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   are unusable, as is a malformed host (`exa..mple`, a bad IPv6 literal).
   Upper-case schemes, userinfo, IPv6 literals with a port and spaces in the
   path stay usable.
+  The whole value must also be one printable line (found in verification of
+  review 2): a control character, a line or paragraph break, an invisible
+  format character (zero-width, bidirectional override) or any whitespace
+  other than a plain space makes it unusable, wherever it sits. No link in
+  the public data has one (20 tables read in full on 23 December 2026).
 - The fragment parent join trusts a parent row only when it has a usable
   stored ID (a non-blank string or an integer) and a usable stored locator
   that is the URL requested (review 2, R01). A parent row with a missing,
@@ -216,7 +221,16 @@ a `_citation` holding only the retrieval timestamp (all 125 rows).
   cached as "no such parent" for the TTL. A negative answer is cached only
   for the exact string looked up (a variant spelling that matched nothing no
   longer hides the stored parent), and a parent URL that matched no parent
-  returns an empty page instead of reading the fragment table unfiltered.
+  returns an empty page instead of reading the fragment table unfiltered
+  (a `cursor` that does not decode for the request is still
+  `invalid_cursor`, as before).
+  The parent answer's match count is checked in the same step: a
+  `filtered_table_rows_count` that is not a non-negative integer or null is
+  also `upstream_unavailable` and nothing is cached. Before, a count `int()`
+  cannot parse (text, a list, an object) failed as `Tool call failed` after
+  the parent had been cached, so the next call was served from that answer;
+  a numeric string, a fraction, a boolean or a negative count was coerced
+  and accepted, and is now `upstream_unavailable` too.
 - `query_table` on `citation_principles` never returns a `key_principle`
   without both its `source` and its `caution` (review 2, R07): if either
   column is not public, or a returned row has it missing, blank or not text, the call
