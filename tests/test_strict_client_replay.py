@@ -49,6 +49,7 @@ from tests.perf.compat import check_compatible
 from tests.perf.contract import expected_golden
 from tests.perf.harness import (
     CONTRACT_DIR,
+    CURSOR_PAGES_DIR,
     ERROR_SCENARIOS,
     SCENARIOS,
     Scenario,
@@ -207,16 +208,28 @@ def _legacy_cursor() -> str:
     return raw[1]["arguments"]["cursor"]
 
 
-async def test_old_3171d2f_cursor_is_accepted_and_returns_the_same_page(monkeypatch):
+async def test_old_3171d2f_cursor_is_accepted_and_advances_to_the_right_page(monkeypatch):
+    """A cursor minted by 3171d2f decodes to the upstream token page one handed out and
+    returns the DISTINCT second page (the mock rejects any other token, review 19)."""
     freeze_retrieved_at(monkeypatch)
     cursor = _legacy_cursor()
     assert cursor and cursor == expected_golden(LEGACY_CURSOR_GOLDEN)[1]["arguments"]["cursor"]
     args = {"database": "pdpc", "table": "enforcement_decisions", "limit": 2, "cursor": cursor}
-    async with legacy_env() as env:  # fresh process state: no prior first page
+    page_two = json.loads(
+        (CURSOR_PAGES_DIR / "pdpc__enforcement_decisions__page2.json").read_text()
+    )["rows"]
+    async with legacy_env(distinct_page_two=True) as env:  # fresh state: no prior first page
         recs = await run_calls(env.client, (("query_table", args),))
     gold = expected_golden(LEGACY_CURSOR_GOLDEN)[1]
+    # old-shaped: same keys, no new nulls, validates against the legacy output schema
     strict_check("query_table", recs[0], gold)
-    assert recs[0]["structured_content"] == gold["structured_content"]
+    got = recs[0]["structured_content"]
+    assert [r["title"] for r in got["data"]] == [r["title"] for r in page_two]
+    assert not {r["title"] for r in got["data"]} & {
+        r["title"] for r in gold["structured_content"]["data"]
+    }, "page two must be a different page from page one"
+    assert got["pagination"] == gold["structured_content"]["pagination"]  # terminal page
+    assert env.upstream.unexpected_next == []  # the decoded token is exactly page one's
 
 
 # ---------------------------------------------------------------------------
