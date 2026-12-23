@@ -468,6 +468,14 @@ class Catalog:
                     out.append(f"collection {c.id}: table {tn} is not public")
                 elif decl.fragment_of is not None:
                     out.append(f"collection {c.id}: fragment table {tn} cannot be a member")
+                elif not decl.structured_query and any(
+                    lk.tool == "query_table" for lk in c.lookups
+                ):
+                    # The directory would point callers at a call that fails.
+                    out.append(
+                        f"collection {c.id}: query_table lookup but table {tn} "
+                        "has no structured query"
+                    )
         members = [(c.database, tn) for c in self.collections for tn in c.tables]
         if len(members) != len(set(members)):
             out.append("a table belongs to more than one collection")
