@@ -608,6 +608,52 @@ def test_a_stop_interrupts_a_pending_paced_wait(monkeypatch) -> None:
     assert report.steady_elapsed_s < 1.0, "the second worker's 60 s wait was interrupted"
 
 
+class _FakeClock:
+    """A hand-driven clock and a sleep that advances it (optionally overshooting)."""
+
+    def __init__(self, overshoot: float = 0.0) -> None:
+        self.now = 0.0
+        self.overshoot = overshoot
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, delay: float) -> None:
+        self.now += max(delay, 0.0) + self.overshoot
+
+
+def test_the_pacer_reserves_no_slot_at_or_after_the_deadline() -> None:
+    """Invariant (R14), the pacer alone: with an allowance far larger than the
+    window holds, no slot is handed out at or after the deadline (each guard is
+    tested on its own, not only through the other guards of `run_http`)."""
+    clock = _FakeClock()
+    pacer = ch.Pacer(60, clock=clock, sleep=clock.sleep, deadline=3.0, budget=1_000)
+    slots = [pacer.reserve() for _ in range(5)]
+    assert slots == [0.0, 1.0, 2.0, None, None]
+    assert pacer.reserved == 3
+
+
+def test_the_pacer_never_exceeds_its_budget() -> None:
+    """Invariant (R14), the pacer alone: a paced pacer with no deadline hands
+    out at most `budget` slots."""
+    clock = _FakeClock()
+    pacer = ch.Pacer(1e6, clock=clock, sleep=clock.sleep, budget=2)
+    assert [pacer.reserve() is not None for _ in range(4)] == [True, True, False, False]
+
+
+def test_the_pacer_reads_the_clock_again_after_its_wait() -> None:
+    """Invariant (R14), the pacer alone: a wait that wakes at or after the
+    deadline (a late wake-up) does not let the caller send."""
+    clock = _FakeClock(overshoot=5.0)
+    pacer = ch.Pacer(60, clock=clock, sleep=clock.sleep, deadline=3.0, budget=10)
+
+    async def main() -> list[bool]:
+        return [await pacer.wait() for _ in range(2)]
+
+    # The first slot is immediate (no wait); the second wakes 5 s late, at 6 s.
+    assert asyncio.run(main()) == [True, False]
+
+
 @pytest.mark.parametrize("rate", [0, 0.0, -1, math.nan, math.inf, -math.inf])
 def test_a_non_positive_or_non_finite_rate_is_refused(rate) -> None:
     """Invariant (R14): zero, negative, NaN and infinite rates are argument
