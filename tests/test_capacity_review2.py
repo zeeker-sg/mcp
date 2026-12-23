@@ -1005,13 +1005,130 @@ def test_an_unknown_ranking_is_refused(capsys) -> None:
     assert load_report.run_in_process(a) == 2
 
 
-def test_a_subset_run_is_labelled_as_a_subset(capsys) -> None:
-    """A PASS of a --classes subset says it covers only those classes."""
+def test_a_class_subset_run_is_diagnostic_not_pass(capsys) -> None:
+    """Invariant: a deliberate class subset never reads as a release verdict.
+    In-process, a run covering less than the gate's classes, catalog sizes,
+    rankings or latencies is DIAGNOSTIC (exit 4, the HTTP runner's code and
+    wording), with a line saying what was covered."""
     from scripts.perf import load_report
 
     argv = ["--virtual", "--quiet", "--latencies-ms", "20", "--catalog-sizes", "1"]
     argv += ["--rankings", "legacy", "--classes", "describe_table", "--mixed-calls", "0"]
     code = load_report.run_in_process(load_report.build_parser().parse_args(argv))
     out = capsys.readouterr().out
-    assert code == 0, out
+    assert code == ch.EXIT_CODES["DIAGNOSTIC"] == 4, out
+    assert "## Verdict: DIAGNOSTIC" in out and "## Verdict: PASS" not in out
+    assert ch.VERDICT_MEANING["DIAGNOSTIC"] in out
     assert "a subset of the tool classes was requested (1 of " in out
+
+
+# -- a synthetic, fully passing in-process suite, varied one dimension at a time ----------
+
+_GOOD = cap.PhaseStats(n=50, complete=50, lat_ms=[1.0] * 50)
+
+
+def _suite(
+    *,
+    classes: list[str] | None = None,
+    sizes: tuple[int, ...] = rep.GATE_CATALOG_SIZES,
+    latencies: tuple[float, ...] = rep.GATE_LATENCIES_MS,
+    concurrency: int = cap.CONCURRENCY,
+    mixed: bool = True,
+    failing: str | None = None,
+) -> cap.Suite:
+    names = classes if classes is not None else rep.gate_class_names()
+    suite = cap.Suite("virtual", concurrency, list(latencies), list(sizes))
+    suite.requested_classes = list(names)
+    for size in sizes:
+        for lat in latencies:
+            for n in names:
+                bad = cap.PhaseStats(n=50, complete=0, incorrect=50, lat_ms=[1.0] * 50)
+                warm = bad if n == failing else _GOOD
+                suite.results.append(
+                    cap.RunResult(
+                        n,
+                        "x",
+                        None,
+                        size,
+                        lat,
+                        _GOOD,
+                        warm,
+                        cap.PhaseStats(),
+                        True,
+                        [],
+                        False,
+                        1,
+                        1,
+                        None,
+                        None,
+                        None,
+                        0,
+                    )  # fmt: skip
+                )
+            if mixed:
+                suite.mixed.append(
+                    cap.RunResult(
+                        f"{names[0]} (mixed)",
+                        "x",
+                        None,
+                        size,
+                        lat,
+                        _GOOD,
+                        _GOOD,
+                        cap.PhaseStats(),
+                        True,
+                        [],
+                        False,
+                        1,
+                        1,
+                        None,
+                        None,
+                        None,
+                        0,
+                    )  # fmt: skip
+                )
+    return suite
+
+
+def test_the_full_grid_still_passes() -> None:
+    """Invariant: the full default grid's verdict is unchanged (PASS when every
+    row passes, FAIL when one fails); coverage adds nothing to it."""
+    assert rep.overall(_suite()) == ("PASS", [])
+    status, why = rep.overall(_suite(failing="query_table"))
+    assert status == "FAIL" and not any(w.startswith("diagnostic only") for w in why), why
+    # A wider grid than the gate (more latencies) is still the full grid.
+    assert rep.overall(_suite(latencies=(*rep.GATE_LATENCIES_MS, 150.0)))[0] == "PASS"
+
+
+_LEGACY_ONLY = [n for n in rep.gate_class_names() if not n.endswith("@ranked")]
+
+
+@pytest.mark.parametrize(
+    ("label", "kwargs", "up_to", "says"),
+    [
+        ("by class", dict(classes=["describe_table"]), None, "subset of the tool classes"),
+        ("by ranking", dict(classes=_LEGACY_ONLY), None, "rankings"),
+        ("by catalog size", dict(sizes=(1,)), None, "catalog sizes"),
+        ("by latency list", dict(latencies=(20.0,)), None, "latencies"),
+        ("by the judged latencies", {}, 100.0, "latencies"),
+        ("fewer workers", dict(concurrency=10), None, "workers"),
+        ("no mixed workload", dict(mixed=False), None, "mixed workload"),
+    ],
+)
+def test_a_run_covering_less_than_the_gate_is_diagnostic(label, kwargs, up_to, says) -> None:
+    """Invariant: in-process, a run that covers less than the gate (classes,
+    rankings, catalog sizes, latencies, workers, the mixed workload) is
+    DIAGNOSTIC, never PASS, and says what it left out."""
+    status, why = rep.overall(_suite(**kwargs), up_to_ms=up_to)
+    assert status == "DIAGNOSTIC", (label, why)
+    assert any(w.startswith("diagnostic only") and says in w for w in why), (label, why)
+
+
+def test_a_subset_with_a_failing_class_stays_fail() -> None:
+    """Invariant: a FAIL measured in a subset run stays FAIL (and still lists
+    what the run did not cover)."""
+    status, why = rep.overall(_suite(sizes=(1,), failing="describe_table"))
+    assert status == "FAIL", why
+    assert any(w.startswith("diagnostic only") for w in why), why
+    md = rep.render_markdown(_suite(sizes=(1,), failing="describe_table"))
+    assert "## Verdict: FAIL" in md
