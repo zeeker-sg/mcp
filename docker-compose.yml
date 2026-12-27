@@ -24,6 +24,14 @@ services:
       # `search_fan_out_budget_exceeded` warnings appear in the logs; lower it
       # to trade recall for latency. Empty → 2.0s default.
       SEARCH_FAN_OUT_TIMEOUT_S: ${SEARCH_FAN_OUT_TIMEOUT_S:-}
+      # Upstream concurrency (PERF-1): one process-wide limiter. Total slots,
+      # the share reserved for direct lookups, and the FTS warmer's share;
+      # search gets the rest. Per-search fan-out cap is clamped to that.
+      # Empty → defaults 64 / 16 / 1 / 10. See .env.example.
+      UPSTREAM_MAX_CONCURRENCY: ${UPSTREAM_MAX_CONCURRENCY:-}
+      UPSTREAM_DIRECT_RESERVED: ${UPSTREAM_DIRECT_RESERVED:-}
+      UPSTREAM_BACKGROUND_MAX: ${UPSTREAM_BACKGROUND_MAX:-}
+      SEARCH_FAN_OUT_CONCURRENCY: ${SEARCH_FAN_OUT_CONCURRENCY:-}
     ports:
       - "127.0.0.1:8002:8000"
     networks: [zeeker-datasette_default]

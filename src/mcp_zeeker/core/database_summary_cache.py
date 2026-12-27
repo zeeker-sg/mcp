@@ -28,6 +28,7 @@ import anyio
 import structlog
 
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient
+from mcp_zeeker.core.upstream_limiter import DIRECT, upstream_work_class
 
 log = structlog.get_logger()
 
@@ -142,7 +143,13 @@ class DatabaseSummaryCache:
                 return cached2
 
             try:
-                summary = await self._client.get_database(db)
+                # PERF-1: a single-flight refresh serves every waiter on this
+                # key, including direct lookups. Run it in the direct class so
+                # a direct lookup can never block behind a refresh queued in
+                # the search share (TTL + single-flight bound it to one slot
+                # per database per TTL).
+                with upstream_work_class(DIRECT):
+                    summary = await self._client.get_database(db)
                 self._data[db] = summary
                 self._last_fetch[db] = time.monotonic()
                 return summary

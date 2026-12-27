@@ -8,6 +8,7 @@ from mcp_zeeker.core.middleware.access_log import StructuredLogMiddleware
 from mcp_zeeker.core.middleware.error_enrichment import ErrorEnrichmentMiddleware
 from mcp_zeeker.core.middleware.retrieved_at import RetrievedAtMiddleware
 from mcp_zeeker.core.middleware.session_log import SessionLogMiddleware
+from mcp_zeeker.core.middleware.upstream_class import UpstreamClassMiddleware
 
 mcp = FastMCP(name="zeeker", version="0.1.0")
 # MUST be the FIRST mcp.add_middleware() call — Phase 6 D6-09 / D6-10 /
@@ -27,6 +28,9 @@ mcp.add_middleware(StructuredLogMiddleware())
 # request_id/ip_prefix are bound at the ASGI layer, so ordering among these
 # does not affect their availability in the log line.
 mcp.add_middleware(SessionLogMiddleware())
+# PERF-1: innermost — sets the upstream work class (direct / search) for the
+# tool handler and emits `upstream_admission` only when this call queued.
+mcp.add_middleware(UpstreamClassMiddleware())
 
 # Tool modules register themselves on import via @mcp.tool decorator.
 # These imports MUST run before mcp.http_app() is called.
