@@ -24,7 +24,67 @@ instructions.
 
 ### Parameters
 
-This tool takes no parameters.
+All optional. With none, the live inventory is returned exactly as before.
+
+| Name | Type | Required | Default | Description |
+|------|------|----------|---------|-------------|
+| `view` | string | no | `databases` | `databases`: the live inventory. `collections`: the reviewed [collection directory](collections.md). Any other value is `invalid_query`. |
+| `q` | string | no | none | Collections view only. Case-insensitive **literal** text matched against collection id, label and aliases (not purpose); 1–100 characters after trimming. No regex, glob or FTS syntax. |
+| `limit` | integer | no | 10 | Collections view only. 1–20. A Boolean is `invalid_query`. |
+| `cursor` | string | no | none | Collections view only. The previous response's `pagination.next_cursor`. |
+
+`q`, `limit` and `cursor` default to *not supplied*. Supplying any of them with the live view
+(even `limit=10`, the collections default) is `invalid_query`; the documented default of 10 is
+applied only inside the collections view.
+
+### The two views
+
+- **`databases` (live inventory).** Probes every configured database and reports accurate
+  approved table counts. Unchanged: all-or-error — if any probe fails the call fails with
+  `upstream_unavailable` naming the failed and responding databases.
+- **`collections` (reviewed directory).** One row per collection, read from the reviewed catalog
+  (`config.CATALOG`) with **zero Datasette requests**, so it works when upstream is down. Every row
+  says `availability: "unchecked"` and `basis: "declared"`: it states what the catalog declares,
+  not that the source is up or fresh. Use it to choose a source (`operations`, `search_channels`,
+  `limitations`, `lookup`) before calling `search`, `query_table` or `fetch`. Do not use it to
+  check availability; there is no option for that.
+
+### Collection row
+
+Keys, in order: `id`, `label`, `purpose`, `source_type`, `database`, `tables`, `operations`,
+`search_channels`, `in_default_search`, `limitations`, `attribution`, `index_license`,
+`index_license_url`, `index_license_status`, `text_policy`, `lookup`, `aliases`,
+`catalog_revision`, `availability`, `basis`, `evidence_date`, `source_freshness`, `_citation`.
+
+- `operations` — tool name → `"all"` (every table of the collection offers it) or the list of
+  tables that do. The eight newsroom feeds share one set, so they read `"all"`.
+- `search_channels` — the channels this installation can use: the declared `record` / `passage`
+  channels, minus `passage` when the configured ranking mode cannot run passage search (the
+  default no-token `legacy` mode). `[]` when the collection is not searchable. A record-only
+  collection also says so in `limitations` ("Record search only here: passage search needs a
+  ranked search mode." when passages are declared but off).
+- `index_license*` — the reviewed license of the **index/metadata**. It is never a grant over
+  source text. `index_license_status` is `conflicting` when upstream metadata disagrees with the
+  configured value (newsrooms). `text_policy` is the declared redistribution position of the
+  body text (`allowed`, `process-only`, `unreviewed`, `mixed`), or `unconfirmed` when a conflicting
+  license would otherwise read as allowed.
+- `lookup` — tool → approved direct-lookup use (e.g. `citing-cases` → `query_table` on a citation).
+- Dates: `catalog_revision` is the directory revision; `evidence_date` is when the declaration was
+  last checked against the upstream schema (the review, not the data); `source_freshness` is
+  `"unknown"` — freshness is never guessed; the request time is `provenance.retrieved_at`.
+- `_citation` cites the directory entry (collection, revision, request time), not the source.
+- The envelope's `provenance` names source `data.zeeker.sg`, license `mixed`, attribution Zeeker,
+  `database` and `table` null.
+
+### Paging and filtering the directory
+
+Rows are sorted by `id`. `pagination.next_cursor` is a string, or `null` on the last page;
+`pagination.total` is the number of matching collections. All nine collections fit on the first
+unfiltered page. A cursor is bound to the catalog revision, the view, the normalised `q`
+(trimmed, case-folded) and the `limit`; presenting it with anything different, or a garbage,
+altered or `query_table` cursor, is `invalid_cursor`. After a catalog revision change, restart
+the walk without a cursor. A filter with no match returns `data: []` and `next_cursor: null`.
+Error messages are fixed text and never repeat `q`, `view` or the cursor.
 
 ### Example call
 
@@ -38,7 +98,91 @@ This tool takes no parameters.
 }
 ```
 
-### Example response
+Collection directory, one collection per page (the response below):
+
+```json
+{
+  "method": "tools/call",
+  "params": {
+    "name": "list_databases",
+    "arguments": {"view": "collections", "limit": 1}
+  }
+}
+```
+
+With `"q": "second reading"` the same call returns only `hansard` (an alias match). The
+`limit: 1` page looks like:
+
+```json
+{
+  "data": [
+    {
+      "id": "case-notes",
+      "label": "Case summaries and extracted issues",
+      "purpose": "Derived summaries of Singapore judgments, the issues they decide, and judgment metadata. Research leads: check the judgment before quoting.",
+      "source_type": "case_summary",
+      "database": "sg-law-cookies",
+      "tables": [
+        "cookies",
+        "judgment_issues",
+        "judgments"
+      ],
+      "operations": {
+        "search": "all",
+        "query_table": "all",
+        "fetch": "all"
+      },
+      "search_channels": [
+        "record"
+      ],
+      "in_default_search": true,
+      "limitations": [
+        "Derived material, not the court's words.",
+        "Issue holdings and reasoning are process-only.",
+        "Record search only (no passage search)."
+      ],
+      "attribution": "Zeeker — curated Singapore legal cookies; Singapore courts — extracted judgment issues via Zeeker; Singapore courts — judgment metadata via Zeeker",
+      "index_license": "CC-BY-4.0",
+      "index_license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "index_license_status": "configured",
+      "text_policy": "mixed",
+      "lookup": {},
+      "aliases": [
+        "case summary",
+        "case note",
+        "law cookie",
+        "legal issue",
+        "holding"
+      ],
+      "catalog_revision": "2026-12-22.1",
+      "availability": "unchecked",
+      "basis": "declared",
+      "evidence_date": "2026-12-22",
+      "source_freshness": "unknown",
+      "_citation": "Zeeker collection directory: case-notes (revision 2026-12-22.1), retrieved 2026-12-22T15:52:31+00:00"
+    }
+  ],
+  "provenance": {
+    "source": "data.zeeker.sg",
+    "database": null,
+    "table": null,
+    "retrieved_at": "2026-12-22T15:52:31.523597Z",
+    "license": "mixed",
+    "license_url": null,
+    "attribution": "Zeeker (zeeker.sg) — curated Singapore legal datasets"
+  },
+  "pagination": {
+    "total": 9,
+    "next_offset": null,
+    "next_cursor": "ZDY0YWQyZDFkYjk0NzUzNXxjYXNlLW5vdGVz",
+    "truncated": false,
+    "upstream_total_hits": {},
+    "failed_tables": 0
+  }
+}
+```
+
+### Legacy inventory example response
 
 ```json
 {

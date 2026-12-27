@@ -11,7 +11,7 @@ plain Annotated[T, Field(...)] per-parameter style (Pattern E / TRANSPORT-04).
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ListDatabasesInput(BaseModel):
@@ -77,3 +77,47 @@ class TableSchema(BaseModel):
     supports_fragments: bool
     row_count: int | None
     description: str = ""
+
+
+# ---------------------------------------------------------------------------
+# CAT-2 — list_databases(view="collections") row (declared, availability unchecked)
+# ---------------------------------------------------------------------------
+
+
+class CollectionRow(BaseModel):
+    """One row of the collection directory. Field order is the wire key order.
+
+    Every value is DECLARED by the reviewed catalog: `availability` is always
+    "unchecked" and `basis` always "declared". `evidence_date` dates the review
+    (the schema snapshot the declaration was checked against), not the data;
+    `source_freshness` stays "unknown" until a reviewed source supplies it.
+    `index_license*` describes the index/metadata only and never grants rights
+    over source text — see `text_policy` and `limitations`.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    id: str
+    label: str
+    purpose: str
+    source_type: str
+    database: str
+    tables: list[str]
+    # tool -> "all" (every table in the collection) or the tables that offer it
+    operations: dict[str, str | list[str]]
+    search_channels: list[str]  # usable channels: "record", "passage" (ranking-mode aware)
+    in_default_search: bool
+    limitations: list[str]
+    attribution: str
+    index_license: str
+    index_license_url: str | None
+    index_license_status: str  # "configured" | "conflicting"
+    text_policy: str
+    lookup: dict[str, str]  # tool -> approved direct-lookup use
+    aliases: list[str]
+    catalog_revision: str
+    availability: str
+    basis: str
+    evidence_date: str
+    source_freshness: str
+    citation: str = Field(alias="_citation", min_length=1)

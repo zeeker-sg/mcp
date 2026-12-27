@@ -55,7 +55,7 @@ the `mcp__zeeker__` prefix; if a host exposes tools under a different prefix
 | `query_table` | `mcp__zeeker__query_table` | Query a table with filters, sort, and pagination |
 | `search` | `mcp__zeeker__search` | Full-text search across databases |
 | `fetch` | `mcp__zeeker__fetch` | Fetch a specific row by URL |
-| `list_databases` | `mcp__zeeker__list_databases` | List available databases |
+| `list_databases` | `mcp__zeeker__list_databases` | List available databases, or (`view="collections"`) the reviewed [collection directory](docs/collections.md) with no upstream call |
 | `list_tables` | `mcp__zeeker__list_tables` | List tables in a database |
 | `describe_table` | `mcp__zeeker__describe_table` | Describe columns and schema for a table |
 
