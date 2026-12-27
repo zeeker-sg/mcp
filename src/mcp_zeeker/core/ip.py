@@ -9,6 +9,53 @@ from starlette.requests import HTTPConnection
 from mcp_zeeker import config
 
 
+def _forwarded_entry_address(entry: str) -> str:
+    """One `X-Forwarded-For` entry as a bare client address.
+
+    Accepts `1.2.3.4`, `1.2.3.4:80`, `2001:db8::b`, `[2001:db8::b]` and
+    `[2001:db8::b]:8080`. An unbracketed IPv6 address contains colons, so the
+    entry is identified with `ipaddress` rather than by looking for a colon:
+    cutting `2001:db8::b` at its last colon (as if it were `host:port`) made
+    IPv6 clients that differ only in the last group share a rate-limit bucket.
+
+    A valid address is returned in canonical form (lower case, compressed;
+    an IPv4-mapped IPv6 address as the IPv4 address), so one client has one
+    spelling whichever way a proxy writes it. Anything that is not an address
+    is returned unchanged: no part of it is treated as a port.
+    """
+    candidate = entry
+    if entry.startswith("["):
+        # `[v6]` or `[v6]:port`
+        end = entry.find("]")
+        if end != -1:
+            candidate = entry[1:end]
+    else:
+        host, sep, port = entry.rpartition(":")
+        if sep and port.isdigit() and "." in host and ":" not in host:
+            # `v4:port` (a bare IPv6 address never has a dotted host part
+            # without another colon in it)
+            candidate = host
+    try:
+        addr = ipaddress.ip_address(candidate)
+    except ValueError:
+        return entry
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return str(addr.ipv4_mapped)
+    return str(addr)
+
+
+def _forwarded_client(xff: str, depth: int) -> str:
+    """The client entry of an `X-Forwarded-For` value, given `depth` trusted
+    proxies: entries are read right to left and the trailing `depth` hops are
+    dropped. With fewer entries than that, the leftmost one is the client."""
+    parts = [_forwarded_entry_address(p.strip()) for p in xff.split(",") if p.strip()]
+    if not parts:
+        return ""
+    if len(parts) <= depth:
+        return parts[0]
+    return parts[-(depth + 1)]
+
+
 def client_ip(conn: HTTPConnection) -> str:
     """
     Return the best-guess client IP, given exactly TRUSTED_PROXY_DEPTH
@@ -21,13 +68,12 @@ def client_ip(conn: HTTPConnection) -> str:
     depth = getattr(config, "TRUSTED_PROXY_DEPTH", 1)
     xff = conn.headers.get("x-forwarded-for", "")
     if xff:
-        parts = [p.strip() for p in xff.split(",") if p.strip()]
-        # parts = [client, proxy1, proxy2, ...]; rightmost depth entries are trusted
-        # but with depth=1 and one trusted hop that has *overwritten* XFF,
-        # parts == [client_ip] and we return parts[0].
-        if len(parts) <= depth:
-            return parts[0] if parts else ""
-        return parts[-(depth + 1)]
+        # [client, proxy1, proxy2, ...]; the rightmost `depth` entries are
+        # trusted. With depth=1 and one trusted hop that has *overwritten*
+        # XFF there is a single entry, the client. Same parsing as
+        # `client_ip_from_scope`, so the log prefix and the rate-limit key
+        # describe the same address.
+        return _forwarded_client(xff, depth)
     # No XFF header — fall back to the immediate peer (loopback in our topology)
     return conn.client.host if conn.client else ""
 
@@ -87,25 +133,11 @@ def client_ip_from_scope(scope: dict, depth: int) -> str:
     }
     xff = headers.get("x-forwarded-for", "")
     if xff:
-        # Strip optional port (e.g. "1.2.3.4:80" → "1.2.3.4", "[::1]:8080" → "::1")
-        raw_parts = [p.strip() for p in xff.split(",") if p.strip()]
-        parts: list[str] = []
-        for rp in raw_parts:
-            if rp.startswith("["):
-                # IPv6 bracket notation — strip brackets and trailing "]:port"
-                end = rp.find("]")
-                parts.append(rp[1:end] if end != -1 else rp)
-            elif ":" in rp:
-                # IPv4 with port — drop everything after last colon
-                parts.append(rp.rsplit(":", 1)[0])
-            else:
-                parts.append(rp)
-        # parts = [client, proxy1, proxy2, ...]; rightmost depth entries are trusted.
-        # With depth=1 and a single Caddy hop that has overwritten XFF, parts ==
-        # [client_ip] and we return parts[0].
-        if len(parts) <= depth:
-            return parts[0] if parts else ""
-        return parts[-(depth + 1)]
+        # Brackets and an optional port are removed per entry; an IPv6
+        # address is never cut at a colon (see `_forwarded_entry_address`).
+        # With depth=1 and a single Caddy hop that has overwritten XFF there
+        # is one entry, the client.
+        return _forwarded_client(xff, depth)
     # No XFF header — fall back to the immediate peer (Caddy in production, the
     # ASGITransport in tests).
     client = scope.get("client")
