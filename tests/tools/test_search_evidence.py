@@ -174,18 +174,31 @@ async def test_unknown_summary_origin_is_explicit_and_ai_summaries_are_labelled(
 
 async def test_guidance_summary_is_labelled_publisher_and_stays_withheld(ranking) -> None:
     """The maintainer confirmed on 27 December 2026 that the guidance `summary`
-    is PDPC's own page text. The label says so and nothing else opens: the
-    text policy is still unreviewed, the preview summary stays null and no
-    matched text is quoted."""
+    is PDPC's own page text, held under government copyright (process-only).
+    The labels say so and nothing else opens: the preview summary stays null
+    and no matched text is quoted."""
     async with catalog_env(_upstream_for(["guidance"])) as env:
         result = await _search(env, collections=["guidance"])
     rows = result.structured_content["data"]
     assert {r["table"] for r in rows} == {"guidance_by_topic", "regulatory_guidance"}
     for row in rows:
         assert row["summary_origin"] == SummaryOrigin.PUBLISHER.value == "publisher"
-        assert row["text_policy"] == "unreviewed"
+        assert row["text_policy"] == "process-only"
         assert row["summary"] is None
         assert row["match_context"] is None
+
+
+async def test_enforcement_rows_keep_their_summary_under_the_copyright_note(ranking) -> None:
+    """Recording the PDPC's text as government copyright changes a label, not
+    what an enforcement search row carries."""
+    async with catalog_env(_upstream_for(["enforcement"])) as env:
+        result = await _search(env, collections=["enforcement"])
+    rows = result.structured_content["data"]
+    assert rows and {r["table"] for r in rows} == {"enforcement_decisions"}
+    for row in rows:
+        assert row["text_policy"] == "process-only"
+        assert row["summary"]
+        assert row["license"] == "CC-BY-4.0"  # the index licence, unchanged
 
 
 async def test_derived_rows_are_labelled_apart_from_the_primary_record(ranking) -> None:

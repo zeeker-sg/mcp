@@ -133,7 +133,7 @@ License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
 | Table | Description | Operations | Text policy | Summary origin | Licence |
 |---|---|---|---|---|---|
-| `enforcement_decisions` | PDPC enforcement decisions and regulatory actions on personal data protection. | query_table, search, passage search, fetch | unreviewed | unknown | CC-BY-4.0 |
+| `enforcement_decisions` | PDPC enforcement decisions and regulatory actions on personal data protection. | query_table, search, passage search, fetch | process-only | unknown | CC-BY-4.0 |
 
 Direct lookup:
 
@@ -153,12 +153,12 @@ Also called: PDPC guidance, advisory guidelines, checklist, practical guidance.
 
 License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Review: **pending** — Opened after 3171d2f by the EVID-1 guidance repair. Safe position until data-steward review of the guidance text policy: titles/topics/summaries are matched, the preview carries metadata only (summary null), match_context is suppressed, no passage channel, no URL fetch.
+Review: **pending** — Opened after 3171d2f by the EVID-1 guidance repair. The summary's origin (PDPC) and terms (government copyright, process-only) were recorded on 27 December 2026. Safe position until the maintainer decides whether the summary may be shown: titles/topics/summaries are matched, the preview carries metadata only (summary null), match_context is suppressed, no passage channel, no URL fetch.
 
 | Table | Description | Operations | Text policy | Summary origin | Licence |
 |---|---|---|---|---|---|
-| `guidance_by_topic` | PDPC guidance by topic: publications, templates and checklists (for example the Deemed Consent Checklist). Recommendations, not enforcement findings. Cite page_url; pdf_url is often empty. For a known document use query_table with an exact filter on title. | query_table, search | unreviewed | publisher | CC-BY-4.0 |
-| `regulatory_guidance` | PDPC regulatory guidance: advisory guidelines, practical guidance and industry-led guidelines. Recommendations, not enforcement findings. Cite page_url. For a known document use query_table with an exact filter on title. | query_table, search | unreviewed | publisher | CC-BY-4.0 |
+| `guidance_by_topic` | PDPC guidance by topic: publications, templates and checklists (for example the Deemed Consent Checklist). Recommendations, not enforcement findings. Cite page_url; pdf_url is often empty. For a known document use query_table with an exact filter on title. | query_table, search | process-only | publisher | CC-BY-4.0 |
+| `regulatory_guidance` | PDPC regulatory guidance: advisory guidelines, practical guidance and industry-led guidelines. Recommendations, not enforcement findings. Cite page_url. For a known document use query_table with an exact filter on title. | query_table, search | process-only | publisher | CC-BY-4.0 |
 
 Direct lookup:
 

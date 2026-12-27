@@ -2,16 +2,32 @@
 
 ## [Unreleased]
 
-### Changed — PDPC guidance summaries are labelled as the publisher's text
+### Changed — Text lifted from the PDPC is noted as government copyright; guidance summaries are labelled as the publisher's text
 
-Catalog revision `2026-12-27.1`. The maintainer confirmed on 27 December 2026 that the
-`summary` column of `pdpc.guidance_by_topic` and `pdpc.regulatory_guidance` is PDPC's own
-page text, not generated text. Coverage-enabled search rows from the `guidance` collection
-now report `"summary_origin": "publisher"` in place of `"unknown"`.
+Catalog revision `2026-12-27.1`. Two decisions by the maintainer on 27 December 2026.
 
-Nothing else opens. The guidance text policy is still `unreviewed`, so search previews
-keep `summary: null`, no matched text is quoted, and there is still no passage search and
-no `fetch` by URL for these tables. `query_table` behaves as before.
+**Terms.** Text taken from the PDPC website is noted as `Copyright Government of Singapore`,
+`redistribution: process-only`, with the PDPC's terms page as the link. It was the Singapore
+Open Data Licence v1.0, `redistribution: allowed`, on enforcement decision passages and
+unrecorded elsewhere.
+
+- `pdpc.enforcement_decisions_fragments`: the `_policy` block beside passage `text` carries
+  the new note. **Migration note:** `redistribution` moves from `allowed` to `process-only`.
+- `pdpc.enforcement_decisions`, `pdpc.guidance_by_topic`, `pdpc.regulatory_guidance`: these
+  tables have no heavy column, so no `_policy` block is served for them. Their
+  `text_policy` label on coverage-enabled search rows and in the collection directory
+  moves from `unreviewed` to `process-only`.
+- Unchanged: the `pdpc` index licence on rows and provenance (`CC-BY-4.0`), every column a
+  caller receives, and `sg-gov-newsrooms.pdpc_news` (its text stays withheld and its terms
+  stay unconfirmed).
+
+**Origin.** The `summary` column of `pdpc.guidance_by_topic` and `pdpc.regulatory_guidance`
+is the PDPC's own page text, not generated text. Coverage-enabled search rows from the
+`guidance` collection report `"summary_origin": "publisher"` in place of `"unknown"`. The
+origin of the enforcement decision `summary` is still `unknown`.
+
+Nothing opens. Guidance search previews keep `summary: null`, no matched text is quoted,
+and there is still no passage search and no `fetch` by URL for the guidance tables.
 
 ### Fixed — Error messages, logs and protocol errors echoed caller input or internals; idle eviction could reset the daily limit (SAFE-1, COMPAT-1)
 

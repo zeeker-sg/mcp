@@ -83,6 +83,18 @@ _NEWS_TEXT_WITHHELD = (
 )
 
 
+_PDPC_COPYRIGHT = (
+    "Maintainer decision (27 December 2026): text lifted from the PDPC website is "
+    "noted as government copyright, process-only, not as Open Data Licence material"
+)
+_PDPC_POLICY = {
+    "license": "Copyright Government of Singapore",
+    "license_url": "https://www.pdpc.gov.sg/terms-and-conditions",
+    "redistribution": "process-only",
+    "source": "Personal Data Protection Commission (PDPC) Singapore",
+}
+
+
 def _encoded(name: str, key: object) -> object:
     return _encode(getattr(config, name)[key])
 
@@ -121,6 +133,15 @@ INTENDED_CORRECTIONS: list[tuple[str, tuple[str, ...], object, str]] = [
         if k[1] not in ("guidance_by_topic", "regulatory_guidance")
     ),
     ("LICENSES", ("sg-gov-newsrooms",), _encode(config.LICENSE_UNCONFIRMED), _UNCONFIRMED),
+    *(
+        ("CONTENT_POLICIES", (f"pdpc|{t}",), _PDPC_POLICY, _PDPC_COPYRIGHT)
+        for t in (
+            "enforcement_decisions",
+            "enforcement_decisions_fragments",
+            "guidance_by_topic",
+            "regulatory_guidance",
+        )
+    ),
     *(
         (
             "CONTENT_POLICIES",

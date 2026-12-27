@@ -111,18 +111,12 @@ LICENSE_UNCONFIRMED: tuple[str, str] = (
 LICENSE_DEFAULT_URL: str = "https://creativecommons.org/licenses/by/4.0/"
 
 # Source URLs for content policies:
-#   _SODL_URL — Singapore Open Data Licence v1.0 (gov.tech.sg PDF)
 #   _SGLAWWATCH_ABOUT_URL — sglawwatch.sg/about page
 #   _SAL_ABOUT_SG_LAW_URL — sglawwatch.sg/About-Singapore-Law page
 #   _ELIT_URL — eLitigation portal for Singapore court judgments
-_SODL_URL: str = (
-    "https://www.tech.gov.sg/files/media/corporate-publications/"
-    "FY2018/dgx_2018_singapore_open_data_license.pdf"
-)
 _SGLAWWATCH_ABOUT_URL: str = "https://www.singaporelawwatch.sg/about"
 _SAL_ABOUT_SG_LAW_URL: str = "https://www.singaporelawwatch.sg/About-Singapore-Law"
 _ELIT_URL: str = "https://www.elitigation.sg/"
-_SODL_NAME: str = "Singapore Open Data Licence v1.0"
 
 # ---------------------------------------------------------------------------
 # PUB-1 / CAT-1 — the publication catalog (single source of truth)
@@ -158,8 +152,10 @@ CATALOG_EVIDENCE_DATE: str = "2026-12-22"
 
 _PENDING_GUIDANCE_SEARCH = Review(
     ReviewStatus.PENDING,
-    "Opened after 3171d2f by the EVID-1 guidance repair. Safe position until "
-    "data-steward review of the guidance text policy: titles/topics/summaries "
+    "Opened after 3171d2f by the EVID-1 guidance repair. The summary's origin "
+    "(PDPC) and terms (government copyright, process-only) were recorded on "
+    "27 December 2026. Safe position until the maintainer decides whether the "
+    "summary may be shown: titles/topics/summaries "
     "are matched, the preview carries metadata only (summary null), "
     "match_context is suppressed, no passage channel, no URL fetch.",
 )
@@ -252,10 +248,18 @@ _CROWN = ContentPolicy(
     redistribution="process-only",
 )
 _PDPC_SOURCE = "Personal Data Protection Commission (PDPC) Singapore"
-
-
-def _sodl(source: str) -> ContentPolicy:
-    return ContentPolicy(source, _SODL_NAME, _SODL_URL, "allowed")
+# Maintainer decision, 27 December 2026 (revision 2026-12-27.1): text lifted
+# from the PDPC website (enforcement decision passages and summaries, guidance
+# summaries) is noted as government copyright, not as Singapore Open Data
+# Licence material. The note carries no reuse grant, so it is process-only,
+# like every other copyright notice here. The link is the PDPC's terms page.
+_PDPC_TERMS_URL: str = "https://www.pdpc.gov.sg/terms-and-conditions"
+_PDPC_COPYRIGHT = ContentPolicy(
+    source=_PDPC_SOURCE,
+    license="Copyright Government of Singapore",
+    license_url=_PDPC_TERMS_URL,
+    redistribution="process-only",
+)
 
 
 # -- newsroom feeds (uniform schema; judiciary_news differs) ------------------
@@ -527,6 +531,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "summary",
         ),
         date=DateSemantics("decision_date", "Date the PDPC issued the decision"),
+        content_policy=_PDPC_COPYRIGHT,
         citation=Citation(
             "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}",
             locator="decision_url",
@@ -554,7 +559,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         attribution=_PDPC_SOURCE,
         fields=("text", "sequence", "content_type", "char_count"),
         light=("sequence", "content_type", "char_count"),
-        content_policy=_sodl(_PDPC_SOURCE),
+        content_policy=_PDPC_COPYRIGHT,
         fragment_of=FragmentRoute(
             parent_table="enforcement_decisions",
             parent_fk="parent_id",
@@ -575,8 +580,9 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         source_type=SourceType.REGULATORY_GUIDANCE,
         # Origin confirmed by the maintainer on 27 December 2026 (revision
         # 2026-12-27.1): `summary` is PDPC's own page text, not generated. This
-        # records who wrote it; it does not review the text policy, so the
-        # summary stays out of previews and the default projection.
+        # records who wrote it and on what terms (_PDPC_COPYRIGHT); showing it
+        # is a separate decision, so the summary stays out of previews and the
+        # default projection.
         summary_origin=SummaryOrigin.PUBLISHER,
         attribution=_PDPC_SOURCE,
         fields=(
@@ -588,9 +594,10 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "summary",
             "imported_on",
         ),
-        # EVID-1: metadata only — `summary` has no reviewed text policy yet.
+        # EVID-1: metadata only — whether `summary` may be shown is undecided.
         light=("title", "topic", "published_date", "page_url", "pdf_url"),
         date=DateSemantics("published_date", "Date PDPC published the guidance (may be empty)"),
+        content_policy=_PDPC_COPYRIGHT,
         # EVID-1: page_url is the locator; pdf_url is often empty and never needed.
         citation=Citation(
             "PDPC guidance: {title} ({published_date}) — {page_url}",
@@ -619,8 +626,9 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         source_type=SourceType.REGULATORY_GUIDANCE,
         # Origin confirmed by the maintainer on 27 December 2026 (revision
         # 2026-12-27.1): `summary` is PDPC's own page text, not generated. This
-        # records who wrote it; it does not review the text policy, so the
-        # summary stays out of previews and the default projection.
+        # records who wrote it and on what terms (_PDPC_COPYRIGHT); showing it
+        # is a separate decision, so the summary stays out of previews and the
+        # default projection.
         summary_origin=SummaryOrigin.PUBLISHER,
         attribution=_PDPC_SOURCE,
         fields=(
@@ -634,6 +642,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         light=("title", "topic", "published_date", "page_url", "pdf_url"),
         date=DateSemantics("published_date", "Date PDPC published the guidance (may be empty)"),
+        content_policy=_PDPC_COPYRIGHT,
         citation=Citation(
             "PDPC regulatory guidance: {title} ({published_date}) — {page_url}",
             locator="page_url",

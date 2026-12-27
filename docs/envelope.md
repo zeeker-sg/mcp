@@ -194,7 +194,7 @@ Example — `search(query="retention", collections=["guidance", "enforcement"], 
       "collection": "enforcement",
       "source_type": "enforcement_decision",
       "summary_origin": "unknown",
-      "text_policy": "unreviewed",
+      "text_policy": "process-only",
       "lookup": {
         "tool": "fetch",
         "arguments": {
@@ -235,7 +235,7 @@ Example — `search(query="retention", collections=["guidance", "enforcement"], 
       "collection": "guidance",
       "source_type": "regulatory_guidance",
       "summary_origin": "publisher",
-      "text_policy": "unreviewed",
+      "text_policy": "process-only",
       "lookup": {
         "tool": "query_table",
         "arguments": {
@@ -298,9 +298,9 @@ appear **nested** under a `retrieved_content` key in each row — never at the t
     "content_text": "The full text of the decision...",
     "_policy": {
       "source": "Personal Data Protection Commission (PDPC) Singapore",
-      "license": "Singapore Open Data Licence v1.0",
-      "license_url": "https://...",
-      "redistribution": "allowed"
+      "license": "Copyright Government of Singapore",
+      "license_url": "https://www.pdpc.gov.sg/terms-and-conditions",
+      "redistribution": "process-only"
     }
   }
 }

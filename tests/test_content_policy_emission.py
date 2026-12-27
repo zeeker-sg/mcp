@@ -35,11 +35,12 @@ from mcp_zeeker.core.middleware.retrieved_at import RetrievedAtMiddleware
 # RESEARCH §"Per-(db, table) Column Inventory" + LIGHT_COLUMNS / HEAVY_COLUMNS
 # inspection.
 #
-# NOTE: pdpc.enforcement_decisions has NO heavy column upstream — its
-# `summary` is in LIGHT_COLUMNS, not HEAVY_COLUMNS (RESEARCH Probe 3 line 599).
-# Plan 06-01 OMITTED that entry from CONTENT_POLICIES for that reason. The
-# parametrize set below is therefore CONTENT_POLICIES.keys() verbatim, with no
-# omissions required.
+# NOTE: pdpc.enforcement_decisions and the two PDPC guidance tables have NO
+# heavy column — their `summary` is not in HEAVY_COLUMNS. They gained a content
+# policy on 27 December 2026 (the maintainer's note that text lifted from the
+# PDPC is government copyright), which shows as the `text_policy` label only:
+# there is no `retrieved_content` to carry a `_policy` block. They are listed
+# in `_NO_HEAVY_TEXT` and left out of the emission parametrization.
 # ---------------------------------------------------------------------------
 
 _HEAVY_COL_PER_TABLE: dict[tuple[str, str], str] = {
@@ -54,6 +55,14 @@ _HEAVY_COL_PER_TABLE: dict[tuple[str, str], str] = {
     ("sg-law-cookies", "cookies"): "why_it_matters",
     ("sg-law-cookies", "judgment_issues"): "holding",
 }
+
+_NO_HEAVY_TEXT: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("pdpc", "enforcement_decisions"),
+        ("pdpc", "guidance_by_topic"),
+        ("pdpc", "regulatory_guidance"),
+    }
+)
 
 # EVID-1 (review comment 3): the newsroom feeds keep their (non-granting)
 # content policy, but their text is withheld on every route — there is no
@@ -261,9 +270,18 @@ def _stub_table_for_policy_test(
 # ---------------------------------------------------------------------------
 
 
+def test_tables_left_out_of_emission_really_have_no_heavy_text() -> None:
+    """A policy with no heavy column beside it is a label only. If one of
+    these tables ever declares a heavy field, it must join the emission test."""
+    for database, table in sorted(_NO_HEAVY_TEXT):
+        decl = config.CATALOG.table(database, table)
+        assert (database, table) in config.CONTENT_POLICIES
+        assert not set(decl.fields) & config.HEAVY_COLUMNS
+
+
 @pytest.mark.parametrize(
     "db_table",
-    sorted(config.CONTENT_POLICIES.keys()),
+    sorted(set(config.CONTENT_POLICIES.keys()) - _NO_HEAVY_TEXT),
     ids=lambda dt: f"{dt[0]}.{dt[1]}",
 )
 async def test_policy_emitted_for_each_content_policy_entry(
