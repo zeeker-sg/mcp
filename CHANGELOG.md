@@ -2,6 +2,53 @@
 
 ## [Unreleased]
 
+### Changed — Capacity evidence and less upstream work (PERF-1)
+
+- **`describe_table` and `query_table` read less upstream.** Both use the
+  database-summary cache for the table list and the schema document (column types), as one
+  single-flight, TTL-bound (300 s), limiter-governed read per database, in its own task so
+  a caller that gives up does not cancel it for the others. An expired decision is never
+  served: a failed refresh after expiry fails the call. Cold `describe_table` 4 → 3
+  upstream requests, warm 2 → 0; warm `query_table` 2 → 1 (cursor round trip 4 → 2).
+  Payloads are unchanged; `tests/fixtures/contract/expected_corrections.json` records the
+  14 lowered dispatch counts. `list_databases` (6 live requests) and `list_tables`
+  (1 summary read per call) are unchanged. A schema document that is not a map
+  of column name to type string is never cached: the call takes the fallback
+  types and the next call reads it again (review R12).
+- **New: `scripts/perf/load_report.py`**, the capacity report for the PRD section 6 gate:
+  every non-fragment tool class at concurrency 50 against a mock upstream, cold and warm
+  separately, on the reviewed catalog and a 10x catalog, with every answer verified (row
+  identity and count, citation on every row, no coverage gap) so fast failure cannot
+  pass; per-class PASS/FAIL, `--json`, exit code from the verdict. `--target-url` runs the
+  same workload over the real transport against a staging host (production refused, no
+  override, no bypass header, stops on the first 429, quota arithmetic first). Results:
+  `evidence/next/capacity-offline.md`. Offline numbers are not production evidence; the
+  30-minute staging soak is still open.
+- **The staging verdict cannot be a false PASS (review).** `--target-url` now reports one
+  of `PASS` (exit 0), `FAIL` (1), `INVALID` (3: stopped early by the request budget, a 429
+  or a harness error, nothing sent, a requested phase or class missing), `DIAGNOSTIC` (4:
+  asked for less than the gate, e.g. `--cold-only`) or `NOT_ESTABLISHED` (5: everything
+  measured passes but a server-side figure is unknown). The steady-state mix is a seeded,
+  unbounded stream (it ran out at call 100,001 before). `--rss-from-admin-metrics` is
+  removed (it sent the soak bypass token); the server's pool-timeout count and peak RSS
+  are operator inputs (`--server-metrics`, `--from-run`).
+- **Capacity harness, second review.** Both runners exempt only the over-cap scope
+  refusal of the all-databases search at a catalog size where the cap is exceeded; a blank
+  query or any refusal at 1x now fails its class (the blank-query run used to PASS).
+  `--target-url` runs require `--catalog-size 1|10`. A paced steady state never sends after
+  its window or more than its rate allows; `--rate-per-minute` and `--duration` must be
+  finite (rate > 0). `--server-log` counts `upstream_pool_timeout` events inside the run's
+  recorded window (a log that does not cover the window = unknown, never zero); "last minus first `pool_timeouts_total`"
+  is gone from the instructions (it read one timeout as zero). Rows sharing a URL are
+  duplicates only when every field but the score is equal. An in-process run that covers
+  less than the full offline grid (`--classes`, `--rankings`, `--catalog-sizes`,
+  `--latencies-ms`, `--mixed-calls` below 100, ...) reports `DIAGNOSTIC` (exit 4) instead
+  of `PASS`; a failing row
+  in it is still `FAIL`. Operator tooling only: no tool response changes.
+- **New log event `upstream_pool_timeout`** (`config.UPSTREAM_POOL_TIMEOUT_FIELDS`:
+  `work_class`, `pool_timeouts_total`; counts only). The upstream client logs one per
+  connection-pool acquisition timeout, before the error is translated; the error a caller
+  sees is unchanged. The in-process capacity run reads the same count.
 ### Changed — Evidence a caller can cite and tell apart (EVID-1)
 
 Catalog revision `2026-12-23.2` (`2026-12-23.1` plus the newsroom text withheld on every

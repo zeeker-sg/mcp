@@ -181,6 +181,19 @@ async def _get_database_summary(database: str) -> DatabaseSummary:
         return await DatasetteClient.current().get_database(database)
 
 
+async def _get_column_types(database: str) -> dict[str, dict[str, str]]:
+    """{table: {column: sql_type}} for `database`: cached for one TTL by the
+    DatabaseSummaryCache when bound (PERF-1), else a direct fail-soft read
+    (test compat). Fail-soft: {} on any failure; callers merge config types."""
+    try:
+        from mcp_zeeker.core.database_summary_cache import DatabaseSummaryCache
+
+        cache = DatabaseSummaryCache.current()
+    except RuntimeError:
+        return await DatasetteClient.current().get_table_column_types(database)
+    return await cache.get_column_types(database)
+
+
 async def _visible_tables(database: str) -> set[str]:
     """Return the set of PUBLIC table names for a database (PUB-1).
 

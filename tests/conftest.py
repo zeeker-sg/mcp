@@ -617,3 +617,16 @@ def bucket_store(rate_limiter):
     state without going through the public middleware __call__ path.
     """
     return rate_limiter._store
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_database_summary_cache():
+    """The app lifespan binds a process-wide DatabaseSummaryCache and leaves it
+    behind on exit. Without this, a later test that binds only a
+    DatasetteClient would silently read through a dead client's cache (PERF-1:
+    the column-type read now goes through it too)."""
+    from mcp_zeeker.core.database_summary_cache import DatabaseSummaryCache
+
+    DatabaseSummaryCache.clear_singleton()
+    yield
+    DatabaseSummaryCache.clear_singleton()
