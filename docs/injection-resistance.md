@@ -73,9 +73,16 @@ User-supplied filter values, search queries, and URL parameters are **never** ec
 - Log lines
 - Any LLM-readable string in the response
 
-Errors reference only structural identifiers (column names, operator names, database names,
-table names) — never the user-supplied values themselves. A hostile-input test corpus (8 canary
-tokens × 3 tools = 24 test cases) enforces this mechanically in CI.
+Error messages are fixed literals (see [Errors](errors.md#literal-messages)): an unknown
+database, table, column, tool, argument, prompt or resource gets the same text whatever
+the caller sent, and hidden names get the same text as nonexistent ones. Framework
+validation errors, upstream exception text and unexpected exceptions are replaced by a
+literal plus the request ID before they reach the client. Third-party library log records
+(FastMCP, the MCP SDK, httpx, uvicorn) are redacted when they are created: no traceback,
+no argument values, no query strings, and only the IP prefix in access lines. A
+hostile-input sweep (`tests/test_hostile_surfaces.py`) drives canary values through every
+tool argument, both prompts and the generic MCP methods, in memory and over HTTP, and
+fails if a canary reaches a response error, stdout or any log record.
 
 ## Adversarial Example
 

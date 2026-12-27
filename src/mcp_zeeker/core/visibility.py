@@ -37,8 +37,13 @@ def raise_unknown_database(database: str) -> NoReturn:
 
     Raises ToolError with a stable message prefix so callers can match on it.
     Called ONLY when database is not in config.ALLOWED_DATABASES.
+
+    SAFE-1 (PR 12): the message is a FIXED literal. The rejected name is
+    caller input and is never echoed (`database` is kept in the signature for
+    call-site compatibility only).
     """
-    raise ToolError(f"unknown_database: Database not found: {database}")
+    del database
+    raise ToolError("unknown_database: Database not found")
 
 
 def raise_unknown_table(database: str, table: str) -> NoReturn:
@@ -47,11 +52,12 @@ def raise_unknown_table(database: str, table: str) -> NoReturn:
     Used for BOTH hidden tables AND genuinely nonexistent tables — same function,
     same message text, no side-channel (D2-15).
 
-    INJ-05 note: {database}.{table} here are request parameter IDENTIFIERS (not
-    user-supplied filter values), so echoing them in the error message is safe and
-    intentional. Phase 3 filter values are a different threat surface.
+    SAFE-1 (PR 12): the message is a FIXED literal. The rejected table name is
+    caller input and is never echoed; a fixed literal also makes a hidden and a
+    nonexistent table byte-identical, not merely same-shaped.
     """
-    raise ToolError(f"unknown_table: Table not found: {database}.{table}")
+    del database, table
+    raise ToolError("unknown_table: Table not found")
 
 
 def raise_unknown_column(database: str, table: str, column: str) -> NoReturn:
@@ -61,11 +67,11 @@ def raise_unknown_column(database: str, table: str, column: str) -> NoReturn:
     no side-channel. The counter-patch test in test_retrieval_side_channel.py
     proves code-path identity (Plan 03-02).
 
-    INJ-05: {column} is a request identifier (user-supplied column name in
-    filters/sort/columns parameters), not a filter VALUE. Echoing it back is
-    safe; filter values are the protected threat surface (D3-09).
+    SAFE-1 (PR 12): the message is a FIXED literal. The rejected column name
+    (from filters / sort / columns) is caller input and is never echoed.
     """
-    raise ToolError(f"unknown_column: Column not found: {database}.{table}.{column}")
+    del database, table, column
+    raise ToolError("unknown_column: Column not found")
 
 
 def raise_unsupported_table_for_fetch(database: str, table: str) -> NoReturn:

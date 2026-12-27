@@ -303,10 +303,8 @@ async def test_operational_tables_unreachable_by_retrieval(
                 await call(name)
             with pytest.raises(ToolError) as missing:
                 await call("_no_such_table")
-            assert hidden.value.args[0].replace(name, "X") == missing.value.args[0].replace(
-                "_no_such_table", "X"
-            )
-            assert hidden.value.args[0].startswith("unknown_table: Table not found:")
+            assert hidden.value.args[0] == missing.value.args[0]
+            assert hidden.value.args[0] == "unknown_table: Table not found"
 
     assert counter["n"] == 2 * len(calls)
     row_requests = [r for r in httpx_mock.get_requests() if r.url.path.endswith(f"/{name}.json")]

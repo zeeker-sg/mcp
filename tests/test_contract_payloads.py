@@ -79,7 +79,9 @@ async def test_legacy_rate_limited_wire_shape():
 def test_error_goldens_surface_as_tool_errors_with_catalog_prefix():
     """How each code reaches an MCP client: is_error with one text block 'code: message'."""
     for code, label, _ in ERROR_SCENARIOS:
-        gold = json.loads((CONTRACT_DIR / f"errors/{label}.json").read_text())
+        # Corrected goldens (expected_corrections.json) — PR 12 catalogued the
+        # list_tables upstream failure, which the raw 3171d2f golden left uncatalogued.
+        gold = expected_golden(f"errors/{label}.json")
         rec = gold["calls"][-1]
         assert rec["is_error"] is True and rec["structured_content"] is None
         if code != "(uncatalogued)":

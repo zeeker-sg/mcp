@@ -380,9 +380,7 @@ async def test_hiding_an_approved_field_upstream_closes_access_after_refresh(mon
             raise_on_error=False,
         )
     assert after_cols.is_error
-    assert after_cols.content[0].text.startswith(
-        "unknown_column: Column not found: zeeker-judgements.judgments.summary"
-    )
+    assert after_cols.content[0].text == "unknown_column: Column not found"
     for res in (after_default, after_describe, after_search):
         assert "MRK-VALUE-Q7" not in _text(res)
     if after_search.is_error:

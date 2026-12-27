@@ -133,17 +133,12 @@ async def test_hidden_and_nonexistent_share_helper(
     # Both incremented the counter exactly once — code path identity proven
     assert counter["n"] == 2, f"Expected 2 raise_unknown_table calls, got {counter['n']}"
 
-    # Both messages start with "unknown_table" — identical prefix
-    assert exc_hidden.value.args[0].startswith("unknown_table: Table not found:")
-    assert exc_nonexistent.value.args[0].startswith("unknown_table: Table not found:")
-
-    # Messages differ only in the table identifier echo (no other difference)
+    # SAFE-1 (PR 12): the message is a fixed literal, so a hidden and a
+    # nonexistent table produce byte-identical errors (no identifier echo).
     hidden_msg = exc_hidden.value.args[0]
     nonexistent_msg = exc_nonexistent.value.args[0]
-    assert hidden_msg == "unknown_table: Table not found: sglawwatch.metadata"
-    assert nonexistent_msg == "unknown_table: Table not found: sglawwatch.does_not_exist"
-    # Verify format is identical except for the table name portion
-    assert hidden_msg.replace(".metadata", ".X") == nonexistent_msg.replace(".does_not_exist", ".X")
+    assert hidden_msg == "unknown_table: Table not found"
+    assert nonexistent_msg == hidden_msg
 
 
 async def test_no_upstream_zeeker_schemas_call_on_unknown(
@@ -194,7 +189,7 @@ async def test_unknown_database_does_not_call_get_database(
     httpx_mock: pytest_httpx.HTTPXMock,
 ) -> None:
     """D2-17: unknown database check is first line — no DB HTTP call made."""
-    with pytest.raises(ToolError, match=r"^unknown_database: Database not found: not-a-db$"):
+    with pytest.raises(ToolError, match=r"^unknown_database: Database not found$"):
         await describe_table("not-a-db", "any")
 
     # No requests to any /{db}.json should have been made
@@ -257,10 +252,8 @@ async def test_operational_table_indistinguishable_from_missing(
             await describe_table(database, "_no_such_table")
 
     assert counter["n"] == 2
-    assert exc_hidden.value.args[0] == f"unknown_table: Table not found: {database}.{name}"
-    assert exc_hidden.value.args[0].replace(name, "X") == exc_missing.value.args[0].replace(
-        "_no_such_table", "X"
-    )
+    assert exc_hidden.value.args[0] == "unknown_table: Table not found"
+    assert exc_hidden.value.args[0] == exc_missing.value.args[0]
     assert not [r for r in httpx_mock.get_requests() if "_zeeker_schemas" in str(r.url)]
 
 

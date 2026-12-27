@@ -13,6 +13,17 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 
 logger = structlog.get_logger()
 
+# SAFE-1: clientInfo is free text chosen by the client. It is software identity,
+# not a query or token, but it must not become a log-injection / log-flooding
+# channel: keep at most this many characters of a str, and nothing of any other type.
+CLIENT_INFO_MAX = 64
+
+
+def _bounded(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value[:CLIENT_INFO_MAX]
+
 
 class SessionLogMiddleware(Middleware):
     """Emit a JSON log line when a client begins interacting with the server.
@@ -43,10 +54,10 @@ class SessionLogMiddleware(Middleware):
     async def on_initialize(self, context: MiddlewareContext, call_next):
         # Read defensively: some clients may omit clientInfo entirely.
         params = getattr(context.message, "params", None)
-        protocol_version = getattr(params, "protocolVersion", None)
+        protocol_version = _bounded(getattr(params, "protocolVersion", None))
         client_info = getattr(params, "clientInfo", None)
-        client_name = getattr(client_info, "name", None)
-        client_version = getattr(client_info, "version", None)
+        client_name = _bounded(getattr(client_info, "name", None))
+        client_version = _bounded(getattr(client_info, "version", None))
         try:
             return await call_next(context)
         finally:
@@ -83,10 +94,10 @@ class SessionLogMiddleware(Middleware):
         # Extract identity defensively. New-spec clients may not send
         # clientInfo on per-tool-call requests (it was only in initialize).
         params = getattr(context.message, "params", None)
-        protocol_version = getattr(params, "protocolVersion", None)
+        protocol_version = _bounded(getattr(params, "protocolVersion", None))
         client_info = getattr(params, "clientInfo", None)
-        client_name = getattr(client_info, "name", None)
-        client_version = getattr(client_info, "version", None)
+        client_name = _bounded(getattr(client_info, "name", None))
+        client_version = _bounded(getattr(client_info, "version", None))
 
         try:
             return await call_next(context)

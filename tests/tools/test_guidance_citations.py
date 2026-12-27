@@ -447,10 +447,8 @@ async def test_guidance_fragments_have_no_transparent_parent_join(
     with pytest.raises(ToolError) as exc_missing:
         await query_table("pdpc", "zz_missing_fragments")
 
-    assert str(exc_info.value) == f"unknown_table: Table not found: pdpc.{table}_fragments"
-    assert str(exc_info.value).replace(f"{table}_fragments", "X") == str(exc_missing.value).replace(
-        "zz_missing_fragments", "X"
-    )
+    assert str(exc_info.value) == "unknown_table: Table not found"
+    assert str(exc_info.value) == str(exc_missing.value)
     assert _table_requests(httpx_mock, "pdpc", table) == []
     assert _table_requests(httpx_mock, "pdpc", f"{table}_fragments") == []
 
