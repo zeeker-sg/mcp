@@ -99,7 +99,12 @@ from mcp_zeeker.core.citation import (
     synthesize_citation,
 )
 from mcp_zeeker.core.config_lookup import public_fields, public_surface
-from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient, UpstreamCallFailed
+from mcp_zeeker.core.datasette_client import (
+    DatabaseSummary,
+    DatasetteClient,
+    QueryTimeoutError,
+    UpstreamCallFailed,
+)
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
 from mcp_zeeker.core.search_plan import Channel, PlanTarget, SearchPlan
@@ -319,6 +324,10 @@ class RecordTarget:
     preview: dict[str, str | None]
     fts_table: str
     fts_columns: tuple[str, ...]  # confined index columns, FTS order
+    # SRCH-1: the declared parent-key column (`PassageSearch.key`), set only
+    # while this table's passage channel is open — there is then a passage
+    # list to match record hits against. Private: see `_with_parent_key`.
+    parent_key: str | None = None
 
 
 class ChannelClosed(StrEnum):
@@ -330,6 +339,7 @@ class ChannelClosed(StrEnum):
     INDEX_MISSING = "index_missing"  # no full-text index upstream for the channel
     INDEX_UNCONFINED = "index_unconfined"  # index holds a column outside the declared fields
     PREVIEW_UNRESOLVABLE = "preview_unresolvable"  # no title/url column to build a row from
+    METADATA_UNAVAILABLE = "metadata_unavailable"  # the database summary could not be read
 
 
 @dataclass(frozen=True)
@@ -373,7 +383,7 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
     """
     surface = public_surface(db, summary)
     by_name = {t.name: t for t in summary.tables}
-    passages_on = config.SEARCH_RANKING != "legacy"
+    passages_on = config.passage_search_enabled()
     records: list[RecordTarget] = []
     passages: list[FragmentSource] = []
     skipped: list[ClosedChannel] = []
@@ -406,9 +416,23 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
                     ClosedChannel(t.name, Channel.PASSAGE, ChannelClosed.PREVIEW_UNRESOLVABLE)
                 )
             continue
+        passage_open = (
+            wants_passage
+            and pt.permits(Operation.SEARCH_PASSAGE)
+            and by_name.get(decl.passage_search.fragment_table) is not None
+            and pt.passage_index is not None
+        )
         if wants_record:
             if pt.permits(Operation.SEARCH_RECORD) and pt.record_index is not None:
-                records.append(RecordTarget(t.name, preview, t.fts_table, pt.record_index))
+                records.append(
+                    RecordTarget(
+                        t.name,
+                        preview,
+                        t.fts_table,
+                        pt.record_index,
+                        parent_key=decl.passage_search.key if passage_open else None,
+                    )
+                )
             else:
                 has_index = bool(t.fts_table) and t.fts_table != t.name
                 cause = ChannelClosed.INDEX_UNCONFINED if has_index else ChannelClosed.INDEX_MISSING
@@ -416,11 +440,7 @@ def declared_search_targets(db: str, summary: DatabaseSummary) -> SearchTargets:
         if wants_passage:
             ps = decl.passage_search
             frag = by_name.get(ps.fragment_table)
-            if (
-                pt.permits(Operation.SEARCH_PASSAGE)
-                and frag is not None
-                and pt.passage_index is not None
-            ):
+            if passage_open:
                 passages.append(
                     FragmentSource(
                         fragment_table=ps.fragment_table,
@@ -462,12 +482,19 @@ class ResolvedTarget:
     Exactly one of `record` / `passage` / `closed` is set: an executable
     record dispatch, an executable passage dispatch, or the reason the
     channel cannot run.
+
+    `queryable` says whether `query_table` can reach the public table right
+    now (it decides the `next` action offered for a gap). `total_key` is the
+    `upstream_total_hits` key of an executable target — always a publicly
+    named table, or None when there is no public name to report under.
     """
 
     target: PlanTarget
     record: RecordTarget | None = None
     passage: FragmentSource | None = None
     closed: ChannelClosed | None = None
+    queryable: bool = False
+    total_key: str | None = None
 
     @property
     def executable(self) -> bool:
@@ -475,27 +502,52 @@ class ResolvedTarget:
 
 
 def resolve_plan(
-    plan: SearchPlan, summaries: Mapping[str, DatabaseSummary]
+    plan: SearchPlan, summaries: Mapping[str, DatabaseSummary | None]
 ) -> tuple[ResolvedTarget, ...]:
     """Intersect a frozen plan with upstream metadata, target by target.
 
     Pure. Returns one ResolvedTarget per planned target, in plan order — the
     plan is never shortened here. Only tables the plan names are considered,
-    so a table outside the selected scope can never be dispatched.
+    so a table outside the selected scope can never be dispatched. A database
+    whose summary is None (its metadata could not be read) closes every
+    target in it with METADATA_UNAVAILABLE.
     """
-    per_db = {db: declared_search_targets(db, summaries[db]) for db in plan.databases}
+    per_db: dict[str, SearchTargets] = {}
+    surfaces: dict[str, dict] = {}
+    for db in plan.databases:
+        summary = summaries.get(db)
+        if summary is not None:
+            per_db[db] = declared_search_targets(db, summary)
+            surfaces[db] = public_surface(db, summary)
     out: list[ResolvedTarget] = []
     for target in plan.targets:
-        found = per_db[target.database]
+        found = per_db.get(target.database)
+        if found is None:
+            out.append(ResolvedTarget(target, closed=ChannelClosed.METADATA_UNAVAILABLE))
+            continue
+        surface = surfaces[target.database]
+        public = surface.get(target.table)
+        queryable = public is not None and public.permits(Operation.STRUCTURED_QUERY)
         if target.channel is Channel.RECORD:
             record = next((r for r in found.records if r.table == target.table), None)
             if record is not None:
-                out.append(ResolvedTarget(target, record=record))
+                out.append(
+                    ResolvedTarget(target, record=record, queryable=queryable, total_key=target.key)
+                )
                 continue
         else:
             passage = next((p for p in found.passages if p.parent_table == target.table), None)
             if passage is not None:
-                out.append(ResolvedTarget(target, passage=passage))
+                # Passage totals keep their legacy key, "<db>.<fragment table>",
+                # only while that fragment table is itself a public table.
+                key = (
+                    f"{target.database}.{passage.fragment_table}"
+                    if passage.fragment_table in surface
+                    else None
+                )
+                out.append(
+                    ResolvedTarget(target, passage=passage, queryable=queryable, total_key=key)
+                )
                 continue
         cause = next(
             (
@@ -505,7 +557,7 @@ def resolve_plan(
             ),
             ChannelClosed.SOURCE_MISSING,
         )
-        out.append(ResolvedTarget(target, closed=cause))
+        out.append(ResolvedTarget(target, closed=cause, queryable=queryable))
     assert len(out) == len(plan.targets)
     return tuple(out)
 
@@ -526,14 +578,17 @@ def log_closed_targets(resolved: Sequence[ResolvedTarget]) -> None:
 
 
 def dispatch_order(
-    resolved: Sequence[ResolvedTarget], summaries: Mapping[str, DatabaseSummary]
+    resolved: Sequence[ResolvedTarget], summaries: Mapping[str, DatabaseSummary | None]
 ) -> list[ResolvedTarget]:
     """Executable targets in the legacy dispatch order: every record target
     (databases alphabetically, tables in upstream metadata order), then every
     passage target in the same order. The merge depends on this order, so it
     is fixed here rather than taken from the plan."""
     position = {
-        (db, t.name): i for db, summary in summaries.items() for i, t in enumerate(summary.tables)
+        (db, t.name): i
+        for db, summary in summaries.items()
+        if summary is not None
+        for i, t in enumerate(summary.tables)
     }
 
     def key(r: ResolvedTarget) -> tuple[int, str, int]:
@@ -655,6 +710,36 @@ def _search_select_columns(
     return select_cols
 
 
+def _with_parent_key(select_cols: list[str], parent_key: str | None) -> list[str]:
+    """The select list plus the table's declared parent key (SRCH-1).
+
+    The parent key (`PassageSearch.key`) is the ONE column search names
+    upstream that need not be a public column: it is the join key the
+    passage rollup already uses, selected here so that a passage hit and a
+    record hit can be recognised as the same parent record
+    (`_fold_passages_into_parents`). It is read privately (`_parent_key`)
+    and never reaches a row: `_normalize_search_rows` emits a fixed key set
+    and renders the citation from approved columns only.
+    """
+    if parent_key is None or parent_key in select_cols:
+        return select_cols
+    return [*select_cols, parent_key]
+
+
+def _parent_key(value: object) -> int | str | None:
+    """A usable parent-key value, or None.
+
+    Usable: an integer or a non-empty string, compared exactly (no
+    coercion). A missing, null, boolean, fractional or structured value is
+    no identity at all — a hit carrying one is never merged with another.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) or (isinstance(value, str) and value):
+        return value
+    return None
+
+
 def build_bm25_sql(
     db: str,
     table: str,
@@ -663,6 +748,8 @@ def build_bm25_sql(
     preview: dict[str, str | None],
     escaped_query: str,
     per_table_limit: int,
+    *,
+    parent_key: str | None = None,
 ) -> tuple[str, dict[str, str]]:
     """Build the per-table BM25-ranked SQL query — pure function (issue #12).
 
@@ -717,7 +804,7 @@ def build_bm25_sql(
     - `count(*) OVER ()` sits at the `_ranked` level, where it sees the FULL
       MATCH result set (window functions are evaluated before LIMIT), giving
       the upstream-total-hits count in the SAME query (no second COUNT
-      round-trip). `_one_table` reads `_total` from the first row.
+      round-trip). `_one_table` checks `_total` on every row.
     - Only the top-`<n>` rowids reach the JOIN against the content table, so
       the (potentially large) preview/citation columns are materialized for
       at most `per_table_limit` rows — this is what keeps the biggest corpus
@@ -732,7 +819,7 @@ def build_bm25_sql(
     # Weight literals + SELECT list via the shared helpers (Phase 3 factored
     # them out so build_maxp_sql reuses the exact same INJ-validated logic).
     weight_literals = _bm25_weight_literals(db, table, fts_columns)
-    select_cols = _search_select_columns(db, table, preview)
+    select_cols = _with_parent_key(_search_select_columns(db, table, preview), parent_key)
 
     tq = _qi(table)
     fq = _qi(fts_table)
@@ -824,7 +911,7 @@ async def fragment_sources_for(
     INJ-05: the `search_fragment_parent_no_preview` log binding exposes
     `database` and `table` only — this function never sees the query string.
     """
-    if config.SEARCH_RANKING == "legacy":
+    if not config.passage_search_enabled():
         return []
     if summary is None:
         summary = await DatasetteClient.current().get_database(db)
@@ -904,7 +991,9 @@ def build_maxp_sql(
       placeholders, heavy-filtered) via the shared `_search_select_columns`.
     """
     weight_literals = _bm25_weight_literals(db, source.fragment_table, source.fragment_fts_columns)
-    select_cols = _search_select_columns(db, source.parent_table, source.preview)
+    select_cols = _with_parent_key(
+        _search_select_columns(db, source.parent_table, source.preview), source.parent_key
+    )
 
     fq = _qi(source.fragment_fts)
     frq = _qi(source.fragment_table)
@@ -1062,78 +1151,326 @@ def _normalize_search_rows(
 class UncitableRecord(Exception):
     """A search target returned a row with no source locator (EVID-1).
 
-    Recorded in the fan-out `failures` list so the target counts towards
-    `failed_tables` and stays out of `upstream_total_hits`. `status` is None
-    — never 400 — so an all-uncitable search maps to upstream_unavailable,
-    not invalid_query.
+    The target fails (`uncitable_record`): it counts towards `failed_tables`
+    and stays out of `upstream_total_hits`. `status` is None — never 400 — so
+    an all-uncitable search maps to upstream_unavailable, not invalid_query.
     """
 
     status: int | None = None
 
 
-def _record_uncitable(
-    db: str,
-    row_table: str,
-    raw_rows: list[dict],
-    target_table: str,
-    failures: list[Exception],
-) -> bool:
-    """Fail the target when any row of `row_table` lacks its declared
-    citation locator (config.CITATION_LOCATOR_COLUMNS). Returns True when the
-    target was failed. The log binds identifiers and the error class only —
-    never row content or the query (INJ-05)."""
-    if not any(citation_locator_missing(db, row_table, r) for r in raw_rows):
-        return False
-    failures.append(UncitableRecord())
-    log.warning(
-        "search_table_failed",
-        database=db,
-        table=target_table,
-        error_class=UncitableRecord.__name__,
-    )
-    return True
+# ---------------------------------------------------------------------------
+# SRCH-2 — one outcome per planned target
+# ---------------------------------------------------------------------------
+
+
+class TargetStatus(StrEnum):
+    COMPLETED = "completed"
+    SKIPPED = "skipped"  # never dispatched
+    FAILED = "failed"  # dispatched, no usable answer
+
+
+class GapReason(StrEnum):
+    """Public reason a target did not complete (closed set — the values of
+    `core.envelope.CoverageReason`). Chosen from an internal cause by the two
+    mappings below; never upstream text."""
+
+    INDEX_MISSING = "index_missing"
+    SOURCE_MISSING = "source_missing"
+    METADATA_UNAVAILABLE = "metadata_unavailable"
+    PREVIEW_UNRESOLVABLE = "preview_unresolvable"
+    TIMEOUT = "timeout"
+    DEADLINE = "deadline"
+    UPSTREAM_ERROR = "upstream_error"
+    UNCITABLE_RECORD = "uncitable_record"
+
+
+class NextAction(StrEnum):
+    """What the caller can do about a gap (`core.envelope.CoverageNext`)."""
+
+    QUERY_TABLE = "query_table"
+    NARROW_SCOPE = "narrow_scope"
+    RETRY_LATER = "retry_later"
+
+
+# Pre-dispatch skips. An unconfined index is catalog drift: it is reported
+# privately (`catalog_drift`) and publicly reads as "no reviewed index".
+_SKIP_REASONS: dict[ChannelClosed, GapReason] = {
+    ChannelClosed.SOURCE_MISSING: GapReason.SOURCE_MISSING,
+    ChannelClosed.INDEX_MISSING: GapReason.INDEX_MISSING,
+    ChannelClosed.INDEX_UNCONFINED: GapReason.INDEX_MISSING,
+    ChannelClosed.PREVIEW_UNRESOLVABLE: GapReason.PREVIEW_UNRESOLVABLE,
+    ChannelClosed.METADATA_UNAVAILABLE: GapReason.METADATA_UNAVAILABLE,
+}
+
+# Reasons for which the table itself is still there to be queried directly.
+_QUERY_TABLE_HELPS = frozenset({GapReason.INDEX_MISSING, GapReason.PREVIEW_UNRESOLVABLE})
+
+
+def _next_action(reason: GapReason, queryable: bool) -> NextAction:
+    if reason in _QUERY_TABLE_HELPS and queryable:
+        return NextAction.QUERY_TABLE
+    if reason is GapReason.DEADLINE:
+        return NextAction.NARROW_SCOPE
+    return NextAction.RETRY_LATER
+
+
+def _failure_reason(exc: Exception) -> GapReason:
+    """Map a dispatch failure to its public reason. Only the exception TYPE
+    is read — never its message (which may carry upstream text or a URL)."""
+    if isinstance(exc, UncitableRecord):
+        return GapReason.UNCITABLE_RECORD
+    if isinstance(exc, QueryTimeoutError):
+        return GapReason.TIMEOUT
+    return GapReason.UPSTREAM_ERROR
+
+
+@dataclass(frozen=True)
+class TargetOutcome:
+    """What happened to ONE planned target. Every planned target ends in
+    exactly one of these.
+
+    - completed: `hits` is upstream's match count (None when upstream did not
+      report one, or its answer contradicts it), `fetched` the rows this
+      target returned, `capped` whether upstream said its response was
+      truncated or continues.
+    - skipped / failed: `reason` and `next` are set; `hits` is None (a gap is
+      never a zero). `http_status` is the upstream status of a failed
+      dispatch when one was received (internal — used only to tell an
+      all-400 invalid query from an outage).
+    """
+
+    target: PlanTarget
+    status: TargetStatus
+    hits: int | None = None
+    reason: GapReason | None = None
+    next: NextAction | None = None
+    http_status: int | None = None
+    fetched: int = 0
+    capped: bool = False
+    total_key: str | None = None
+
+    @property
+    def completed(self) -> bool:
+        return self.status is TargetStatus.COMPLETED
+
+
+@dataclass(frozen=True)
+class Hit:
+    """One merged search row and the plan target that produced it.
+
+    `row` is the dict that is served. `target` says which collection, public
+    table and channel the row came from (for a row fused from several lists,
+    the list where it ranked best — the row `_rrf_merge` kept).
+    """
+
+    row: dict
+    target: PlanTarget
+
+
+@dataclass(frozen=True)
+class SearchRun:
+    """The result of executing one resolved plan.
+
+    `outcomes` has exactly one entry per planned target, in plan order.
+    `hits` are the merged rows (at most `limit`), each with its target.
+    `clipped` is True when the merge had more candidate rows than `limit`.
+    """
+
+    hits: tuple[Hit, ...]
+    outcomes: tuple[TargetOutcome, ...]
+    clipped: bool
+
+    @property
+    def completed(self) -> tuple[TargetOutcome, ...]:
+        return tuple(o for o in self.outcomes if o.completed)
+
+    @property
+    def gaps(self) -> tuple[TargetOutcome, ...]:
+        return tuple(o for o in self.outcomes if not o.completed)
+
+    @property
+    def upstream_total_hits(self) -> dict[str, int]:
+        """Known totals of completed, publicly named targets — in dispatch
+        order (deterministic; independent of which target answered first)."""
+        return dict(self._totals)
+
+    # Filled by execute_plan in dispatch order.
+    _totals: tuple[tuple[str, int], ...] = ()
+
+    @property
+    def limited(self) -> bool:
+        """True unless the server can establish that every hit was returned."""
+        return self.clipped or any(
+            o.capped or o.hits is None or o.hits > o.fetched for o in self.completed
+        )
+
+
+@dataclass
+class _Answer:
+    """What one dispatched target came back with."""
+
+    rows: list[dict] | None = None
+    total: int | None = None
+    fetched: int = 0
+    capped: bool = False
+    error: Exception | None = None
+    # SRCH-1: the parent-key value of each row (same order as `rows`), when
+    # the target was asked for it. Private — never copied into a row.
+    parent_keys: list[int | str | None] | None = None
+
+
+def _as_count(value: object, fetched: int) -> int | None:
+    """An upstream match count, or None when it is unknown.
+
+    Unknown: upstream did not report one (a count that timed out upstream is
+    null — never zero), or reported one that cannot be true — not an integer,
+    negative, or smaller than the `fetched` rows the same answer returned.
+    An unknown count keeps the usable rows; it is reported as null in
+    coverage, left out of `upstream_total_hits`, and sets `limited`.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 0 or value < fetched:
+        return None
+    return value
+
+
+def _window_count(raw_rows: list[dict]) -> int | None:
+    """The SQL paths' match count: the `_total` window count, which upstream
+    computes once and repeats on EVERY returned row.
+
+    It is a count only when every row carries the same valid integer
+    (`_as_count`: an int, not a bool, not negative, not below the rows
+    returned). A row that disagrees, or has no usable `_total`, makes the
+    count unknown — the answer contradicts itself, so no row's figure can be
+    trusted. No row at all means the query matched nothing: a true zero.
+    """
+    if not raw_rows:
+        return 0
+    fetched = len(raw_rows)
+    counts = {_as_count(r.get("_total"), fetched) for r in raw_rows}
+    # `_as_count` returns only real ints or None, so equal set members are
+    # the same integer (never True/1 or 2.0/2 collapsing into one).
+    if len(counts) != 1:
+        return None
+    return counts.pop()
+
+
+def _continues(result: dict) -> bool:
+    """True when the upstream answer says more rows exist beyond the ones it
+    returned: a `next` continuation that is anything but null or empty. A
+    malformed value counts too — it cannot establish that everything was
+    returned. Only its presence is read, never its content."""
+    token = result.get("next")
+    return token is not None and token != ""
+
+
+def _count_and_cap(result: dict, raw_rows: list[dict], *, window: bool) -> tuple[int | None, bool]:
+    """`(match count or None, capped)` for one upstream answer (SRCH-2).
+
+    A count is reported only when everything in the answer agrees with it:
+
+    - `window=True` (SQL paths): the per-row window count, checked on every
+      row (`_window_count`);
+    - `window=False` (table API): `filtered_table_rows_count`, which is null
+      when upstream's own count timed out — unknown, not zero;
+    - a continuation (`_continues`) means more results exist, so a count
+      that is not larger than the rows returned is contradicted and unknown.
+
+    `capped` is True when upstream truncated the answer or offered a
+    continuation: the rows are kept, and the search is `limited`.
+    """
+    fetched = len(raw_rows)
+    if window:
+        total = _window_count(raw_rows)
+    else:
+        total = _as_count(result.get("filtered_table_rows_count"), fetched)
+    more = _continues(result)
+    if more and total is not None and total <= fetched:
+        total = None
+    return total, bool(result.get("truncated")) or more
+
+
+def _answer_rows(result: object) -> list[dict] | None:
+    """The rows of an upstream search answer, or None when it is not one.
+
+    A search answer is an object whose `rows` is a list of objects and which
+    is not an upstream error payload (`"ok": false`, or a non-empty `error`).
+    An HTTP 200 carrying an error body, or a missing, null or otherwise
+    wrong-shaped `rows`, is NOT an empty result: the target fails instead of
+    completing with zero hits, and instead of escaping the worker (SRCH-2
+    totality). Only `{"rows": []}` is a legitimate zero. The upstream `error`
+    text is never read beyond its truthiness.
+    """
+    if not isinstance(result, dict):
+        return None
+    if result.get("ok") is False or result.get("error"):
+        return None
+    rows = result.get("rows")
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return None
+    return rows
+
+
+def _normalized_rows(
+    db: str, table: str, preview: dict, raw_rows: list[dict], *, scored: bool
+) -> list[dict] | None:
+    """`_normalize_search_rows`, or None when a row value has the wrong type
+    (a non-numeric score, a url that is not a string). Such an answer fails
+    its own target instead of breaking the merge (SRCH-2 totality)."""
+    try:
+        rows = _normalize_search_rows(db, table, preview, raw_rows, scored=scored)
+    except (TypeError, ValueError):
+        return None
+    if not all(r["url"] is None or isinstance(r["url"], str) for r in rows):
+        return None
+    return rows
 
 
 async def _one_table(
-    db: str,
-    table: str,
-    preview: dict[str, str | None],
+    item: ResolvedTarget,
     escaped: str,
     per_table_limit: int,
-    fts: tuple[str, list[str]] | None,
-    out_rows: dict[tuple[str, str], list[dict]],
-    out_totals: dict[str, int],
-    failures: list[Exception],
+    answers: dict[PlanTarget, _Answer],
     sem: anyio.Semaphore,
 ) -> None:
     """Single per-table FTS dispatch — never raises (D4-07 / INJ-05).
 
     Issue #12 Phase 1: dual dispatch. When `config.SEARCH_RANKING` is not
-    "legacy" AND `fts` carries `(fts_table, fts_columns)` discovery metadata,
-    dispatch goes through the owner-token SQL path (`build_bm25_sql` +
-    `execute_sql`) and rows are BM25-ordered with a float `_score`. Otherwise
-    the legacy table-view `_search=` dispatch runs UNCHANGED (metadata date
-    order) and `_score` is None — row shape is uniform either way.
+    "legacy" AND the target carries FTS index columns, dispatch goes through
+    the owner-token SQL path (`build_bm25_sql` + `execute_sql`) and rows are
+    BM25-ordered with a float `_score`. Otherwise the legacy table-view
+    `_search=` dispatch runs UNCHANGED (metadata date order) and `_score` is
+    None — row shape is uniform either way.
 
-    Failures are captured in the shared `failures` list so the orchestrator
-    can inspect `UpstreamCallFailed.status` for the all-tables-400 → invalid_query
-    promotion (D4-09 case (c)). The log binding exposes `database`, `table`,
-    and `error_class` only — the query string is NEVER bound (INJ-05 / D4-07).
+    The answer (rows + total, or the failure) is recorded under the target.
+    A task cancelled by the budget records nothing; `execute_plan` turns the
+    missing answer into a failure. The log binding exposes `database`,
+    `table`, and `error_class` only — the query string is NEVER bound
+    (INJ-05 / D4-07).
     """
-    # Issue #12: SQL-path gate. The flag alone is not enough — the fts
-    # discovery metadata must be present AND carry a non-empty indexed-column
-    # list (defensive fall-back to legacy when the fts sidecar was absent
-    # from the summary).
-    use_sql = config.SEARCH_RANKING != "legacy" and fts is not None and bool(fts[1])
+    assert item.record is not None
+    db, table, preview = item.target.database, item.record.table, item.record.preview
+    fts_columns = list(item.record.fts_columns)
+    # Issue #12: SQL-path gate. The flag alone is not enough — the index
+    # columns must be known (defensive fall-back to legacy otherwise).
+    use_sql = config.SEARCH_RANKING != "legacy" and bool(fts_columns)
     try:
         async with sem:
             if use_sql:
                 # BM25-ranked SQL path (issue #12). The user query travels
                 # ONLY as the bound :search_query named parameter — see
                 # build_bm25_sql's INJ-05 contract.
-                assert fts is not None  # for type checkers; guarded by use_sql
                 sql, sql_params = build_bm25_sql(
-                    db, table, fts[0], fts[1], preview, escaped, per_table_limit
+                    db,
+                    table,
+                    item.record.fts_table,
+                    fts_columns,
+                    preview,
+                    escaped,
+                    per_table_limit,
+                    parent_key=item.record.parent_key,
                 )
                 result = await DatasetteClient.current().execute_sql(db, sql, sql_params)
             else:
@@ -1144,17 +1481,10 @@ async def _one_table(
                 # preview field whose resolved column is None (D4-12 —
                 # date/summary may legitimately be unmapped).
                 # D6.1-02 / Finding #2: transparent citation-column
-                # augmentation for search rows. `preview` resolves to up to 4
-                # upstream column names (title / date / summary / url); a
-                # citation template may reference additional columns (e.g.,
-                # judgments uses {case_name}, {citation}, {court},
-                # {decision_date}, {source_url} — only {source_url} overlaps
-                # `preview["url"]`). Add the missing columns to `_col` so the
-                # row dict `r` has values for synthesize_citation to
-                # substitute; the per-row normalize loop below emits only the
-                # fixed key set, so the augmented columns are naturally not
-                # leaked at the row top level — no strip needed
-                # (whitelist-shaped reshape).
+                # augmentation — add the citation-template columns the
+                # preview does not carry so synthesize_citation has values;
+                # the normalize step emits only the fixed key set, so the
+                # augmented columns never reach the row top level.
                 search_placeholders = citation_input_columns(db, table)
                 search_preview_cols = {c for c in preview.values() if c is not None}
                 search_added_columns = (
@@ -1167,8 +1497,10 @@ async def _one_table(
                     *[("_col", c) for c in sorted(search_added_columns)],
                 ]
                 result = await DatasetteClient.current().get_table_rows(db, table, params)
-    except UpstreamCallFailed as exc:
-        failures.append(exc)
+    except (UpstreamCallFailed, ValueError) as exc:
+        # ValueError: the answer was not JSON, or the request could not be
+        # encoded. Either way this target has no usable answer.
+        answers[item.target] = _Answer(error=exc)
         log.warning(
             "search_table_failed",
             database=db,
@@ -1176,65 +1508,68 @@ async def _one_table(
             error_class=type(exc).__name__,
         )
         return
-    # Normalize per D4-12 / D4-21 via the shared helper (Phase 3 of #12
-    # factored it out so `_one_fragment` produces the identical row shape).
-    raw_rows = result.get("rows") or []
-    # EVID-1: a row that cannot be cited fails this target explicitly.
-    if _record_uncitable(db, table, raw_rows, table, failures):
+    raw_rows = _answer_rows(result)
+    if raw_rows is None:
+        answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
         return
-    out_rows[(db, table)] = _normalize_search_rows(db, table, preview, raw_rows, scored=use_sql)
-    if use_sql:
-        # Issue #12: the SQL endpoint has no filtered_table_rows_count.
-        # `count(*) OVER ()` in build_bm25_sql computed the full MATCH count
-        # BEFORE LIMIT — identical on every returned row; read it from the
-        # first raw row (0 when the query matched nothing).
-        first_total = raw_rows[0].get("_total") if raw_rows else 0
-        out_totals[f"{db}.{table}"] = int(first_total or 0)
-    else:
-        # filtered_table_rows_count is always present per 04-RESEARCH Probe 6
-        # (even on zero-hit and `_search`-omitted responses). Default to 0 for
-        # safety in case upstream omits the key under exceptional conditions.
-        out_totals[f"{db}.{table}"] = int(result.get("filtered_table_rows_count") or 0)
+    # EVID-1: a row that cannot be cited fails this target explicitly.
+    if _uncitable(db, table, raw_rows, table):
+        answers[item.target] = _Answer(error=UncitableRecord())
+        return
+    # Issue #12: the SQL endpoint has no filtered_table_rows_count;
+    # `count(*) OVER ()` in build_bm25_sql computed the full MATCH count
+    # BEFORE LIMIT, on every returned row. The table API reports
+    # filtered_table_rows_count (04-RESEARCH Probe 6). Either is a count only
+    # when the whole answer agrees with it (`_count_and_cap`).
+    total, capped = _count_and_cap(result, raw_rows, window=use_sql)
+    rows = _normalized_rows(db, table, preview, raw_rows, scored=use_sql)
+    if rows is None:
+        answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
+        return
+    key_column = item.record.parent_key if use_sql else None
+    answers[item.target] = _Answer(
+        rows=rows,
+        total=total,
+        fetched=len(raw_rows),
+        capped=capped,
+        parent_keys=(
+            None if key_column is None else [_parent_key(r.get(key_column)) for r in raw_rows]
+        ),
+    )
 
 
 async def _one_fragment(
-    db: str,
-    source: FragmentSource,
+    item: ResolvedTarget,
     escaped: str,
     per_table_limit: int,
-    out_rows: dict[tuple[str, str], list[dict]],
-    out_totals: dict[str, int],
-    failures: list[Exception],
+    answers: dict[PlanTarget, _Answer],
     sem: anyio.Semaphore,
 ) -> None:
     """Single fragment-source MaxP dispatch — never raises (issue #12 Phase 3).
 
-    SQL-path only (the caller gates on SEARCH_RANKING != "legacy" at
-    discovery time; there is no legacy fallback for fragments — they were
-    denylisted pre-#12 and stay that way in legacy mode). Runs inside the
-    SAME per-call semaphore + outer move_on_after budget as the table
-    dispatches — fragment queries join bigger tables but get NO extra budget
-    (latency guard per the Phase 3 spec).
+    SQL-path only (there is no legacy fallback for fragments). Runs inside
+    the SAME per-call semaphore + budget as the table dispatches.
 
     Rows are normalized as PARENT rows (database=db, table=parent_table) via
     the shared `_normalize_search_rows`, so the D4-13 post-filter, per-row
-    citations, and the RRF url-identity dedup stay coherent. The per-source
-    upstream total uses the DISTINCT key "<db>.<fragment_table>" so
-    observability distinguishes passage hits from parent-table hits.
+    citations, and the RRF url-identity dedup stay coherent.
 
-    INJ-05 / D4-07: same failure contract as `_one_table` — captured in the
-    shared `failures` list; the log binding exposes `database`, `table`
-    (the FRAGMENT table — that's the failing query target), and
-    `error_class` only, NEVER the query string.
+    INJ-05 / D4-07: same failure contract as `_one_table`; the log binding
+    exposes `database`, `table` (the fragment table — the failing query
+    target; it stays in the private log) and `error_class` only.
     """
+    assert item.passage is not None
+    db, source = item.target.database, item.passage
     try:
         async with sem:
             # The user query travels ONLY as the bound :search_query named
             # parameter — see build_maxp_sql's INJ-05 contract.
             sql, sql_params = build_maxp_sql(db, source, escaped, per_table_limit)
             result = await DatasetteClient.current().execute_sql(db, sql, sql_params)
-    except UpstreamCallFailed as exc:
-        failures.append(exc)
+    except (UpstreamCallFailed, ValueError) as exc:
+        # ValueError: the answer was not JSON, or the request could not be
+        # encoded. Either way this target has no usable answer.
+        answers[item.target] = _Answer(error=exc)
         log.warning(
             "search_table_failed",
             database=db,
@@ -1242,17 +1577,44 @@ async def _one_fragment(
             error_class=type(exc).__name__,
         )
         return
-    raw_rows = result.get("rows") or []
-    if _record_uncitable(db, source.parent_table, raw_rows, source.fragment_table, failures):
+    raw_rows = _answer_rows(result)
+    if raw_rows is None:
+        answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
         return
-    out_rows[(db, source.merge_key)] = _normalize_search_rows(
-        db, source.parent_table, source.preview, raw_rows, scored=True
-    )
+    if _uncitable(db, source.parent_table, raw_rows, source.fragment_table):
+        answers[item.target] = _Answer(error=UncitableRecord())
+        return
     # `count(*) OVER ()` in build_maxp_sql runs after GROUP BY and before
-    # LIMIT → the number of DISTINCT matched parent documents; identical on
-    # every returned row (0 when the query matched nothing).
-    first_total = raw_rows[0].get("_total") if raw_rows else 0
-    out_totals[f"{db}.{source.fragment_table}"] = int(first_total or 0)
+    # LIMIT → the number of DISTINCT matched parent documents, on every
+    # returned row (no row = the query matched nothing). Checked on every
+    # row, like the record path (`_count_and_cap`).
+    total, capped = _count_and_cap(result, raw_rows, window=True)
+    rows = _normalized_rows(db, source.parent_table, source.preview, raw_rows, scored=True)
+    if rows is None:
+        answers[item.target] = _Answer(error=UpstreamCallFailed("unexpected upstream shape"))
+        return
+    answers[item.target] = _Answer(
+        rows=rows,
+        total=total,
+        fetched=len(raw_rows),
+        capped=capped,
+        parent_keys=[_parent_key(r.get(source.parent_key)) for r in raw_rows],
+    )
+
+
+def _uncitable(db: str, row_table: str, raw_rows: list[dict], target_table: str) -> bool:
+    """True when any row of `row_table` lacks its declared citation locator
+    (config.CITATION_LOCATOR_COLUMNS). The log binds identifiers and the
+    error class only — never row content or the query (INJ-05)."""
+    if not any(citation_locator_missing(db, row_table, r) for r in raw_rows):
+        return False
+    log.warning(
+        "search_table_failed",
+        database=db,
+        table=target_table,
+        error_class=UncitableRecord.__name__,
+    )
+    return True
 
 
 def _round_robin_merge(
@@ -1366,170 +1728,279 @@ def _rrf_merge(
     return out
 
 
+def _fold_passages_into_parents(
+    order: Sequence[ResolvedTarget],
+    lists: dict[tuple[str, str], list[dict]],
+    parent_of: Mapping[int, int | str],
+) -> None:
+    """SRCH-1: a passage hit and its own parent record are ONE piece of
+    evidence. Folds them, in place, before a round-robin merge.
+
+    Identity is the parent record itself: the same database, the same public
+    table and the same declared parent key (`parent_of`: `id(row)` → the
+    row's parent-key value, private to the merge) — and only between a
+    table's record list and that table's OWN passage list. A shared URL is
+    never an identity: two chapters published at one URL are two records,
+    and rows of different tables that share a URL (a judgment and a case
+    note about it) are different evidence. A row with no usable key is
+    never folded — there is no fallback to the URL — and neither are two
+    rows of one list.
+
+    The copy that ranked better in its own list is kept, with its own
+    snippet; an exact rank tie keeps the primary record. The other copy is
+    removed, so its merge slot goes to the next row. Called before the limit
+    is applied, so `clipped` counts evidence, not copies.
+    """
+    for item in order:
+        if item.passage is None:
+            continue
+        db = item.target.database
+        passage_key = (db, item.passage.merge_key)
+        record_key = (db, item.passage.parent_table)
+        records, passages = lists.get(record_key), lists.get(passage_key)
+        if not records or not passages:
+            continue
+        record_rank: dict[int | str, int] = {}
+        for rank, row in enumerate(records):
+            key = parent_of.get(id(row))
+            if key is not None:
+                record_rank.setdefault(key, rank)
+        drop_records: set[int] = set()
+        kept_passages: list[dict] = []
+        folded: set[int | str] = set()
+        for rank, row in enumerate(passages):
+            key = parent_of.get(id(row))
+            if key is None or key not in record_rank or key in folded:
+                kept_passages.append(row)
+                continue
+            folded.add(key)
+            if rank < record_rank[key]:
+                kept_passages.append(row)
+                drop_records.add(record_rank[key])
+        lists[passage_key] = kept_passages
+        if drop_records:
+            lists[record_key] = [r for i, r in enumerate(records) if i not in drop_records]
+
+
+def _list_key(item: ResolvedTarget) -> tuple[str, str]:
+    """Merge-input key of an executable target: `(db, table)` for a record
+    list, `(db, "<fragment>→<parent>")` for a passage list — distinct, so a
+    passage list can never collide with its parent table's own list."""
+    if item.record is not None:
+        return (item.target.database, item.record.table)
+    assert item.passage is not None
+    return (item.target.database, item.passage.merge_key)
+
+
+async def execute_plan(
+    escaped_query: str,
+    resolved: Sequence[ResolvedTarget],
+    order: Sequence[ResolvedTarget],
+    limit: int,
+) -> SearchRun:
+    """Dispatch the executable targets of a resolved plan and account for
+    EVERY planned target (D4-05 / D4-06 / D4-18, SRCH-2).
+
+    `resolved` is the whole plan in plan order (one entry per planned
+    target); `order` is its executable subset in dispatch order
+    (`dispatch_order`). Targets run concurrently under
+    config.SEARCH_FAN_OUT_CONCURRENCY and the
+    config.SEARCH_FAN_OUT_TIMEOUT_S budget, in the "search" upstream class.
+
+    Totality is structural: the outcomes are built by iterating the frozen
+    plan, and each planned target takes exactly one branch —
+
+      closed before dispatch            → skipped  (reason from the cause)
+      dispatched, answer recorded       → completed, or failed (by error type)
+      dispatched, no answer by the end  → failed / deadline
+
+    The last branch is the WR-260829 guarantee: a target cancelled by the
+    budget is a failure, never a zero, and never looks like an FTS5 syntax
+    error (its `http_status` is None).
+
+    NEVER raises; the handler maps the outcomes to a response or an error.
+    INJ-05: the query string is never bound in any log line.
+    """
+    answers: dict[PlanTarget, _Answer] = {}
+    # Per-call fan-out cap; the PROCESS-WIDE bound (PERF-1) is the upstream
+    # limiter inside the lifespan client. Every dispatch waits for a slot
+    # INSIDE the move_on_after budget, so a target still queued when the
+    # budget expires is cancelled and gets the deadline outcome below.
+    sem = anyio.Semaphore(config.SEARCH_FAN_OUT_CONCURRENCY)
+    with upstream_work_class(SEARCH), anyio.move_on_after(config.SEARCH_FAN_OUT_TIMEOUT_S):
+        async with anyio.create_task_group() as tg:
+            for item in order:
+                worker = _one_table if item.record is not None else _one_fragment
+                tg.start_soon(worker, item, escaped_query, limit, answers, sem)
+
+    # One outcome per planned target, by iterating the plan.
+    outcomes: list[TargetOutcome] = []
+    for item in resolved:
+        target = item.target
+        if item.closed is not None:
+            reason = _SKIP_REASONS[item.closed]
+            outcomes.append(
+                TargetOutcome(
+                    target,
+                    TargetStatus.SKIPPED,
+                    reason=reason,
+                    next=_next_action(reason, item.queryable),
+                )
+            )
+            continue
+        answer = answers.get(target)
+        if answer is None:
+            outcomes.append(
+                TargetOutcome(
+                    target,
+                    TargetStatus.FAILED,
+                    reason=GapReason.DEADLINE,
+                    next=_next_action(GapReason.DEADLINE, item.queryable),
+                )
+            )
+        elif answer.error is not None:
+            reason = _failure_reason(answer.error)
+            outcomes.append(
+                TargetOutcome(
+                    target,
+                    TargetStatus.FAILED,
+                    reason=reason,
+                    next=_next_action(reason, item.queryable),
+                    http_status=getattr(answer.error, "status", None),
+                )
+            )
+        else:
+            outcomes.append(
+                TargetOutcome(
+                    target,
+                    TargetStatus.COMPLETED,
+                    hits=answer.total,
+                    fetched=answer.fetched,
+                    capped=answer.capped,
+                    total_key=item.total_key,
+                )
+            )
+    assert len(outcomes) == len(resolved), "every planned target has exactly one outcome"
+    by_target = {o.target: o for o in outcomes}
+    cancelled = sum(1 for o in outcomes if o.reason is GapReason.DEADLINE)
+    if cancelled:
+        log.warning(
+            "search_fan_out_budget_exceeded",
+            dispatched=len(order),
+            cancelled=cancelled,
+            budget_s=config.SEARCH_FAN_OUT_TIMEOUT_S,
+        )
+
+    # Merge inputs in dispatch order (deterministic round-robin slots and RRF
+    # tie-breaks). A target with no rows contributes an empty list.
+    lists: dict[tuple[str, str], list[dict]] = {}
+    origin: dict[int, PlanTarget] = {}
+    # id(row) → its usable parent-key value. Kept beside the rows, never in
+    # them: the rows are the dicts that are served.
+    parent_of: dict[int, int | str] = {}
+    totals: list[tuple[str, int]] = []
+    for item in order:
+        answer = answers.get(item.target)
+        rows = answer.rows if answer is not None and answer.rows is not None else []
+        lists[_list_key(item)] = rows
+        for row in rows:
+            origin[id(row)] = item.target
+        if answer is not None and answer.parent_keys is not None:
+            for row, key in zip(rows, answer.parent_keys, strict=True):
+                if key is not None:
+                    parent_of[id(row)] = key
+        outcome = by_target[item.target]
+        if outcome.completed and outcome.hits is not None and item.total_key is not None:
+            totals.append((item.total_key, outcome.hits))
+
+    # Issue #12 Phase 2: merge-strategy dispatch. RRF only makes sense when
+    # the per-table lists are relevance-ordered (the bm25_rrf SQL path);
+    # "bm25" keeps round-robin by design and "legacy" is the pre-#12
+    # baseline. The merges are asked for every candidate so the number they
+    # would have returned is known; the first `limit` rows are what they
+    # return when asked for `limit` directly.
+    if config.SEARCH_RANKING == "bm25_rrf":
+        candidates = sum(len(rows) for rows in lists.values())
+        merged = _rrf_merge(lists, max(candidates, limit))
+    else:
+        # Round-robin has no fusion step: fold a passage into its own parent
+        # record first, so one judgment is one row and one result slot.
+        _fold_passages_into_parents(order, lists, parent_of)
+        candidates = sum(len(rows) for rows in lists.values())
+        merged = _round_robin_merge(lists, max(candidates, limit))
+    return SearchRun(
+        hits=tuple(Hit(row=row, target=origin[id(row)]) for row in merged[:limit]),
+        outcomes=tuple(outcomes),
+        clipped=len(merged) > limit,
+        _totals=tuple(totals),
+    )
+
+
 async def fan_out_search(
     escaped_query: str,
     target_tables: list[tuple[str, str, dict[str, str | None]]],
     per_table_limit: int,
     fts_info: dict[tuple[str, str], tuple[str, list[str]]] | None = None,
     fragment_sources: list[tuple[str, FragmentSource]] | None = None,
-    *,
-    origins: dict[int, tuple[str, str]] | None = None,
 ) -> tuple[list[dict], dict[str, int], int, list[int | None]]:
-    """Concurrent per-table FTS fan-out + merge (D4-05 / D4-06 / D4-18).
+    """Table-list view of `execute_plan` (the pre-plan call shape).
 
-    Issue #12 Phase 1: `fts_info` optionally maps `(db, table)` →
-    `(fts_table, fts_columns)` discovery metadata. Tables WITH an entry are
-    dispatched via the BM25-ranked SQL path when `config.SEARCH_RANKING` is
-    not "legacy"; tables without one (or when fts_info is None — the
-    pre-#12 call shape) fall back to the legacy `_search=` dispatch. Both
-    paths produce the same normalized row shape (`_score` float vs None).
+    The search tool builds a plan and calls `execute_plan`. This adapter
+    keeps the older signature for callers that hold explicit table lists:
+    it wraps each table (and, outside "legacy", each fragment source) in an
+    executable target, runs the same executor, and returns
 
-    Issue #12 Phase 2: the merge strategy is chosen by `config.SEARCH_RANKING`
-    at merge time — "bm25_rrf" fuses the per-table relevance-ordered lists via
-    `_rrf_merge` (Reciprocal Rank Fusion; rows gain `_fused_score`); "bm25"
-    and "legacy" keep the original `_round_robin_merge` (D4-05) unchanged, so
-    round-robin remains available behind the flag.
-
-    Issue #12 Phase 3: `fragment_sources` optionally carries `(db,
-    FragmentSource)` passage-search sources (from `fragment_sources_for`).
-    Each becomes an ADDITIONAL fan-out task (`_one_fragment` — MaxP rollup
-    SQL) whose rows are PARENT rows, merged as one more per-list input keyed
-    `(db, source.merge_key)`; its upstream total lands under the distinct
-    `"<db>.<fragment_table>"` key. Fragment tasks run inside the SAME
-    semaphore + move_on_after budget — no extra latency budget. In
-    "legacy" mode fragment sources are ignored defensively (discovery
-    already returns none — the SQL path needs the owner token).
-
-    Returns a 4-tuple:
         (merged_rows, upstream_total_hits, failed_tables, failure_statuses)
 
-    - `merged_rows`: merged preview rows (RRF-fused on "bm25_rrf", round-robin
-      otherwise), sliced to `per_table_limit`.
-    - `upstream_total_hits`: dict keyed `"<db>.<table>"` → upstream
-      `filtered_table_rows_count`. A failed table does NOT get an entry —
-      the caller can derive failures via `failed_tables` count + missing keys.
-    - `failed_tables`: count of dispatched targets that did NOT return rows —
-      those that raised `UpstreamCallFailed` PLUS those still in flight when
-      the `config.SEARCH_FAN_OUT_TIMEOUT_S` budget expired and were
-      cancelled. WR-260829: cancellation used to contribute nothing, which
-      made a timed-out table indistinguishable from a genuine "0 hits" — the
-      envelope silently under-reported instead of saying it never heard back.
-      A cancelled target is absent from `upstream_total_hits` AND counted
-      here, so the caller can always tell "asked, got nothing back" from
-      "asked, upstream said zero".
-    - `failure_statuses`: ordered list of per-failure
-      `UpstreamCallFailed.status` values (`None` for transport-layer failures
-      and for budget-cancelled targets). The handler uses this to detect
-      all-tables-400 and map to `invalid_query` per D4-09 case (c) /
-      04-RESEARCH §3.7; a cancelled target contributes `None`, so a timeout
-      can never be misread as an FTS5 syntax error.
+    - `upstream_total_hits`: `"<db>.<table>"` (`"<db>.<fragment_table>"` for a
+      passage source) → upstream count, for targets that completed with a
+      known count.
+    - `failed_tables`: targets that did not complete — an upstream failure, an
+      uncitable record, or still in flight when the budget expired.
+    - `failure_statuses`: the upstream HTTP status of each failure (`None`
+      for transport failures and budget-cancelled targets), so a timeout can
+      never be read as an all-400 syntax error.
 
-    `origins`, when given, is filled with `id(row) -> (db, list key)` for every
-    row a target returned (the list key is the table name for a record list
-    and `FragmentSource.merge_key` for a passage list). The merges return the
-    same row objects, so the caller can tell which target produced each merged
-    row without any extra key on the row itself.
-
-    NEVER raises. Failures are aggregated; the orchestrator returns the
-    4-tuple regardless. The handler decides whether to promote to
-    `invalid_query`, `upstream_unavailable`, or surface a partial-result
-    envelope based on the failure list.
-
-    INJ-05: the query string never appears in any log binding emitted from
-    this function (or `_one_table`); failure logs bind `database`, `table`,
-    `error_class` only.
+    NEVER raises.
     """
-    # Seed the per-table row dict with the caller's target_tables order so the
-    # round-robin merge (Python 3.7+ dict insertion order) is deterministic.
-    out_rows: dict[tuple[str, str], list[dict]] = {(db, t): [] for db, t, _ in target_tables}
-    # Issue #12 Phase 3: fragment lists are seeded AFTER the table lists, in
-    # caller order — deterministic merge-input order on both merge paths.
-    # Defensive legacy gate: discovery returns no fragment sources in legacy
-    # mode, but a direct caller passing them explicitly must not trigger the
-    # (owner-token-only) SQL path either.
-    frag_targets: list[tuple[str, FragmentSource]] = (
-        list(fragment_sources or []) if config.SEARCH_RANKING != "legacy" else []
+    items: list[ResolvedTarget] = []
+    # Parent-key column per (db, parent table) that has a passage source in
+    # this call — the same rule `declared_search_targets` applies.
+    key_columns = (
+        {(db, s.parent_table): s.parent_key for db, s in fragment_sources or []}
+        if config.passage_search_enabled()
+        else {}
     )
-    for db, source in frag_targets:
-        out_rows[(db, source.merge_key)] = []
-    out_totals: dict[str, int] = {}
-    failures: list[Exception] = []
-
-    # Per-call fan-out cap: one search holds at most
-    # config.SEARCH_FAN_OUT_CONCURRENCY upstream requests at once, so a single
-    # broad search cannot monopolise the search share. The PROCESS-WIDE bound
-    # (PERF-1) is the upstream limiter inside the lifespan client: every
-    # dispatch below runs in the "search" work class and waits for a slot
-    # INSIDE the move_on_after budget, so a target still queued when the
-    # budget expires is cancelled and reconciled as a failure (WR-260829).
-    sem = anyio.Semaphore(config.SEARCH_FAN_OUT_CONCURRENCY)
-    # D4-06: structured concurrency under the outer
-    # config.SEARCH_FAN_OUT_TIMEOUT_S budget. The move_on_after cancellation
-    # surfaces as task cancellation inside the task group; tasks that
-    # completed before the deadline have already populated out_rows /
-    # out_totals. WR-260829: cancelled tasks are reconciled into the failure
-    # count AFTER the block (see below) so a timeout is never reported as a
-    # zero-hit table.
-    with upstream_work_class(SEARCH), anyio.move_on_after(config.SEARCH_FAN_OUT_TIMEOUT_S):
-        async with anyio.create_task_group() as tg:
-            for db, table, preview in target_tables:
-                tg.start_soon(
-                    _one_table,
-                    db,
+    for db, table, preview in target_tables:
+        fts_table, fts_columns = (fts_info or {}).get((db, table), ("", []))
+        items.append(
+            ResolvedTarget(
+                PlanTarget("", db, table, Channel.RECORD),
+                record=RecordTarget(
                     table,
                     preview,
-                    escaped_query,
-                    per_table_limit,
-                    (fts_info or {}).get((db, table)),
-                    out_rows,
-                    out_totals,
-                    failures,
-                    sem,
-                )
-            # Issue #12 Phase 3: fragment passage-search tasks share the SAME
-            # semaphore and outer fan-out budget — no extra latency budget.
-            for db, source in frag_targets:
-                tg.start_soon(
-                    _one_fragment,
-                    db,
-                    source,
-                    escaped_query,
-                    per_table_limit,
-                    out_rows,
-                    out_totals,
-                    failures,
-                    sem,
-                )
-
-    if origins is not None:
-        for list_key, list_rows in out_rows.items():
-            for row in list_rows:
-                origins[id(row)] = list_key
-
-    # Issue #12 Phase 2: merge-strategy dispatch. RRF only makes sense when
-    # the per-table lists are relevance-ordered (the bm25_rrf SQL path);
-    # "bm25" keeps round-robin by design (acceptance criterion: round-robin
-    # stays available behind the flag) and "legacy" is the pre-#12 baseline.
-    if config.SEARCH_RANKING == "bm25_rrf":
-        merged = _rrf_merge(out_rows, per_table_limit)
-    else:
-        merged = _round_robin_merge(out_rows, per_table_limit)
-    failure_statuses: list[int | None] = [getattr(exc, "status", None) for exc in failures]
-
-    # WR-260829: reconcile budget-cancelled targets. Every dispatched target
-    # either recorded an upstream total (success) or appended to `failures`;
-    # anything unaccounted for was cancelled by the move_on_after budget.
-    # Count it as a failure with status None so the envelope's failed_tables
-    # is honest and the handler's all-400 → invalid_query promotion can never
-    # fire on a timeout.
-    dispatched = len(target_tables) + len(frag_targets)
-    cancelled = max(0, dispatched - len(out_totals) - len(failures))
-    if cancelled:
-        log.warning(
-            "search_fan_out_budget_exceeded",
-            dispatched=dispatched,
-            cancelled=cancelled,
-            budget_s=config.SEARCH_FAN_OUT_TIMEOUT_S,
+                    fts_table,
+                    tuple(fts_columns),
+                    parent_key=key_columns.get((db, table)),
+                ),
+                total_key=f"{db}.{table}",
+            )
         )
-        failure_statuses.extend([None] * cancelled)
-    return merged, out_totals, len(failures) + cancelled, failure_statuses
+    # Defensive legacy gate: a direct caller passing fragment sources must
+    # not trigger the (owner-token-only) SQL path in legacy mode.
+    if config.passage_search_enabled():
+        for db, source in fragment_sources or []:
+            items.append(
+                ResolvedTarget(
+                    PlanTarget("", db, source.parent_table, Channel.PASSAGE),
+                    passage=source,
+                    total_key=f"{db}.{source.fragment_table}",
+                )
+            )
+    run = await execute_plan(escaped_query, items, items, per_table_limit)
+    return (
+        [hit.row for hit in run.hits],
+        run.upstream_total_hits,
+        len(run.gaps),
+        [o.http_status for o in run.gaps],
+    )

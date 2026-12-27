@@ -1481,6 +1481,33 @@ SEARCH_TIMING_FIELDS: tuple[str, ...] = (
     "post_filter_ms",
 )
 
+# Locked field set for the `search_outcomes` event (SRCH-2 / SAFE-1), emitted
+# once per search that reached planning — including a search that ends in an
+# error. Aggregate COUNTS of plan outcomes only: how many (collection, table,
+# channel) targets were planned, how many completed, were skipped before
+# dispatch or failed, and how many gaps there were per public reason (the
+# closed vocabulary of core.envelope.CoverageReason). Never a query, a
+# collection ID, a table or index name, or upstream text. Kept distinct from
+# LOG_FIELDS (the locked tool_call schema) — same pattern as
+# SEARCH_TIMING_FIELDS.
+SEARCH_OUTCOMES_FIELDS: tuple[str, ...] = (
+    "request_id",
+    "ip_prefix",
+    "tool",
+    "planned",
+    "completed",
+    "skipped",
+    "failed",
+    "index_missing",
+    "source_missing",
+    "metadata_unavailable",
+    "preview_unresolvable",
+    "timeout",
+    "deadline",
+    "upstream_error",
+    "uncitable_record",
+)
+
 # Locked field set for the `upstream_admission` event (PERF-1). Emitted by
 # UpstreamClassMiddleware at most ONCE per tool call, and only when at least
 # one of that call's upstream requests had to queue for a slot — so healthy
@@ -1772,8 +1799,10 @@ def passage_search_enabled() -> bool:
     the ranking mode decides it: off in "legacy". Read at call time
     (SEARCH_RANKING may be overridden). The collection directory reads this
     to show the channels a caller can actually use; the search planner
-    (core/search.py `declared_search_targets` / `fragment_sources_for`)
-    applies the same rule, pinned by tests/test_directory_channels_mode.py.
+    (core/search.py `declared_search_targets` / `fragment_sources_for` /
+    `fan_out_search`) and the index warmer call this same function — one
+    rule, pinned by tests/test_directory_channels_mode.py and
+    tests/tools/test_search_r2_passage_mode.py.
     """
     return SEARCH_RANKING != "legacy"
 

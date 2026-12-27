@@ -30,6 +30,7 @@ import re
 import httpx
 import pytest
 import pytest_httpx
+from fastmcp.exceptions import ToolError
 
 from mcp_zeeker import config
 from mcp_zeeker.core.datasette_client import DatasetteClient
@@ -249,9 +250,10 @@ async def test_pdpc_no_dispatch(datasette_client, httpx_mock: pytest_httpx.HTTPX
     """04-RESEARCH §3.2 / Pitfall 3 / T-04-04: pdpc never gets `_search=` calls.
 
     Two assertions:
-      (a) With `databases=["pdpc"]` (explicit scope) → empty envelope and ZERO
-          /pdpc/<table>?_search= URLs in the dispatch set (handler step 6
-          short-circuit on empty target_tables).
+      (a) With `databases=["pdpc"]` (explicit scope) → ZERO
+          /pdpc/<table>?_search= URLs in the dispatch set, and the call fails
+          with upstream_unavailable: nothing could be searched, so an empty
+          success would be a false "no matches" (SRCH-2).
       (b) With the DEFAULT databases (SEARCH_DEFAULT_DATABASES core scope) →
           still ZERO /pdpc/...?_search= URLs. Doubly guaranteed now: pdpc is
           outside the default scope entirely, and even when explicitly scoped
@@ -358,17 +360,17 @@ async def test_pdpc_no_dispatch(datasette_client, httpx_mock: pytest_httpx.HTTPX
         url=_table_url_re("sg-law-cookies", "cookies"), json=cookies_row, is_reusable=True
     )
 
-    # Path (a): explicit databases=["pdpc"] → empty envelope, zero pdpc dispatches.
-    envelope_pdpc_only = await search(query="privacy", databases=["pdpc"])
+    # Path (a): explicit databases=["pdpc"] → zero pdpc dispatches, and an
+    # explicit error rather than an empty list.
+    with pytest.raises(ToolError) as exc_info:
+        await search(query="privacy", databases=["pdpc"])
+    assert str(exc_info.value) == "upstream_unavailable: all search targets failed"
     pdpc_search_reqs = [
         r for r in httpx_mock.get_requests() if "/pdpc/" in str(r.url) and "_search=" in str(r.url)
     ]
     assert pdpc_search_reqs == [], (
         f"pdpc must never be dispatched (Pitfall 3): {[str(r.url) for r in pdpc_search_reqs]}"
     )
-    assert envelope_pdpc_only.data == []
-    assert envelope_pdpc_only.pagination.upstream_total_hits == {}
-    assert envelope_pdpc_only.pagination.failed_tables == 0
 
     # Path (b): default databases (core scope) → still zero pdpc dispatches.
     envelope_all = await search(query="privacy")
@@ -398,8 +400,10 @@ async def test_no_preview_columns_drops_table(
     resolve_preview_columns returns None → searchable_tables_for emits
     `search_table_no_preview_columns` warning and drops the table.
 
-    Asserts envelope.data == [] (no rows merged), no dispatch, no failures
-    (drop happened pre-dispatch, not at fan-out).
+    Asserts no dispatch (the drop happened pre-dispatch, not at fan-out) and
+    that the call fails with upstream_unavailable: the only planned target
+    could not be searched, so an empty success would be a false "no matches"
+    (SRCH-2).
     """
     from mcp_zeeker.tools.search import search
 
@@ -416,7 +420,9 @@ async def test_no_preview_columns_drops_table(
 
     # Deliberately register NO per-table response — if the test passes, no
     # request to /zeeker-judgements/weird_table.json is dispatched anyway.
-    envelope = await search(query="x", databases=["zeeker-judgements"], limit=10)
+    with pytest.raises(ToolError) as exc_info:
+        await search(query="x", databases=["zeeker-judgements"], limit=10)
+    assert str(exc_info.value) == "upstream_unavailable: all search targets failed"
 
     # No dispatch happened — the table was dropped at discovery.
     weird_reqs = [
@@ -425,14 +431,6 @@ async def test_no_preview_columns_drops_table(
         if _table_url_re("zeeker-judgements", "weird_table").match(str(r.url))
     ]
     assert weird_reqs == [], "weird_table must not be dispatched — dropped at discovery"
-
-    assert envelope.pagination.upstream_total_hits == {}, (
-        "upstream_total_hits must be empty — no table dispatched"
-    )
-    assert envelope.pagination.failed_tables == 0, (
-        "failed_tables must be 0 — drop happened pre-dispatch, not at fan-out"
-    )
-    assert envelope.data == [], "no rows expected when the only table is dropped"
 
 
 async def test_zero_total_hits_table_still_in_upstream_total_hits(

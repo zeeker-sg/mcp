@@ -14,12 +14,12 @@ rate-limit middleware **before** any tool is called — it is never a ToolError.
 | `unknown_column` | `core/visibility.py:raise_unknown_column`, `core/filter_compiler.py:115` (defense-in-depth) | Column name in `filters`, `sort`, or `columns` not in the table's available columns | The requested column does not exist or is not accessible |
 | `invalid_filter_op` | `core/filter_compiler.py` (multiple sites) | Unrecognized `op` value in a filter clause | The filter operator is not one of the 13 supported operators |
 | `invalid_cursor` | `tools/retrieval.py` (multiple sites), `core/cursor.py` (`decode_directory_cursor`) | Opaque cursor malformed, expired, or provided with a different query shape; for `list_databases(view="collections")`, a cursor from another catalog revision, `q` or `limit`, or from `query_table` | The pagination cursor is invalid for this query |
-| `invalid_query` | `core/visibility.py:raise_invalid_query`, `core/visibility.py:raise_invalid_search_scope`, `tools/search.py`, `core/directory.py` | Empty search query, all-upstream-400 result from FTS5, or an invalid search scope (see [Search scope errors](#search-scope-errors)); for `list_databases`: unsupported `view`, `q` empty or over 100 characters, `limit` outside 1–20, or `q`/`limit`/`cursor` supplied with the live `databases` view | The query is malformed or empty, or the requested scope cannot be searched |
+| `invalid_query` | `core/visibility.py:raise_invalid_query`, `core/visibility.py:raise_invalid_search_scope`, `tools/search.py`, `core/directory.py` | Empty search query, every dispatched search target rejected the query (HTTP 400), or an invalid search scope (see [Search scope errors](#search-scope-errors)); for `list_databases`: unsupported `view`, `q` empty or over 100 characters, `limit` outside 1–20, or `q`/`limit`/`cursor` supplied with the live `databases` view | The query is malformed or empty, or the requested scope cannot be searched |
 | `unsupported_table_for_fetch` | `core/visibility.py:raise_unsupported_table_for_fetch` | `fetch` called on a table without a URL column | This table does not support single-record fetch by URL |
 | `not_found` | `core/visibility.py:raise_not_found` | `fetch` called with a URL that matches no row | No record was found at the given URL |
 | `query_timeout` | `core/errors.py:raise_query_timeout`, `core/datasette_client.py` | Upstream Datasette request timed out | The upstream query exceeded the server's timeout budget |
 | `rate_limited` | `core/middleware/rate_limit.py` (ASGI 429 body only — **never a ToolError**) | Request count exceeds burst, sustained, or daily limit | See [Rate Limits](rate-limits.md) for retry semantics |
-| `upstream_unavailable` | `core/errors.py:raise_upstream_unavailable`, `tools/retrieval.py:263,493,716`, `tools/search.py:209` | Upstream Datasette returned 5xx or failed after retry | The upstream data source is temporarily unavailable |
+| `upstream_unavailable` | `core/errors.py:raise_upstream_unavailable`, `core/errors.py:raise_search_unavailable`, `tools/retrieval.py:263,493,716` | Upstream Datasette returned 5xx or failed after retry; or no planned `search` target completed (see [Search with no completed target](#search-with-no-completed-target)) | The upstream data source is temporarily unavailable |
 
 ## Error Response Shape
 
@@ -51,6 +51,21 @@ collection ID, database or query; each says what to do instead.
 An unknown entry in `databases` still fails with `unknown_database`. An argument of the
 wrong JSON type (for example a number in `collections`) is rejected by schema validation
 like any other argument, before the tool runs.
+
+## Search with no completed target
+
+`search` never answers a search in which nothing ran with an empty list — that would read
+as "no matches". When **no** planned target completes, it fails:
+
+| Message | When |
+|---------|------|
+| `upstream_unavailable: all search targets failed` | No target completed: every dispatched target failed or timed out, and/or no target could be dispatched (no index, table or metadata available for anything in scope) |
+| `invalid_query: query syntax not supported` | Every dispatched target answered HTTP 400. A timed-out or cancelled target has no status, so a timeout is never reported as `invalid_query` |
+
+Both carry the request ID. When at least one target completes the call succeeds; the gaps
+are counted in `pagination.failed_tables` and listed in `pagination.coverage`
+(see [the envelope reference](envelope.md#search-coverage)). HTTP transport errors and the
+`rate_limited` 429 are unchanged.
 
 ## Prompt errors
 

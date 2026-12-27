@@ -138,14 +138,18 @@ async def test_search_timing_event_emitted(
 async def test_search_timing_event_on_empty_short_circuit(
     datasette_client, httpx_mock: pytest_httpx.HTTPXMock
 ) -> None:
-    """#6a / #8: search_timing is emitted even when Step 6 short-circuits (no FTS tables)."""
+    """#6a / #8: search_timing is emitted even when no target can be dispatched
+    (no FTS tables). SRCH-2: that search is an error, not an empty success."""
+    from fastmcp.exceptions import ToolError
+
     from mcp_zeeker.tools.search import search
 
-    # All DBs have no FTS tables → empty target_tables → Step 6 short-circuit.
+    # All DBs have no FTS tables → nothing to dispatch.
     _stub_all_dbs(httpx_mock)
 
     with capture_logs(processors=[structlog.contextvars.merge_contextvars]) as cap:
-        await search(query="appeal")
+        with pytest.raises(ToolError, match="^upstream_unavailable: all search targets failed$"):
+            await search(query="appeal")
 
     timing_events = [e for e in cap if e.get("event") == "search_timing"]
     assert len(timing_events) == 1, "expected search_timing even on short-circuit"
