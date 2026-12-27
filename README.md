@@ -84,7 +84,7 @@ counsel routinely need this for "are we at enforcement-level risk for X practice
 > "I need to understand the Singapore regulatory landscape for AI-generated content. Find
 > relevant court judgments, PDPC guidance, and legal commentaries."
 
-1. `search(query="artificial intelligence generated content", limit=20)` — fans out across all four databases (`zeeker-judgements`, `pdpc`, `sg-gov-newsrooms`, `sglawwatch`).
+1. `search(query="artificial intelligence generated content", databases=["zeeker-judgements", "sglawwatch", "sg-law-cookies", "pdpc", "sg-gov-newsrooms", "sg-parliament"], limit=20)` — fans out across every database. Omitting `databases` searches only the default core scope (`zeeker-judgements`, `sglawwatch`, `sg-law-cookies`); `pdpc`, `sg-gov-newsrooms` and `sg-parliament` are searched only when listed. If `pagination.failed_tables > 0`, the results are incomplete: retry with a narrower `databases` scope.
 2. `search(query="AI copyright authorship Singapore", limit=20)` — second sweep with different framing.
 3. For high-relevance PDPC or judgment hits: `query_table(database="pdpc", table="enforcement_decisions", filters=[{"column":"topic","op":"contains","value":"AI"}], limit=10)` to narrow by column.
 4. Return a synthesis with provenance per source, labeled `[retrieved from data.zeeker.sg — verify currency]`.
@@ -136,6 +136,31 @@ are not supported for v1.
 
 `.env.example` ships the canonical key set for local development. Production deployment
 configuration is operator-managed.
+
+### Upstream concurrency
+
+Every upstream request (tool calls, metadata and discovery probes, passage searches,
+fragment joins and the background FTS warmer) holds one slot of a single process-wide
+limiter for the whole request, body included. The single-worker requirement above is what
+makes it process-wide.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `UPSTREAM_MAX_CONCURRENCY` | `64` | Total concurrent upstream requests. The httpx pool is sized from it (plus a small headroom), so the pool is never the queue. |
+| `UPSTREAM_DIRECT_RESERVED` | total ÷ 4 (`16`) | Slots only direct lookups (`list_tables`, `describe_table`, `query_table`, `fetch`) may use, so broad searches cannot delay them. |
+| `UPSTREAM_BACKGROUND_MAX` | `1` | Slots the FTS warmer may hold. It never waits: a warm pass is skipped while user requests are queued. |
+| `SEARCH_FAN_OUT_CONCURRENCY` | `10` | Most upstream requests one search may hold at once. It is clamped to the search share (total − reserve − background = 47 by default). |
+| `SEARCH_FAN_OUT_TIMEOUT_S` | `2.0` | Search budget. Waiting for a slot counts against it, and a target that is still queued when it expires is reported as failed, never as zero hits. |
+
+The limiter never rejects or times out user requests on its own. They wait, and the wait
+counts against their caller's budget. As a rough ceiling, the search share completes
+about `search share × budget ÷ (upstream latency × targets per search)` whole searches per
+budget window. The upstream Datasette's own concurrency is the real limit: setting these
+numbers above it only moves the queue upstream.
+
+When at least one of a tool call's upstream requests had to wait for a slot, that call
+logs one `upstream_admission` event. It carries aggregate counts only: work class,
+requests, queued requests, longest wait, and the in-flight and queued gauges.
 
 ## Testing
 

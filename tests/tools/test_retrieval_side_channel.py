@@ -249,3 +249,65 @@ async def test_no_zeeker_schemas_call_on_unknown_column(
         f"expected no _zeeker_schemas call on unknown_column path, got: "
         f"{[str(r.url) for r in zeeker_schema_reqs]}"
     )
+
+
+# ---------------------------------------------------------------------------
+# CAT-1 — operational tables withheld from query_table and fetch
+# ---------------------------------------------------------------------------
+
+_OPERATIONAL = ("_zeeker_provenance", "_pdpc_detail_backfill")
+
+
+@pytest.mark.parametrize("name", _OPERATIONAL)
+@pytest.mark.parametrize("database", config.ALLOWED_DATABASES)
+async def test_operational_tables_unreachable_by_retrieval(
+    datasette_client,
+    metadata_cache,
+    httpx_mock: pytest_httpx.HTTPXMock,
+    database: str,
+    name: str,
+) -> None:
+    """CAT-1 / matrix row 02: query_table (plain, filtered, sorted) and fetch
+    on an operational table fail exactly like a missing table, through the
+    same raise_unknown_table helper, without reading a single row."""
+    from mcp_zeeker.core.visibility import raise_unknown_table
+    from mcp_zeeker.tools.retrieval import fetch
+
+    httpx_mock.add_response(
+        url=_db_url(database),
+        json={
+            "tables": [
+                {"name": n, "hidden": False, "count": 3, "columns": ["id", "resource", "x"]}
+                for n in ("enforcement_decisions", *_OPERATIONAL)
+            ]
+        },
+        is_reusable=True,
+    )
+    counter = {"n": 0}
+
+    def counting_raise(db: str, table: str) -> None:
+        counter["n"] += 1
+        raise_unknown_table(db, table)
+
+    calls = [
+        lambda t: query_table(database, t),
+        lambda t: query_table(
+            database, t, filters=[{"column": "x", "op": "exact", "value": "v"}], sort="-x"
+        ),
+        lambda t: query_table(database, t, columns=["x"]),
+        lambda t: fetch(database, t, "https://example.test/x"),
+    ]
+    with patch("mcp_zeeker.core.visibility.raise_unknown_table", counting_raise):
+        for call in calls:
+            with pytest.raises(ToolError) as hidden:
+                await call(name)
+            with pytest.raises(ToolError) as missing:
+                await call("_no_such_table")
+            assert hidden.value.args[0].replace(name, "X") == missing.value.args[0].replace(
+                "_no_such_table", "X"
+            )
+            assert hidden.value.args[0].startswith("unknown_table: Table not found:")
+
+    assert counter["n"] == 2 * len(calls)
+    row_requests = [r for r in httpx_mock.get_requests() if r.url.path.endswith(f"/{name}.json")]
+    assert row_requests == []

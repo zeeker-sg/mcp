@@ -45,6 +45,47 @@ Python return value, so they never saw it.
 Migration: none for tool callers. A client that previously (incorrectly) saw
 -32603 on `prompts/get` now receives one `user` message.
 
+### Changed — One process-wide bound on upstream work, with capacity reserved for direct lookups (PERF-1)
+
+Each search used its own `Semaphore(10)`, and nothing bounded the process as a
+whole. With 50 concurrent searches, a fan-out could put 500 requests in flight at
+once (measured offline with a mock transport) against a 150-connection pool. Pool
+exhaustion could then surface as `PoolTimeout` failures. The last soak recorded
+none, but nothing prevented them.
+
+- **One limiter for every upstream request.** It lives in the lifespan httpx client
+  (`LimitedAsyncClient.send`). That covers `DatasetteClient`, the direct
+  `MetadataCache` read, discovery probes, parent-PK lookups, fragment joins,
+  table and passage searches, and the FTS warmer. A slot is held through the
+  response-body read. Each retry attempt takes its own slot, so the D-16 back-off
+  sleep holds none. A static test stops any other module from building its own
+  httpx client.
+- **Work classes with reserved capacity.** `list_tables`, `describe_table`,
+  `query_table` and `fetch` run as *direct*. Direct requests may use any free slot,
+  and `UPSTREAM_DIRECT_RESERVED` (default: a quarter of the total, 16 of 64) is theirs
+  alone. Search, and
+  anything that does not declare a class (including `list_databases`), shares the
+  rest. The FTS warmer is *background*: it holds at most `UPSTREAM_BACKGROUND_MAX`
+  (default 1) slots, never waits, and skips a pass while user requests are queued.
+  Single-flight metadata cache refreshes run as direct, so a direct lookup never
+  waits behind a refresh queued in the search share.
+- **No fast failure.** The limiter never rejects user work. A queued request waits
+  inside its caller's existing budget, and a search target still queued when
+  `SEARCH_FAN_OUT_TIMEOUT_S` expires is reported in `failed_tables` (WR-260829),
+  never as zero hits.
+- **Pool sized from the limiter.** `max_connections` is the limiter total plus a
+  headroom of 8, and keepalive matches the total. Our own load therefore cannot
+  queue on the pool.
+- **New knobs**, documented in `.env.example`, `docker-compose.yml` and the README
+  "Upstream concurrency" section: `UPSTREAM_MAX_CONCURRENCY`,
+  `UPSTREAM_DIRECT_RESERVED`, `UPSTREAM_BACKGROUND_MAX` and
+  `SEARCH_FAN_OUT_CONCURRENCY`.
+- **New log event.** `upstream_admission` (`config.UPSTREAM_ADMISSION_FIELDS`) is
+  logged at most once per tool call, and only when that call queued for a slot. It
+  carries aggregate counts only. The locked `tool_call` fields are unchanged.
+- No response shape, tool schema or error code changes. The warmer's internal pass
+  map can now contain `"skipped:busy"` and `{"status": "skipped_busy"}`.
+
 ### Fixed — IPv6 clients could share a rate-limit bucket
 
 The rate limiter read the client address from `X-Forwarded-For` by treating
@@ -85,6 +126,41 @@ updated to match. Regression tests in `tests/test_protocol_versions.py` lock
 each protocol version's negotiation result, the `server/discover` behavior,
 tool-list identity across versions, `serverInfo.name == "zeeker"`, and the
 corrected status body.
+
+### Changed — Operational tables withheld; search scope description generated from config (CAT-1, SRCH-1)
+
+- **Withdrawn pending review:** `_zeeker_provenance` and
+  `_pdpc_detail_backfill` (pipeline provenance and backfill bookkeeping) are
+  now withheld from every public path in every database — `list_databases`
+  counts, `list_tables`, `describe_table`, `query_table` (including filters
+  and sorts), `fetch`, search discovery, passage search and the FTS warmer.
+  A request naming either table gets the same `unknown_table` error as a
+  table that does not exist. The mechanism is a `"*"` entry in
+  `config.HIDDEN_TABLES`, read only through
+  `core.config_lookup.hidden_tables_for`, so a database cannot be missed.
+- **Search description:** the default-scope and specialist-database
+  sentences of the `search` description and of its `databases` parameter
+  are now generated from `SEARCH_DEFAULT_DATABASES`, `ALLOWED_DATABASES` and
+  `SEARCH_DATABASE_BLURBS`. `sg-parliament` (explicit-only) was missing and
+  is now listed, with the Open Hansard attribution. The description also
+  says that `pagination.failed_tables > 0` means the results are incomplete
+  and the caller should retry with a narrower `databases` scope.
+
+**Migration notes.**
+
+- The two tables are withdrawn with no safe public alternative yet; it
+  depends on a data-steward review of their audience. Callers that read
+  them now get `unknown_table`.
+- `list_databases` `table_count` drops by the number of these tables that
+  exist upstream in that database (`pdpc` lists `_pdpc_detail_backfill`;
+  `_zeeker_provenance` was reported by an earlier discovery run and is
+  withheld wherever it appears).
+- The `search` tool description and `databases` parameter description
+  changed text (the served contract fixture
+  `tests/identity/fixtures/legacy-tools.json` was refreshed for these two
+  fields only). Schemas and annotations are unchanged.
+- Older clients that ignore `failed_tables` should treat `failed_tables > 0`
+  as an incomplete result and retry with a narrower scope.
 
 ### Fixed — Search returned no results for any query that actually matched
 
