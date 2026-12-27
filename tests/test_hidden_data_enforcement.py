@@ -27,7 +27,7 @@ import pytest
 import pytest_httpx
 
 from mcp_zeeker import config
-from mcp_zeeker.core.config_lookup import hidden_columns_for
+from mcp_zeeker.core.config_lookup import hidden_columns_for, hidden_tables_for
 from mcp_zeeker.core.datasette_client import DatasetteClient
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.tools.discovery import describe_table, list_tables
@@ -61,12 +61,22 @@ def _empty_metadata_stub() -> dict:
 
 
 def _iter_hidden_table_pairs() -> list[tuple[str, str]]:
-    """Yield (database, hidden_table) for every entry in config.HIDDEN_TABLES."""
+    """Yield (database, hidden_table) for every hidden table of every allowed
+    database — per-database entries plus the names withheld everywhere
+    (CAT-1), via the sole reader hidden_tables_for."""
     result = []
-    for database, hidden_set in config.HIDDEN_TABLES.items():
-        for hidden_table in sorted(hidden_set):
+    for database in config.ALLOWED_DATABASES:
+        for hidden_table in sorted(hidden_tables_for(database)):
             result.append((database, hidden_table))
     return result
+
+
+@pytest.mark.parametrize("database", config.ALLOWED_DATABASES)
+def test_operational_tables_hidden_in_every_database(database: str) -> None:
+    """CAT-1: _zeeker_provenance and _pdpc_detail_backfill are withheld from
+    every database pending review — including any database added later."""
+    assert {"_zeeker_provenance", "_pdpc_detail_backfill"} <= hidden_tables_for(database)
+    assert {"_zeeker_provenance", "_pdpc_detail_backfill"} <= hidden_tables_for("new-db")
 
 
 # Production-known visible tables per database (sourced from config.LIGHT_COLUMNS keys).
@@ -277,3 +287,20 @@ async def test_describe_table_strips_hidden_columns(
         f"hidden_column {hidden_column!r} leaked from describe_table({database!r}, {table!r}); "
         f"columns: {sorted(col_names)!r}"
     )
+
+
+def test_no_join_or_route_config_names_a_hidden_table() -> None:
+    """CAT-1: the only server-side joins (fragment parents, passage-search
+    parents) and URL routes come from config, never from user input. None of
+    them may name a hidden table, so a hidden table cannot be reached as a
+    join target or fetch route either."""
+    routed: list[tuple[str, str]] = []
+    for mapping in (config.FRAGMENT_PARENTS, config.SEARCH_FRAGMENT_SOURCES):
+        for key, meta in mapping.items():
+            database, table = key.split(".", 1)
+            routed += [(database, table), (database, meta["parent_table"])]
+    for key in (*config.URL_COLUMNS, *config.LIGHT_COLUMNS, *config.SEARCH_PREVIEW_OVERRIDES):
+        routed.append(tuple(key.split(".", 1)))
+    routed += list(config.CITATION_TEMPLATES)
+    leaked = [(db, t) for db, t in routed if t in hidden_tables_for(db)]
+    assert leaked == []
