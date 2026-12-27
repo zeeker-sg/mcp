@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+### Changed — PDPC text is noted as government copyright; guidance summaries are labelled and shown
+
+Catalog revision `2026-12-27.1`. Three decisions by the maintainer on 27 December 2026.
+
+**Terms.** Text taken from the PDPC website is noted as `Copyright Government of Singapore`,
+`redistribution: process-only`, with the PDPC's terms page as the link. It was the Singapore
+Open Data Licence v1.0, `redistribution: allowed`, on enforcement decision passages and
+unrecorded elsewhere.
+
+- `pdpc.enforcement_decisions_fragments`: the `_policy` block beside passage `text` carries
+  the new note. **Migration note:** `redistribution` moves from `allowed` to `process-only`.
+- `pdpc.enforcement_decisions`, `pdpc.guidance_by_topic`, `pdpc.regulatory_guidance`: these
+  tables have no heavy column, so no `_policy` block is served for them. Their
+  `text_policy` label on coverage-enabled search rows and in the collection directory
+  moves from `unreviewed` to `process-only`.
+- Unchanged: the `pdpc` index licence on rows and provenance (`CC-BY-4.0`), and
+  `sg-gov-newsrooms.pdpc_news` (its text stays withheld and its terms stay unconfirmed).
+
+**Origin.** The `summary` column of `pdpc.guidance_by_topic` and `pdpc.regulatory_guidance`
+is the PDPC's own page text, not generated text. Coverage-enabled search rows from the
+`guidance` collection report `"summary_origin": "publisher"` in place of `"unknown"`. The
+origin of the enforcement decision `summary` is still `unknown`.
+
+**Shown.** Guidance summaries are shown the way enforcement decision summaries are.
+
+- `search`: a guidance row carries its `summary` (it was `null`) and, in the ranked modes,
+  a `match_context` quote (it was `null`).
+- `query_table`: `summary` is in the default columns of both guidance tables. **Migration
+  note:** a call without `columns` now returns one more key per row.
+- Still closed: guidance passages are not searched and `fetch` does not support the
+  guidance tables.
+
 ### Fixed — Error messages, logs and protocol errors echoed caller input or internals; idle eviction could reset the daily limit (SAFE-1, COMPAT-1)
 
 Every error surface now returns a fixed literal plus `[request_id: <hex>]` (over

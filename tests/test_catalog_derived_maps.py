@@ -83,6 +83,23 @@ _NEWS_TEXT_WITHHELD = (
 )
 
 
+_PDPC_COPYRIGHT = (
+    "Maintainer decision (27 December 2026): text lifted from the PDPC website is "
+    "noted as government copyright, process-only, not as Open Data Licence material"
+)
+_GUIDANCE_SHOWN = (
+    "Maintainer decision (27 December 2026): PDPC guidance summaries are shown the "
+    "way enforcement decision summaries are (default columns, preview, snippet)"
+)
+_GUIDANCE_TABLES = ("guidance_by_topic", "regulatory_guidance")
+_PDPC_POLICY = {
+    "license": "Copyright Government of Singapore",
+    "license_url": "https://www.pdpc.gov.sg/terms-and-conditions",
+    "redistribution": "process-only",
+    "source": "Personal Data Protection Commission (PDPC) Singapore",
+}
+
+
 def _encoded(name: str, key: object) -> object:
     return _encode(getattr(config, name)[key])
 
@@ -122,6 +139,15 @@ INTENDED_CORRECTIONS: list[tuple[str, tuple[str, ...], object, str]] = [
     ),
     ("LICENSES", ("sg-gov-newsrooms",), _encode(config.LICENSE_UNCONFIRMED), _UNCONFIRMED),
     *(
+        ("CONTENT_POLICIES", (f"pdpc|{t}",), _PDPC_POLICY, _PDPC_COPYRIGHT)
+        for t in (
+            "enforcement_decisions",
+            "enforcement_decisions_fragments",
+            "guidance_by_topic",
+            "regulatory_guidance",
+        )
+    ),
+    *(
         (
             "CONTENT_POLICIES",
             (f"sg-gov-newsrooms|{t}",),
@@ -129,6 +155,24 @@ INTENDED_CORRECTIONS: list[tuple[str, tuple[str, ...], object, str]] = [
             _UNCONFIRMED,
         )
         for t in _NEWS_TABLES
+    ),
+    *(
+        (
+            "LIGHT_COLUMNS",
+            (f"pdpc.{t}",),
+            ["title", "topic", "published_date", "page_url", "pdf_url", "summary"],
+            _GUIDANCE_SHOWN,
+        )
+        for t in _GUIDANCE_TABLES
+    ),
+    *(
+        (
+            "SEARCH_PREVIEW_OVERRIDES",
+            (f"pdpc.{t}",),
+            {"date": "published_date", "summary": "summary", "url": "page_url"},
+            _GUIDANCE_SHOWN,
+        )
+        for t in _GUIDANCE_TABLES
     ),
     *(
         (
@@ -153,8 +197,13 @@ INTENDED_CORRECTIONS: list[tuple[str, tuple[str, ...], object, str]] = [
 
 def _snippet_suppressed_expected() -> list[str]:
     # EVID-1 (PR 8): newsroom snippets are suppressed (_NEWS_TEXT_WITHHELD).
+    # 27 December 2026: guidance snippets are no longer suppressed (_GUIDANCE_SHOWN).
     return sorted(
-        {*FROZEN["SEARCH_SNIPPET_SUPPRESSED"], *(f"sg-gov-newsrooms.{t}" for t in _NEWS_TABLES)}
+        {
+            *FROZEN["SEARCH_SNIPPET_SUPPRESSED"],
+            *(f"sg-gov-newsrooms.{t}" for t in _NEWS_TABLES),
+        }
+        - {f"pdpc.{t}" for t in _GUIDANCE_TABLES}
     )
 
 

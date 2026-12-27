@@ -221,7 +221,8 @@ async def test_default_projection_is_the_explicit_light_set(
     datasette_client, metadata_cache, httpx_mock: pytest_httpx.HTTPXMock, table: str
 ) -> None:
     """Without `columns`, the declared light set is requested — not every
-    visible column (no `summary`, no operational `imported_on`)."""
+    visible column (no operational `imported_on`). The set includes `summary`
+    since the maintainer's decision of 27 December 2026 to show it."""
     from mcp_zeeker.tools.retrieval import query_table
 
     rows = [
@@ -234,7 +235,7 @@ async def test_default_projection_is_the_explicit_light_set(
 
     cols = _table_requests(httpx_mock, "pdpc", table)[0].url.params.get_list("_col")
     assert cols == config.LIGHT_COLUMNS[f"pdpc.{table}"]
-    assert "summary" not in cols and "imported_on" not in cols
+    assert "summary" in cols and "imported_on" not in cols
     for row in envelope.data:
         assert set(row) == {*config.LIGHT_COLUMNS[f"pdpc.{table}"], "_citation"}
         assert row["page_url"] in row["_citation"]
@@ -495,7 +496,7 @@ async def _search_checklist(**kwargs):
     return await search(query=f'"{_CHECKLIST_TITLE}"', databases=["pdpc"], **kwargs)
 
 
-def _assert_checklist_row(rows: list[dict]) -> dict:
+def _assert_checklist_row(rows: list[dict], *, quoted: bool) -> dict:
     hits = [r for r in rows if r["title"] == _CHECKLIST_TITLE]
     assert len(hits) == 1, f"checklist missing from {[r['title'] for r in rows]}"
     hit = hits[0]
@@ -504,9 +505,11 @@ def _assert_checklist_row(rows: list[dict]) -> dict:
     assert hit["date"] == "2021-02-01"
     assert _CHECKLIST_TITLE in hit["_citation"] and _CHECKLIST_URL in hit["_citation"]
     assert "PDPC" in hit["_citation"]
-    # No reviewed text policy for guidance yet: no snippet, no summary text.
-    assert hit["match_context"] is None
-    assert hit["summary"] is None
+    # Maintainer decision (27 December 2026): the summary is shown as the row
+    # holds it (this checklist's is empty upstream), with the matched-text
+    # quote in the ranked modes — the same treatment as an enforcement row.
+    assert hit["summary"] == _checklist_row()["summary"] == ""
+    assert hit["match_context"] == ("Deemed Consent Checklist" if quoted else None)
     return hit
 
 
@@ -520,14 +523,14 @@ async def test_scoped_pdpc_search_finds_checklist_legacy(
 
     envelope = await _search_checklist()
 
-    _assert_checklist_row(envelope.data)
+    _assert_checklist_row(envelope.data, quoted=False)
     totals = envelope.pagination.upstream_total_hits
     assert totals["pdpc.guidance_by_topic"] == 1
     assert totals["pdpc.regulatory_guidance"] == 0
     assert envelope.pagination.failed_tables == 0
     params = _table_requests(httpx_mock, "pdpc", "guidance_by_topic")[0].url.params
     assert "page_url" in params.get_list("_col")
-    assert "summary" not in params.get_list("_col")
+    assert "summary" in params.get_list("_col")
 
 
 @pytest.mark.parametrize("mode", ["bm25", "bm25_rrf"])
@@ -537,9 +540,10 @@ async def test_scoped_pdpc_search_finds_checklist_ranked(
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
 ) -> None:
-    """Ranked modes reach both guidance record tables, suppress the snippet
-    for guidance, and dispatch NO passage query against either guidance
-    fragment table — while enforcement passage search still runs."""
+    """Ranked modes reach both guidance record tables, quote the matched text
+    for guidance as they do for enforcement, and dispatch NO passage query
+    against either guidance fragment table — while enforcement passage search
+    still runs."""
     monkeypatch.setattr(config, "SEARCH_RANKING", mode)
     httpx_mock.add_response(url=_db_url("pdpc"), json=_pdpc_summary(), is_reusable=True)
     _install_sql_callback(
@@ -552,7 +556,7 @@ async def test_scoped_pdpc_search_finds_checklist_ranked(
 
     envelope = await _search_checklist()
 
-    _assert_checklist_row(envelope.data)
+    _assert_checklist_row(envelope.data, quoted=True)
     enforcement = [r for r in envelope.data if r["table"] == "enforcement_decisions"]
     assert enforcement and enforcement[0]["match_context"] == "Deemed Consent Checklist"
     totals = envelope.pagination.upstream_total_hits
@@ -567,8 +571,10 @@ async def test_scoped_pdpc_search_finds_checklist_ranked(
     assert not [s for s in sqls if "regulatory_guidance_fragments" in s]
     assert [s for s in sqls if '"enforcement_decisions_fragments_fts"' in s]
     guidance_sql = [s for s in sqls if 'FROM "guidance_by_topic_fts" WHERE' in s][0]
-    assert "snippet(" not in guidance_sql
-    assert '"summary"' not in guidance_sql
+    enforcement_sql = [s for s in sqls if 'FROM "enforcement_decisions_fts" WHERE' in s][0]
+    for sql in (guidance_sql, enforcement_sql):
+        assert "snippet(" in sql
+        assert '"summary"' in sql
 
 
 @pytest.mark.parametrize("mode", ["legacy", "bm25", "bm25_rrf"])
@@ -596,7 +602,7 @@ async def test_missing_guidance_index_does_not_hide_the_other(
 
     envelope = await _search_checklist()
 
-    _assert_checklist_row(envelope.data)
+    _assert_checklist_row(envelope.data, quoted=mode != "legacy")
     assert "pdpc.regulatory_guidance" not in envelope.pagination.upstream_total_hits
     assert envelope.pagination.failed_tables == 1
     assert envelope.pagination.coverage is None  # legacy call: no coverage block
@@ -793,7 +799,8 @@ def test_enforcement_preview_uses_decision_date() -> None:
 @pytest.mark.parametrize("table", _GUIDANCE_TABLES)
 def test_guidance_preview_resolves_page_url(table: str) -> None:
     """Both guidance tables resolve a preview with page_url as the URL and
-    published_date as the date; the summary is suppressed pending review."""
+    published_date as the date, and show the summary (maintainer decision of
+    27 December 2026)."""
     from mcp_zeeker.core.search import resolve_preview_columns
 
     cols = next(t for t in _pdpc_summary()["tables"] if t["name"] == table)["columns"]
@@ -801,7 +808,7 @@ def test_guidance_preview_resolves_page_url(table: str) -> None:
     assert preview == {
         "title": "title",
         "date": "published_date",
-        "summary": None,
+        "summary": "summary",
         "url": "page_url",
     }
 

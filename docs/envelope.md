@@ -74,7 +74,7 @@ omits the key, so existing clients see the shape they always have.
 ```json
 {
   "version": 1,
-  "revision": "2026-12-23.2",
+  "revision": "2026-12-27.1",
   "collections": ["guidance"],
   "channels": ["record"],
   "query_status": "partial",
@@ -194,7 +194,7 @@ Example — `search(query="retention", collections=["guidance", "enforcement"], 
       "collection": "enforcement",
       "source_type": "enforcement_decision",
       "summary_origin": "unknown",
-      "text_policy": "unreviewed",
+      "text_policy": "process-only",
       "lookup": {
         "tool": "fetch",
         "arguments": {
@@ -222,20 +222,20 @@ Example — `search(query="retention", collections=["guidance", "enforcement"], 
     {
       "title": "regulatory_guidance title 0",
       "date": "2026-01-01",
-      "summary": null,
+      "summary": "regulatory_guidance summary 0",
       "url": "https://example.test/pdpc/regulatory_guidance/0",
       "database": "pdpc",
       "table": "regulatory_guidance",
       "_score": -1.0,
-      "match_context": null,
+      "match_context": "match context 0",
       "license": "CC-BY-4.0",
       "license_url": "https://creativecommons.org/licenses/by/4.0/",
       "_citation": "PDPC regulatory guidance: regulatory_guidance title 0 (2026-01-01) — https://example.test/pdpc/regulatory_guidance/0",
       "_fused_score": 0.01639344262295082,
       "collection": "guidance",
       "source_type": "regulatory_guidance",
-      "summary_origin": "unknown",
-      "text_policy": "unreviewed",
+      "summary_origin": "publisher",
+      "text_policy": "process-only",
       "lookup": {
         "tool": "query_table",
         "arguments": {
@@ -298,9 +298,9 @@ appear **nested** under a `retrieved_content` key in each row — never at the t
     "content_text": "The full text of the decision...",
     "_policy": {
       "source": "Personal Data Protection Commission (PDPC) Singapore",
-      "license": "Singapore Open Data Licence v1.0",
-      "license_url": "https://...",
-      "redistribution": "allowed"
+      "license": "Copyright Government of Singapore",
+      "license_url": "https://www.pdpc.gov.sg/terms-and-conditions",
+      "redistribution": "process-only"
     }
   }
 }

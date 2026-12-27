@@ -172,6 +172,43 @@ async def test_unknown_summary_origin_is_explicit_and_ai_summaries_are_labelled(
     assert by_table["hansard_reports"]["text_policy"] == "process-only"
 
 
+async def test_guidance_summary_is_shown_and_labelled_publisher(ranking) -> None:
+    """Maintainer decisions of 27 December 2026: the guidance `summary` is the
+    PDPC's own page text, held under government copyright (process-only), and
+    it is shown the way an enforcement decision summary is — in the preview,
+    with the short matched-text quote in the ranked modes."""
+    async with catalog_env(_upstream_for(["enforcement", "guidance"])) as env:
+        result = await _search(env, collections=["enforcement", "guidance"])
+    rows = result.structured_content["data"]
+    guidance = [r for r in rows if r["collection"] == "guidance"]
+    enforcement = [r for r in rows if r["collection"] == "enforcement"]
+    assert {r["table"] for r in guidance} == {"guidance_by_topic", "regulatory_guidance"}
+    assert enforcement
+    for row in guidance:
+        assert row["summary_origin"] == SummaryOrigin.PUBLISHER.value == "publisher"
+        assert row["text_policy"] == "process-only"
+        assert row["summary"] and row["summary"].startswith(f"{row['table']} summary")
+    # Same treatment as enforcement rows: a quote in the ranked modes only.
+    quoted = {r["match_context"] is not None for r in enforcement}
+    assert quoted == {ranking != "legacy"}
+    assert {r["match_context"] is not None for r in guidance} == quoted
+    # Still closed for guidance: no URL fetch route is offered.
+    assert {r["lookup"]["tool"] for r in guidance} == {"query_table"}
+
+
+async def test_enforcement_rows_keep_their_summary_under_the_copyright_note(ranking) -> None:
+    """Recording the PDPC's text as government copyright changes a label, not
+    what an enforcement search row carries."""
+    async with catalog_env(_upstream_for(["enforcement"])) as env:
+        result = await _search(env, collections=["enforcement"])
+    rows = result.structured_content["data"]
+    assert rows and {r["table"] for r in rows} == {"enforcement_decisions"}
+    for row in rows:
+        assert row["text_policy"] == "process-only"
+        assert row["summary"]
+        assert row["license"] == "CC-BY-4.0"  # the index licence, unchanged
+
+
 async def test_derived_rows_are_labelled_apart_from_the_primary_record(ranking) -> None:
     """A case summary, an extracted issue and the judgment they discuss carry
     different source types; only the judgment's is a primary-record type. No

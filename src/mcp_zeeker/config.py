@@ -111,18 +111,12 @@ LICENSE_UNCONFIRMED: tuple[str, str] = (
 LICENSE_DEFAULT_URL: str = "https://creativecommons.org/licenses/by/4.0/"
 
 # Source URLs for content policies:
-#   _SODL_URL — Singapore Open Data Licence v1.0 (gov.tech.sg PDF)
 #   _SGLAWWATCH_ABOUT_URL — sglawwatch.sg/about page
 #   _SAL_ABOUT_SG_LAW_URL — sglawwatch.sg/About-Singapore-Law page
 #   _ELIT_URL — eLitigation portal for Singapore court judgments
-_SODL_URL: str = (
-    "https://www.tech.gov.sg/files/media/corporate-publications/"
-    "FY2018/dgx_2018_singapore_open_data_license.pdf"
-)
 _SGLAWWATCH_ABOUT_URL: str = "https://www.singaporelawwatch.sg/about"
 _SAL_ABOUT_SG_LAW_URL: str = "https://www.singaporelawwatch.sg/About-Singapore-Law"
 _ELIT_URL: str = "https://www.elitigation.sg/"
-_SODL_NAME: str = "Singapore Open Data Licence v1.0"
 
 # ---------------------------------------------------------------------------
 # PUB-1 / CAT-1 — the publication catalog (single source of truth)
@@ -149,7 +143,7 @@ _SODL_NAME: str = "Singapore Open Data Licence v1.0"
 # CHANGING ANY DECLARATION REQUIRES a CATALOG_REVISION bump and a new pin in
 # tests/fixtures/catalog/revision_pins.json (tests/test_catalog.py).
 
-CATALOG_REVISION: str = "2026-12-23.2"
+CATALOG_REVISION: str = "2026-12-27.1"
 
 # Date the declarations were last checked against the upstream schema: the capture
 # date of tests/fixtures/catalog/schema_snapshot.json (a test pins the two equal).
@@ -158,10 +152,11 @@ CATALOG_EVIDENCE_DATE: str = "2026-12-22"
 
 _PENDING_GUIDANCE_SEARCH = Review(
     ReviewStatus.PENDING,
-    "Opened after 3171d2f by the EVID-1 guidance repair. Safe position until "
-    "data-steward review of the guidance text policy: titles/topics/summaries "
-    "are matched, the preview carries metadata only (summary null), "
-    "match_context is suppressed, no passage channel, no URL fetch.",
+    "Opened after 3171d2f by the EVID-1 guidance repair. Maintainer decisions "
+    "of 27 December 2026: the summary is the PDPC's own text, held under "
+    "government copyright (process-only), and is shown the way an enforcement "
+    "decision summary is (preview, matched-text quote, default columns). "
+    "Still restricted: no passage channel, no URL fetch.",
 )
 
 _CATALOG_DATABASES: tuple[DatabaseDecl, ...] = (
@@ -252,10 +247,18 @@ _CROWN = ContentPolicy(
     redistribution="process-only",
 )
 _PDPC_SOURCE = "Personal Data Protection Commission (PDPC) Singapore"
-
-
-def _sodl(source: str) -> ContentPolicy:
-    return ContentPolicy(source, _SODL_NAME, _SODL_URL, "allowed")
+# Maintainer decision, 27 December 2026 (revision 2026-12-27.1): text lifted
+# from the PDPC website (enforcement decision passages and summaries, guidance
+# summaries) is noted as government copyright, not as Singapore Open Data
+# Licence material. The note carries no reuse grant, so it is process-only,
+# like every other copyright notice here. The link is the PDPC's terms page.
+_PDPC_TERMS_URL: str = "https://www.pdpc.gov.sg/terms-and-conditions"
+_PDPC_COPYRIGHT = ContentPolicy(
+    source=_PDPC_SOURCE,
+    license="Copyright Government of Singapore",
+    license_url=_PDPC_TERMS_URL,
+    redistribution="process-only",
+)
 
 
 # -- newsroom feeds (uniform schema; judiciary_news differs) ------------------
@@ -527,6 +530,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "summary",
         ),
         date=DateSemantics("decision_date", "Date the PDPC issued the decision"),
+        content_policy=_PDPC_COPYRIGHT,
         citation=Citation(
             "PDPC enforcement: {organisation} — {title} ({decision_date}) — {decision_url}",
             locator="decision_url",
@@ -554,7 +558,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         attribution=_PDPC_SOURCE,
         fields=("text", "sequence", "content_type", "char_count"),
         light=("sequence", "content_type", "char_count"),
-        content_policy=_sodl(_PDPC_SOURCE),
+        content_policy=_PDPC_COPYRIGHT,
         fragment_of=FragmentRoute(
             parent_table="enforcement_decisions",
             parent_fk="parent_id",
@@ -573,7 +577,10 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "known document use query_table with an exact filter on title."
         ),
         source_type=SourceType.REGULATORY_GUIDANCE,
-        summary_origin=SummaryOrigin.UNKNOWN,
+        # Origin confirmed by the maintainer on 27 December 2026 (revision
+        # 2026-12-27.1): `summary` is PDPC's own page text, not generated, and
+        # is shown like an enforcement decision summary (_PDPC_COPYRIGHT terms).
+        summary_origin=SummaryOrigin.PUBLISHER,
         attribution=_PDPC_SOURCE,
         fields=(
             "title",
@@ -584,9 +591,9 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "summary",
             "imported_on",
         ),
-        # EVID-1: metadata only — `summary` has no reviewed text policy yet.
-        light=("title", "topic", "published_date", "page_url", "pdf_url"),
+        light=("title", "topic", "published_date", "page_url", "pdf_url", "summary"),
         date=DateSemantics("published_date", "Date PDPC published the guidance (may be empty)"),
+        content_policy=_PDPC_COPYRIGHT,
         # EVID-1: page_url is the locator; pdf_url is often empty and never needed.
         citation=Citation(
             "PDPC guidance: {title} ({published_date}) — {page_url}",
@@ -597,8 +604,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         record_search=RecordSearch(
             fields=("title", "topic", "summary"),
             weights={"title": 10.0, "topic": 3.0, "summary": 5.0},
-            preview={"date": "published_date", "summary": None, "url": "page_url"},
-            snippet=False,
+            preview={"date": "published_date", "summary": "summary", "url": "page_url"},
             distinct_within_list=True,
             review=_PENDING_GUIDANCE_SEARCH,
         ),
@@ -613,7 +619,10 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "filter on title."
         ),
         source_type=SourceType.REGULATORY_GUIDANCE,
-        summary_origin=SummaryOrigin.UNKNOWN,
+        # Origin confirmed by the maintainer on 27 December 2026 (revision
+        # 2026-12-27.1): `summary` is PDPC's own page text, not generated, and
+        # is shown like an enforcement decision summary (_PDPC_COPYRIGHT terms).
+        summary_origin=SummaryOrigin.PUBLISHER,
         attribution=_PDPC_SOURCE,
         fields=(
             "title",
@@ -624,8 +633,9 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "summary",
             "imported_on",
         ),
-        light=("title", "topic", "published_date", "page_url", "pdf_url"),
+        light=("title", "topic", "published_date", "page_url", "pdf_url", "summary"),
         date=DateSemantics("published_date", "Date PDPC published the guidance (may be empty)"),
+        content_policy=_PDPC_COPYRIGHT,
         citation=Citation(
             "PDPC regulatory guidance: {title} ({published_date}) — {page_url}",
             locator="page_url",
@@ -634,8 +644,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         record_search=RecordSearch(
             fields=("title", "topic", "summary"),
             weights={"title": 10.0, "topic": 3.0, "summary": 5.0},
-            preview={"date": "published_date", "summary": None, "url": "page_url"},
-            snippet=False,
+            preview={"date": "published_date", "summary": "summary", "url": "page_url"},
             distinct_within_list=True,
             review=_PENDING_GUIDANCE_SEARCH,
         ),
@@ -1146,7 +1155,7 @@ _CATALOG_COLLECTIONS: tuple[CollectionDecl, ...] = (
         default_search=False,
         aliases=("PDPC guidance", "advisory guidelines", "checklist", "practical guidance"),
         limitations=(
-            "Record search only (no passage search); summaries are not shown pending review.",
+            "Record search only (no passage search).",
             "No fetch by URL: use query_table with an exact filter on title.",
         ),
         lookups=(Lookup("query_table", "Exact filter on title in either table."),),
