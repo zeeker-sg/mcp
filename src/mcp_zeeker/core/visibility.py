@@ -23,7 +23,7 @@ from typing import NoReturn
 from fastmcp.exceptions import ToolError
 
 from mcp_zeeker import config
-from mcp_zeeker.core.config_lookup import hidden_columns_for
+from mcp_zeeker.core.config_lookup import hidden_columns_for, hidden_tables_for
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient
 
 # ---------------------------------------------------------------------------
@@ -143,7 +143,7 @@ async def _visible_tables(database: str) -> set[str]:
     short-circuit some paths and break the counter assertion.
     """
     summary = await _get_database_summary(database)
-    hidden_set = config.HIDDEN_TABLES.get(database, set())
+    hidden_set = hidden_tables_for(database)
     return {t.name for t in summary.tables if not t.hidden and t.name not in hidden_set}
 
 
