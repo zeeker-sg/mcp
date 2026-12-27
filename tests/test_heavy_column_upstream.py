@@ -1,6 +1,12 @@
 """
-D6.1-03 / Finding #4 — live regression for heavy-column query on
+D6.1-03 / Finding #4 — live regression for a narrow projection on
 sg-gov-newsrooms.*_news tables.
+
+EVID-1 (catalog revision 2026-12-23.2): the feeds' `content_text` and
+`summary` are withheld on every route, so this test no longer requests
+`content_text`. It keeps the original regression (a projection that omits
+the table's implicit sort column) with a public column, and checks that the
+withheld column behaves like a column that does not exist.
 
 The manual UAT (06.1-CONTEXT.md Finding #4) caught that
 `query_table(database="sg-gov-newsrooms", table="mlaw_news",
@@ -40,6 +46,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from fastmcp.exceptions import ToolError
 
 from mcp_zeeker import config
 from mcp_zeeker.core.datasette_client import DatasetteClient
@@ -50,10 +57,11 @@ from mcp_zeeker.tools.retrieval import query_table
 
 
 @pytest.mark.live
-async def test_mlaw_news_heavy_column_returns_content() -> None:
-    """`query_table(sg-gov-newsrooms, mlaw_news, columns=["content_text"])`
-    returns a row with `retrieved_content.content_text` populated AND a
-    `_policy` block — NOT `upstream_unavailable`.
+async def test_mlaw_news_narrow_projection_returns_a_row_and_text_is_withheld() -> None:
+    """`query_table(sg-gov-newsrooms, mlaw_news, columns=["title"])` returns a
+    row — NOT `upstream_unavailable` (the implicit-sort regression) — and
+    `columns=["content_text"]` is `unknown_column`, as for any column that
+    does not exist.
 
     Requires ZEEKER_LIVE=1.
     """
@@ -72,9 +80,16 @@ async def test_mlaw_news_heavy_column_returns_content() -> None:
             envelope = await query_table(
                 database="sg-gov-newsrooms",
                 table="mlaw_news",
-                columns=["content_text"],
+                columns=["title"],
                 limit=1,
             )
+            with pytest.raises(ToolError) as withheld:
+                await query_table(
+                    database="sg-gov-newsrooms",
+                    table="mlaw_news",
+                    columns=["content_text"],
+                    limit=1,
+                )
         finally:
             tool_started_at.reset(rt_token)
             ParentPKCache.reset(pk_token)
@@ -86,24 +101,8 @@ async def test_mlaw_news_heavy_column_returns_content() -> None:
 
     rows = envelope.data
     assert len(rows) == 1, f"expected 1 row, got {len(rows)}"
+    assert rows[0].get("title"), f"title empty or missing: {rows[0]!r}"
+    assert "retrieved_content" not in rows[0], f"unexpected heavy content: {rows[0]!r}"
+    assert "content_text" not in rows[0] and "summary" not in rows[0]
 
-    retrieved = rows[0].get("retrieved_content")
-    assert retrieved is not None, (
-        f"retrieved_content missing — heavy column projection failed: {rows[0]!r}"
-    )
-
-    content_text = retrieved.get("content_text")
-    assert content_text, f"content_text empty or missing: {retrieved!r}"
-    assert isinstance(content_text, str), (
-        f"content_text not a string: {type(content_text).__name__}"
-    )
-
-    policy = retrieved.get("_policy")
-    assert policy is not None, f"_policy missing from retrieved_content: {retrieved!r}"
-
-    # Operator-locked policy values per config.CONTENT_POLICIES for
-    # sg-gov-newsrooms.mlaw_news (Singapore Open Data Licence v1.0, allowed).
-    expected_policy = config.CONTENT_POLICIES[("sg-gov-newsrooms", "mlaw_news")]
-    assert policy == expected_policy, (
-        f"_policy mismatch.\n  expected: {expected_policy!r}\n  got:      {policy!r}"
-    )
+    assert str(withheld.value).startswith("unknown_column"), str(withheld.value)

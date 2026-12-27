@@ -259,6 +259,10 @@ class MetadataCache:
         """
         from mcp_zeeker import config
 
+        if database in config.LICENSE_UNCONFIRMED_DATABASES:
+            # EVID-1: conflicting terms — the non-granting fallback, whatever
+            # upstream says (cold and warm alike).
+            return config.LICENSES[database]
         await self._ensure_fresh()
         if self._data is not None:
             db_data = self._data.get(database, {})
@@ -291,6 +295,10 @@ class MetadataCache:
         """
         from mcp_zeeker import config
 
+        if database in config.LICENSE_UNCONFIRMED_DATABASES:
+            # EVID-1: conflicting terms — never upstream's claim, never the
+            # configured index licence; the same answer cold and warm.
+            return config.LICENSES[database]
         if self._data is None:
             # D6.1-01 fix: cold cache falls back to config.LICENSES — same
             # behavior as the warm-but-empty branch below.

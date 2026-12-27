@@ -61,6 +61,12 @@ sorts definitions by name and sorts JSON keys to make changes easy to review.
   `/5/output_schema/properties/pagination/anyOf/0/properties/coverage`
   added). Same in-process capture.
 
+- Refreshed for EVID-1 (fusion identity): only the `search` description
+  changed — the fusion sentence no longer says that a document surfacing in
+  multiple sources ranks higher (rows of different tables sharing a URL stay
+  separate rows). Every schema and annotation is unchanged (diff:
+  `/5/description` only). Same in-process capture.
+
 ## Refreshing
 
 Use the installed development virtual environment of the checkout being

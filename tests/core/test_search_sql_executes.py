@@ -159,7 +159,12 @@ def test_bm25_sql_returns_rows_for_a_matching_query(key: str) -> None:
     rows = _rows(con, sql, params)
 
     assert rows, f"{key}: matching query returned no rows — bm25 SQL is broken"
-    assert rows[0]["_score"] < 0, "bm25() scores are negative (best = most negative)"
+    if key in config.SEARCH_METADATA_RANKED_TABLES:
+        # Second review (R09): a table with withheld fields is ordered on
+        # approved metadata — bm25() is not called and no score is computed.
+        assert rows[0]["_score"] is None and "bm25(" not in sql
+    else:
+        assert rows[0]["_score"] < 0, "bm25() scores are negative (best = most negative)"
     assert rows[0]["_total"] == 1, "count(*) OVER () must see the full match set"
     # The preview columns the normalizer reads are present in the row —
     # except any mapped to a heavy column, which `_search_select_columns`

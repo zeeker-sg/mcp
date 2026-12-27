@@ -160,6 +160,11 @@ class ParentPKCache:
     def __init__(self, ttl: int = config.METADATA_TTL_SECONDS) -> None:
         self._ttl = ttl
         self._data: dict[str, dict[str, dict[str, tuple[str | None, float]]]] = {}
+        # EVID-1: the parent's own stored URL per (db, parent_table, normalized
+        # URL), so a passage is cited with the URL the parent table holds —
+        # never a caller-supplied variant that merely normalizes the same.
+        # Same keys as `_data`, so the same bound.
+        self._locators: dict[tuple[str, str, str], str] = {}
         self._lock = anyio.Lock()  # MUST be inside __init__ (Pitfall 3 / F-2)
 
     @classmethod
@@ -185,6 +190,11 @@ class ParentPKCache:
         """Restore the previous contextvar binding (LIFO). Singleton intentionally
         not cleared — use clear_singleton() for that."""
         _current_pk.reset(token)
+
+    def parent_locator(self, database: str, parent_table: str, url: str) -> str | None:
+        """EVID-1: the stored URL of the parent a fragment join resolved for
+        `url` (any variant that normalizes the same), or None if unknown."""
+        return self._locators.get((database, parent_table, normalize_url(url)))
 
     @classmethod
     def clear_singleton(cls) -> None:
@@ -459,6 +469,10 @@ async def compile_filter(
                 parent_pk,
                 time.monotonic() + cache._ttl,
             )
+            # EVID-1 / R01: the passage locator is the parent's own stored URL,
+            # validated above — never the caller's string. Written together
+            # with the pk so the two cannot disagree.
+            cache._locators[(database, parent_table, normalized)] = rows[0][parent_url_col]
 
             # FRAG-06 — surface a structured warning if Datasette reports more
             # than one matching parent row. The `_size=1` cap above means

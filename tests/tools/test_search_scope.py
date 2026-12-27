@@ -331,10 +331,20 @@ async def test_collection_search_keeps_the_legacy_row_and_envelope_shape(ranking
         body = result.structured_content
         assert set(body) == {"data", "provenance", "pagination"}
         assert json.loads(result.content[0].text) == body
-    assert scoped.structured_content["data"] == legacy.structured_content["data"]
-    assert {frozenset(r) for r in scoped.structured_content["data"]} == {
-        frozenset(r) for r in legacy.structured_content["data"]
-    }
+    # EVID-1: a collection search reports coverage, so its rows carry the
+    # evidence labels on top of the legacy row; with them removed the rows
+    # are the legacy rows exactly. The legacy (databases=) rows gain nothing.
+    from mcp_zeeker.core.evidence import LABEL_KEYS
+
+    stripped = [
+        {k: v for k, v in r.items() if k not in LABEL_KEYS}
+        for r in scoped.structured_content["data"]
+    ]
+    assert stripped == legacy.structured_content["data"]
+    for row in scoped.structured_content["data"]:
+        assert set(LABEL_KEYS) <= set(row)
+    for row in legacy.structured_content["data"]:
+        assert not set(LABEL_KEYS) & set(row)
 
 
 async def test_collections_argument_schema_is_flat_optional_and_documented() -> None:
@@ -362,10 +372,10 @@ async def test_each_merged_row_keeps_its_plan_target(ranking, monkeypatch) -> No
     captured = []
     original = search_module._emit_rows
 
-    def spy(hits, plan, *, coverage):
+    def spy(hits, plan, *, coverage, surfaces=None):
         captured.append((hits, plan))
         assert coverage is True  # a collection search always reports coverage
-        return original(hits, plan, coverage=coverage)
+        return original(hits, plan, coverage=coverage, surfaces=surfaces)
 
     monkeypatch.setattr(search_module, "_emit_rows", spy)
     # Three passages, two matching records: the third passage's parent did

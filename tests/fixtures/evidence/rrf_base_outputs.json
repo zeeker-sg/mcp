@@ -1,0 +1,205 @@
+{
+ "_comment": "Captured once on feat/next-10-deadline (8d54099) before the EVID-1 fusion change; inputs in tests/core/evidence_fusion_scenarios.py. Never regenerate from changed code.",
+ "merge": {
+  "commentary_and_judgment_share_a_url": [
+   [
+    "https://example.test/gd/s/2026_SGHC_2",
+    "sglawwatch",
+    "commentaries",
+    "note on SGHC 2",
+    0.03278688524590164
+   ],
+   [
+    "https://example.test/headline/1",
+    "sglawwatch",
+    "headlines",
+    "headline",
+    0.01639344262295082
+   ]
+  ],
+  "exact_tie_derived_vs_primary": [
+   [
+    "https://example.test/gd/s/2026_SGHC_1",
+    "sg-law-cookies",
+    "cookies",
+    "cookie on SGHC 1",
+    0.03278688524590164
+   ]
+  ],
+  "guidance_within_list_duplicates": [
+   [
+    "https://example.test/pdpc/e1",
+    "pdpc",
+    "enforcement_decisions",
+    "e1",
+    0.01639344262295082
+   ],
+   [
+    "https://example.test/pdpc/g1",
+    "pdpc",
+    "guidance_by_topic",
+    "g1 a",
+    0.01639344262295082
+   ],
+   [
+    "https://example.test/pdpc/g1",
+    "pdpc",
+    "guidance_by_topic",
+    "g1 b",
+    0.016129032258064516
+   ]
+  ],
+  "null_urls": [
+   [
+    "https://example.test/x",
+    "dbA",
+    "t1",
+    "x",
+    0.03225806451612903
+   ],
+   [
+    null,
+    "dbA",
+    "t1",
+    "a",
+    0.01639344262295082
+   ],
+   [
+    null,
+    "dbB",
+    "t2",
+    "b",
+    0.01639344262295082
+   ]
+  ],
+  "passage_fuses_into_its_parent": [
+   [
+    "https://example.test/gd/s/2026_SGHC_1",
+    "zeeker-judgements",
+    "judgments",
+    "SGHC 1 (passage)",
+    0.03252247488101534
+   ],
+   [
+    "https://example.test/gd/s/2026_SGHC_2",
+    "zeeker-judgements",
+    "judgments",
+    "SGHC 2",
+    0.01639344262295082
+   ]
+  ],
+  "summary_issue_and_judgment_share_a_url": [
+   [
+    "https://example.test/gd/s/2026_SGHC_1",
+    "sg-law-cookies",
+    "cookies",
+    "cookie on SGHC 1",
+    0.04891591750396616
+   ],
+   [
+    "https://example.test/gd/s/2026_SGHC_2",
+    "zeeker-judgements",
+    "judgments",
+    "SGHC 2",
+    0.01639344262295082
+   ],
+   [
+    "https://example.test/cookie/only",
+    "sg-law-cookies",
+    "cookies",
+    "cookie only",
+    0.016129032258064516
+   ]
+  ]
+ },
+ "wire_default_scope_bm25_rrf": {
+  "structured_content": {
+   "data": [
+    {
+     "_citation": "cookies headline 0 (2026-01-01) — https://example.test/gd/s/2026_SGHC_1",
+     "_fused_score": 0.06530936012691697,
+     "_score": -2.0,
+     "database": "sg-law-cookies",
+     "date": "2026-01-01",
+     "license": "CC-BY-4.0",
+     "license_url": "https://creativecommons.org/licenses/by/4.0/",
+     "match_context": "match context 0",
+     "summary": "cookies summary 0",
+     "table": "cookies",
+     "title": "cookies headline 0",
+     "url": "https://example.test/gd/s/2026_SGHC_1"
+    },
+    {
+     "_citation": "commentaries title 0 — commentaries author 0 (2026-01-01) — https://example.test/gd/s/2026_SGHC_2",
+     "_fused_score": 0.03278688524590164,
+     "_score": -1.0,
+     "database": "sglawwatch",
+     "date": "2026-01-01",
+     "license": "CC-BY-4.0",
+     "license_url": "https://creativecommons.org/licenses/by/4.0/",
+     "match_context": "match context 0",
+     "summary": "commentaries description 0",
+     "table": "commentaries",
+     "title": "commentaries title 0",
+     "url": "https://example.test/gd/s/2026_SGHC_2"
+    },
+    {
+     "_citation": "headlines title 0 — headlines author 0 (2026-01-01) — https://example.test/headline/1",
+     "_fused_score": 0.01639344262295082,
+     "_score": -1.0,
+     "database": "sglawwatch",
+     "date": "2026-01-01",
+     "license": "CC-BY-4.0",
+     "license_url": "https://creativecommons.org/licenses/by/4.0/",
+     "match_context": "match context 0",
+     "summary": "headlines summary 0",
+     "table": "headlines",
+     "title": "headlines title 0",
+     "url": "https://example.test/headline/1"
+    },
+    {
+     "_citation": "cookies headline 1 (2026-01-02) — https://example.test/cookie/only",
+     "_fused_score": 0.016129032258064516,
+     "_score": -1.0,
+     "database": "sg-law-cookies",
+     "date": "2026-01-02",
+     "license": "CC-BY-4.0",
+     "license_url": "https://creativecommons.org/licenses/by/4.0/",
+     "match_context": "match context 1",
+     "summary": "cookies summary 1",
+     "table": "cookies",
+     "title": "cookies headline 1",
+     "url": "https://example.test/cookie/only"
+    }
+   ],
+   "pagination": {
+    "failed_tables": 0,
+    "next_cursor": null,
+    "next_offset": null,
+    "total": null,
+    "truncated": false,
+    "upstream_total_hits": {
+     "sg-law-cookies.cookies": 2,
+     "sg-law-cookies.judgment_issues": 1,
+     "sg-law-cookies.judgments": 0,
+     "sglawwatch.about_singapore_law": 0,
+     "sglawwatch.about_singapore_law_fragments": 0,
+     "sglawwatch.commentaries": 1,
+     "sglawwatch.headlines": 1,
+     "zeeker-judgements.judgments": 2,
+     "zeeker-judgements.judgments_fragments": 1
+    }
+   },
+   "provenance": {
+    "attribution": "Zeeker (zeeker.sg) — curated Singapore legal datasets",
+    "database": null,
+    "license": "mixed",
+    "license_url": null,
+    "retrieved_at": "2026-01-01T00:00:00Z",
+    "source": "data.zeeker.sg",
+    "table": null
+   }
+  },
+  "text": "{\"data\":[{\"title\":\"cookies headline 0\",\"date\":\"2026-01-01\",\"summary\":\"cookies summary 0\",\"url\":\"https://example.test/gd/s/2026_SGHC_1\",\"database\":\"sg-law-cookies\",\"table\":\"cookies\",\"_score\":-2.0,\"match_context\":\"match context 0\",\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"cookies headline 0 (2026-01-01) — https://example.test/gd/s/2026_SGHC_1\",\"_fused_score\":0.06530936012691697},{\"title\":\"commentaries title 0\",\"date\":\"2026-01-01\",\"summary\":\"commentaries description 0\",\"url\":\"https://example.test/gd/s/2026_SGHC_2\",\"database\":\"sglawwatch\",\"table\":\"commentaries\",\"_score\":-1.0,\"match_context\":\"match context 0\",\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"commentaries title 0 — commentaries author 0 (2026-01-01) — https://example.test/gd/s/2026_SGHC_2\",\"_fused_score\":0.03278688524590164},{\"title\":\"headlines title 0\",\"date\":\"2026-01-01\",\"summary\":\"headlines summary 0\",\"url\":\"https://example.test/headline/1\",\"database\":\"sglawwatch\",\"table\":\"headlines\",\"_score\":-1.0,\"match_context\":\"match context 0\",\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"headlines title 0 — headlines author 0 (2026-01-01) — https://example.test/headline/1\",\"_fused_score\":0.01639344262295082},{\"title\":\"cookies headline 1\",\"date\":\"2026-01-02\",\"summary\":\"cookies summary 1\",\"url\":\"https://example.test/cookie/only\",\"database\":\"sg-law-cookies\",\"table\":\"cookies\",\"_score\":-1.0,\"match_context\":\"match context 1\",\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"cookies headline 1 (2026-01-02) — https://example.test/cookie/only\",\"_fused_score\":0.016129032258064516}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":{\"total\":null,\"next_offset\":null,\"next_cursor\":null,\"truncated\":false,\"upstream_total_hits\":{\"sg-law-cookies.cookies\":2,\"sg-law-cookies.judgment_issues\":1,\"sg-law-cookies.judgments\":0,\"sglawwatch.about_singapore_law\":0,\"sglawwatch.commentaries\":1,\"sglawwatch.headlines\":1,\"zeeker-judgements.judgments\":2,\"sglawwatch.about_singapore_law_fragments\":0,\"zeeker-judgements.judgments_fragments\":1},\"failed_tables\":0}}"
+ }
+}

@@ -143,6 +143,22 @@ def raise_invalid_search_scope(problem: ScopeProblem) -> NoReturn:
     raise ToolError(_INVALID_SCOPE_MESSAGES[problem])
 
 
+# EVID-1: a fragment (passage) row is cited through its parent's source
+# locator, which only the parent-URL join supplies (fragments carry no URL and
+# the parent key is withheld). Fixed literal: nothing the caller sent.
+UNCITABLE_FRAGMENT_QUERY_MESSAGE = (
+    "invalid_query: fragment rows can only be cited through their parent; "
+    "add an exact filter on the parent's URL column"
+)
+
+
+def raise_uncitable_fragment_query() -> NoReturn:
+    """Single emission point for a fragment-table `query_table` call that
+    could only return uncitable rows (no exact parent-URL filter). Raised
+    before the table-rows request. INJ-05: fixed literal, no arguments."""
+    raise ToolError(UNCITABLE_FRAGMENT_QUERY_MESSAGE)
+
+
 # ---------------------------------------------------------------------------
 # Table-level visibility (Phase 2 extract from tools/discovery.py)
 # ---------------------------------------------------------------------------

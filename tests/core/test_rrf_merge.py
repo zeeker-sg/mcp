@@ -55,6 +55,15 @@ def _sql_rows_payload(rows: list[dict]) -> dict:
     return {"rows": rows, "columns": list(rows[0].keys()) if rows else [], "truncated": False}
 
 
+@pytest.fixture(autouse=True)
+def _url_only_fusion(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin the 3171d2f URL-only fusion math with synthetic
+    cross-table lists (dbA.t1 / dbB.t2 sharing a URL), so they run with the
+    EVID-1 rollback switch OFF. The default (separate sources) identity is
+    covered by tests/core/test_rrf_evidence_identity.py."""
+    monkeypatch.setattr(config, "SEARCH_RRF_SEPARATE_SOURCES", False)
+
+
 @pytest.fixture
 async def datasette_client(httpx_mock: pytest_httpx.HTTPXMock):
     async with httpx.AsyncClient(base_url=config.UPSTREAM_URL) as http:

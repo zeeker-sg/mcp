@@ -51,7 +51,7 @@ def test_the_rule_itself(monkeypatch) -> None:
 def test_target_resolution_follows_the_rule(flipped) -> None:
     targets = declared_search_targets(DB, _summary())
     assert bool(targets.passages) is flipped
-    # The record target carries a parent key only while its passage channel is open.
+    # The record target carries a parent key only where passage search is enabled.
     judgments = next(r for r in targets.records if r.table == "judgments")
     assert (judgments.parent_key is not None) is flipped
 

@@ -161,3 +161,12 @@ async def test_excluded_tables_never_searched(
     for request in httpx_mock.get_requests():
         for table in _EXCLUDED.values():
             assert table not in str(request.url)
+
+
+def test_description_matches_the_fusion_identity() -> None:
+    """EVID-1: with SEARCH_RRF_SEPARATE_SOURCES on (default) rows of different
+    tables never fuse, so the description must not promise that a document
+    found in several sources ranks higher; it says that they stay separate."""
+    description = search_module._SEARCH_DESCRIPTION
+    assert "multiple sources ranks higher" not in description
+    assert "stay separate rows" in description

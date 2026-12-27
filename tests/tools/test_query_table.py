@@ -448,9 +448,11 @@ def _judgments_rows_with_heavy(rows: list[dict] | None = None) -> dict:
                 "citation": "2026 SGDC 136",
                 "case_name": "Test v Test",
                 "content_text": "The court considered the following submissions...",
+                # EVID-1: the citation locator is fetched with every row.
+                "source_url": "https://www.elitigation.sg/gd/s/2026_SGDC_136",
             }
         ],
-        "columns": ["citation", "case_name", "content_text"],
+        "columns": ["citation", "case_name", "content_text", "source_url"],
         "next": None,
         "truncated": False,
         "filtered_table_rows_count": 1,
@@ -927,11 +929,17 @@ def _fragments_rows_payload() -> dict:
 
 
 async def test_view_table_uses_pk_not_rowid_for_default_sort(
-    datasette_client, metadata_cache, httpx_mock: pytest_httpx.HTTPXMock
+    datasette_client,
+    metadata_cache,
+    bound_parent_pk_cache,
+    httpx_mock: pytest_httpx.HTTPXMock,
 ) -> None:
     """Fix: tables that are SQLite views don't have rowid. The default sort
     must use the table's primary key instead of rowid, or Datasette returns
     HTTP 500 'Cannot sort table by rowid'.
+
+    EVID-1: fragment rows are only queryable through their parent's URL, so
+    the view is read through the parent join (parent lookup stubbed).
     """
     httpx_mock.add_response(
         url=_db_url("zeeker-judgements"), json=_fragments_db_payload(), is_reusable=True
@@ -944,9 +952,28 @@ async def test_view_table_uses_pk_not_rowid_for_default_sort(
         json=_fragments_rows_payload(),
     )
 
-    from mcp_zeeker.core.envelope import Envelope
+    httpx_mock.add_response(
+        url=_table_url_re("zeeker-judgements", "judgments"),
+        json={
+            "rows": [{"id": "abc", "source_url": "https://www.elitigation.sg/gd/s/x"}],
+            "columns": ["id", "source_url"],
+            "next": None,
+            "truncated": False,
+            "filtered_table_rows_count": 1,
+        },
+    )
 
-    envelope = await query_table("zeeker-judgements", "judgments_fragments", limit=3)
+    from mcp_zeeker.core.envelope import Envelope
+    from mcp_zeeker.core.filter_compiler import Filter
+
+    envelope = await query_table(
+        "zeeker-judgements",
+        "judgments_fragments",
+        filters=[
+            Filter(column="source_url", op="exact", value="https://www.elitigation.sg/gd/s/x")
+        ],
+        limit=3,
+    )
     assert isinstance(envelope, Envelope)
 
     table_reqs = _table_requests(httpx_mock, "zeeker-judgements", "judgments_fragments")

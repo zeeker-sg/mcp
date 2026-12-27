@@ -331,10 +331,11 @@ async def test_fetch_strips_heavy_and_fragment_columns(
     assert "source_url" in row
 
 
-async def test_fetch_ambiguous_url_returns_first_and_warns(
+async def test_fetch_ambiguous_url_fails_on_unique_url_table_and_warns(
     datasette_client, metadata_cache, httpx_mock: pytest_httpx.HTTPXMock, capsys
 ) -> None:
-    """D3-14 step 6: upstream returns ≥2 rows → return FIRST + WARN; URL NOT logged.
+    """D3-14 step 6: upstream returns ≥2 rows → WARN; URL NOT logged; on a
+    unique-URL table the call fails (review 2, R03).
 
     INJ-05: the structured WARNING record `event=fetch_ambiguous_url` MUST NOT
     contain the URL substring in any rendered form. The handler binds only
@@ -370,12 +371,16 @@ async def test_fetch_ambiguous_url_returns_first_and_warns(
         is_reusable=True,
     )
 
-    envelope = await fetch("zeeker-judgements", "judgments", url=JUDGMENT_URL)
-    captured = capsys.readouterr()
+    # Review 2 (R03): judgments declares its URL a unique key, so an
+    # ambiguous URL now fails (fixed literal) instead of returning the first
+    # row. Non-unique URL-keyed tables still return the first row.
+    from fastmcp.exceptions import ToolError
 
-    # First row only
-    assert len(envelope.data) == 1
-    assert envelope.data[0]["citation"] == "2026 SGDC 136"
+    with pytest.raises(ToolError) as exc:
+        await fetch("zeeker-judgements", "judgments", url=JUDGMENT_URL)
+    assert str(exc.value).startswith("invalid_query: more than one record has this URL")
+    assert JUDGMENT_URL not in str(exc.value)
+    captured = capsys.readouterr()
 
     # The fetch_ambiguous_url WARNING must be on stdout (JSONRenderer output)
     # with match_count=2 and identifying fields — but NOT the URL (INJ-05 /

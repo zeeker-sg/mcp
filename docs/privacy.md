@@ -62,6 +62,14 @@ MCP request from such clients, carrying the same pseudonymous identity fields pl
 JSON-RPC method name. For new-spec clients, `protocol_version`, `client_name`, and
 `client_version` may be `None` if not included in the request.
 
+### 1.2 Fetch stray-row event
+
+When upstream answers a `fetch` with a row stored at a URL other than the one requested
+(such a row is never returned to the caller), the server emits one `fetch_stray_rows` line
+for that call. The logged fields are exactly `request_id`, `ip_prefix`, `tool` (`fetch`),
+`database` and `table` (validated public names), `returned_rows`, `matched_rows` and
+`stray_rows` (counts). Neither the requested URL nor any stored URL is logged.
+
 ---
 
 ## 2. Log Retention

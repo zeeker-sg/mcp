@@ -204,6 +204,11 @@ def citation_input_columns(database: str, table: str) -> set[str]:
     """Upstream columns a `_citation` for `database.table` needs: the
     template's placeholders plus the declared locator column. Callers fetch
     these internally and strip any the caller did not request."""
+    if (database, table) in config.FRAGMENT_PINPOINTS:
+        # EVID-1: a fragment row is cited as its parent's locator plus its
+        # pinpoint; the parent locator comes from the join, not the row.
+        pinpoint = config.FRAGMENT_PINPOINTS[(database, table)]
+        return {pinpoint} if pinpoint else set()
     template = config.CITATION_TEMPLATES.get((database, table), config.DEFAULT_CITATION_TEMPLATE)
     columns = placeholder_columns(template)
     locator = citation_locator_column(database, table)
@@ -237,3 +242,25 @@ def placeholder_columns(template: str) -> set[str]:
     names = {fn for _, fn, _, _ in string.Formatter().parse(template) if fn}
     names.discard("retrieved_at")
     return names
+
+
+def fragment_pinpoint_column(database: str, table: str) -> str | None:
+    """The pinpoint column of fragment table `database.table` (EVID-1), or
+    None (not a fragment table, or no citable pinpoint). Sole reader of
+    `config.FRAGMENT_PINPOINTS`."""
+    return config.FRAGMENT_PINPOINTS.get((database, table))
+
+
+def is_fragment_route(database: str, table: str) -> bool:
+    """True for a public fragment table: its rows are cited through the parent."""
+    return (database, table) in config.FRAGMENT_PINPOINTS
+
+
+def fragment_citation(parent_locator: str, pinpoint: object) -> str:
+    """EVID-1: a passage cites its parent's source locator plus the pinpoint
+    (`"<parent locator> at [<pinpoint>]"`); a blank pinpoint is omitted.
+    Callers guarantee a non-blank parent locator — a fragment whose parent is
+    unknown is never emitted."""
+    if _is_blank(pinpoint):
+        return parent_locator
+    return f"{parent_locator} at [{pinpoint}]"

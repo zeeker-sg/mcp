@@ -74,7 +74,7 @@ omits the key, so existing clients see the shape they always have.
 ```json
 {
   "version": 1,
-  "revision": "2026-12-22.1",
+  "revision": "2026-12-23.2",
   "collections": ["guidance"],
   "channels": ["record"],
   "query_status": "partial",
@@ -131,6 +131,130 @@ index name, a passage-table name or upstream error text. When **no** target comp
 `search` returns an error (`upstream_unavailable`, or `invalid_query` when upstream rejected
 the query) rather than an empty list — see [errors](errors.md).
 
+### Evidence labels on coverage rows
+
+A search that reports coverage (a `collections` search, or `include_coverage=true`) also
+labels every row, so evidence from different sources can be told apart and retrieved.
+The labels come from the reviewed catalog declaration of the row's table and the search
+target that produced it — never from upstream text, never guessed. They cost no upstream
+request. A search **without** coverage returns the rows exactly as before: no label key and
+no `null` is added.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `collection` | string | The collection the row was searched through (`list_databases(view="collections")`) |
+| `source_type` | string | The kind of evidence the table holds: `court_decision`, `enforcement_decision`, `regulatory_guidance`, `government_announcement`, `parliamentary_record` (the publisher's own record) or `case_summary`, `case_metadata`, `model_extraction`, `commentary`, `press_report`, `reference_material` (written about a source) |
+| `summary_origin` | string | Who wrote the row's `summary`: `publisher`, `zeeker_ai`, `model_extraction`, `none` (the table has no summary) or `unknown` — an unknown origin is always marked explicitly |
+| `text_policy` | string | What the body text may be used for: `allowed`, `process-only` or `unreviewed`. This is the text permission; `license` on the same row is the metadata (index) licence |
+| `lookup` | object | How to retrieve this record with a public tool (below) |
+
+`lookup` is one of:
+
+- `{"tool": "fetch", "arguments": {"database", "table", "url"}, "if_ambiguous": {...}}` —
+  only where the table's URL is a reviewed one-row-per-URL key (judgments, PDPC enforcement
+  decisions, Hansard reports) and `fetch` is open for the table right now. If more than one
+  record turns out to share that URL, `fetch` fails with `invalid_query` instead of returning
+  one of them; `if_ambiguous` is then the route to use: `{"tool": "query_table",
+  "arguments": {"database", "table", "filters": [<locator> exact <url>, <date column> exact
+  <date>]}}`. The date filter is added only when the row's own `date` is a strict ISO-8601
+  calendar date or date-time (`YYYY-MM-DD`, or `YYYY-MM-DDThh:mm[:ss[.ffffff]][Z|±hh:mm]`,
+  checked by shape and by parsing); the title is never copied. It may return more than one
+  record, all stored at that URL and including this one: compare each returned row's title
+  and date (data, like any row) with the hit;
+- `{"tool": "query_table", "arguments": {"database", "table", "filters": [{"column": <citation
+  locator>, "op": "exact", "value": <url>}]}}` — every other table. It returns every row that
+  shares the locator (for example several guidance records on one page), never an arbitrary
+  first one;
+- `{"publisher_url": <url>}` — when no public tool can select the row (fail-closed fallback;
+  not produced by the current catalog).
+
+Pass `lookup.arguments` to `lookup.tool` unchanged. No `primary source` pointer is given for
+summaries and commentary: the catalog does not yet declare which record a derived row is
+about, so the row's own `url` is its only locator.
+
+Example — `search(query="retention", collections=["guidance", "enforcement"], limit=2)`
+(synthetic fixture rows, `bm25_rrf`; `provenance` and `pagination` as in the sections above):
+
+```json
+{
+  "data": [
+    {
+      "title": "enforcement_decisions title 0",
+      "date": "2026-01-01",
+      "summary": "enforcement_decisions summary 0",
+      "url": "https://example.test/pdpc/enforcement_decisions/0",
+      "database": "pdpc",
+      "table": "enforcement_decisions",
+      "_score": -1.0,
+      "match_context": "match context 0",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "_citation": "PDPC enforcement: enforcement_decisions organisation 0 — enforcement_decisions title 0 (2026-01-01) — https://example.test/pdpc/enforcement_decisions/0",
+      "_fused_score": 0.01639344262295082,
+      "collection": "enforcement",
+      "source_type": "enforcement_decision",
+      "summary_origin": "unknown",
+      "text_policy": "unreviewed",
+      "lookup": {
+        "tool": "fetch",
+        "arguments": {
+          "database": "pdpc",
+          "table": "enforcement_decisions",
+          "url": "https://example.test/pdpc/enforcement_decisions/0"
+        },
+        "if_ambiguous": {
+          "tool": "query_table",
+          "arguments": {
+            "database": "pdpc",
+            "table": "enforcement_decisions",
+            "filters": [
+              {
+                "column": "decision_url",
+                "op": "exact",
+                "value": "https://example.test/pdpc/enforcement_decisions/0"
+              },
+              {"column": "decision_date", "op": "exact", "value": "2026-01-01"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "title": "regulatory_guidance title 0",
+      "date": "2026-01-01",
+      "summary": null,
+      "url": "https://example.test/pdpc/regulatory_guidance/0",
+      "database": "pdpc",
+      "table": "regulatory_guidance",
+      "_score": -1.0,
+      "match_context": null,
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "_citation": "PDPC regulatory guidance: regulatory_guidance title 0 (2026-01-01) — https://example.test/pdpc/regulatory_guidance/0",
+      "_fused_score": 0.01639344262295082,
+      "collection": "guidance",
+      "source_type": "regulatory_guidance",
+      "summary_origin": "unknown",
+      "text_policy": "unreviewed",
+      "lookup": {
+        "tool": "query_table",
+        "arguments": {
+          "database": "pdpc",
+          "table": "regulatory_guidance",
+          "filters": [
+            {
+              "column": "page_url",
+              "op": "exact",
+              "value": "https://example.test/pdpc/regulatory_guidance/0"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+
 ## Per-Row `_citation`
 
 Every row in `data` includes a `_citation` field at the top level. This is a synthesized
@@ -138,6 +262,27 @@ citation string combining the row's key fields (URL, date, name, etc.) with the 
 timestamp. Use this as the citation anchor when quoting the row in a response.
 
 Example: `"PDPC enforcement: Organisation X — Decision Title (2023-11-15) — https://www.pdpc.gov.sg/..."`
+
+Every public table declares the column that holds its **source locator** (its URL). A row
+whose locator is blank or missing is never served as evidence: in `search` its target fails
+(`uncitable_record` in coverage), and `query_table` / `fetch` fail with
+`upstream_unavailable` — the row is never dropped silently and never cited by a timestamp
+alone. A passage (`*_fragments`) row is cited through its parent:
+`"<parent URL> at [<paragraph number>]"`, with the pinpoint omitted when the passage has
+none; the parent URL is the one the call's exact parent filter matched.
+
+### Licence when the terms conflict
+
+`sg-gov-newsrooms` licence metadata conflicts (the index is configured as CC-BY-4.0 while the
+publishers' terms say "All rights reserved"). Until a data steward resolves it, every
+response for that database — row `license`, `provenance.license`, `list_databases` and
+`_policy` — carries `"Reuse terms unconfirmed (conflicting licence metadata); no reuse
+rights are granted"` with `license_url: null` (never `""`), whatever the upstream metadata says, cold cache or
+warm. The text policy is `process-only`, and the feeds' `summary` and `content_text` are
+withheld on every route: `query_table`, `fetch`, `describe_table` and search never return
+them (naming one is `unknown_column`, as for a column that does not exist), the search
+preview `summary` is `null` with no `match_context`, and search matches release titles
+only.
 
 ## `retrieved_content` — Heavy Text Separation
 

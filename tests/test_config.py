@@ -427,6 +427,21 @@ def test_upstream_tool_work_classes():
     }
 
 
+def test_fetch_stray_rows_fields_locked():
+    """Review 2 (R03): counts and validated names only — no URL field."""
+    assert config.FETCH_STRAY_ROWS_FIELDS == (
+        "request_id",
+        "ip_prefix",
+        "tool",
+        "database",
+        "table",
+        "returned_rows",
+        "matched_rows",
+        "stray_rows",
+    )
+    assert not {"url", "query", "filters"} & set(config.FETCH_STRAY_ROWS_FIELDS)
+
+
 def test_upstream_admission_fields_locked():
     """PERF-1: aggregate-only admission event — no query/URL/filter field."""
     assert config.UPSTREAM_ADMISSION_FIELDS == (

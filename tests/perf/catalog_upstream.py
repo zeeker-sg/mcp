@@ -275,7 +275,8 @@ class CatalogUpstream:
             return Seen("other", db, None)
         if len(parts) == 2 and parts[1].endswith(".json"):
             db, table = parts[0], parts[1][:-5]
-            return Seen(RECORD if "_search" in params else "other", db, table)
+            searching = any(k == "_search" or k.startswith("_search_") for k in params)
+            return Seen(RECORD if searching else "other", db, table)
         return Seen("other", None, None)
 
     def _failure(self, mode: int | str, request: httpx.Request) -> httpx.Response:

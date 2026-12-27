@@ -177,8 +177,12 @@ class FakeUpstream:
             return httpx.Response(
                 200, json={"columns": ["resource_name", "column_definitions"], "rows": []}
             )
-        if "_search" in params:
-            if "ZZZNOMATCHCANARY" in params["_search"]:
+        search_value = next(
+            (v for k, v in params.multi_items() if k == "_search" or k.startswith("_search_")),
+            None,
+        )
+        if search_value is not None:
+            if "ZZZNOMATCHCANARY" in search_value:
                 return httpx.Response(
                     200, json=_load(FIXTURES / "search/sg_gov_newsrooms__acra_news__zero_hits.json")
                 )
