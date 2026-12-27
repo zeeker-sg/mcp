@@ -22,6 +22,8 @@ from mcp_zeeker.core.datasette_client import UpstreamCallFailed
 from mcp_zeeker.core.errors import (
     CATALOG,
     raise_query_timeout,
+    raise_search_deadline,
+    raise_search_shed,
     raise_search_unavailable,
     raise_upstream_unavailable,
 )
@@ -97,6 +99,8 @@ def test_all_errors_have_stable_code():
         (raise_invalid_query, (), "invalid_query"),
         *[(raise_invalid_search_scope, (problem,), "invalid_query") for problem in ScopeProblem],
         (raise_search_unavailable, (), "upstream_unavailable"),
+        (raise_search_shed, (), "upstream_unavailable"),
+        (raise_search_deadline, (), "upstream_unavailable"),
         (raise_query_timeout, (), "query_timeout"),
         (raise_upstream_unavailable, (), "upstream_unavailable"),
     ]
@@ -238,3 +242,23 @@ def test_search_scope_literals_are_fixed_and_documented():
         assert message.split(": ", 1)[0] in CATALOG
         assert "{" not in message and "}" not in message
         assert f"`{message}`" in docs, f"docs/errors.md does not list {message!r}"
+
+
+def test_deadline_and_admission_literals_are_fixed_and_documented():
+    """PERF-1: the errors raised for deadline expiry and admission refusal
+    are fixed literals under existing codes (no new code), and each is in
+    docs/errors.md word for word."""
+    from pathlib import Path
+
+    docs = (Path(__file__).parent.parent / "docs" / "errors.md").read_text()
+    expected = {
+        raise_query_timeout: "query_timeout: Query timed out",
+        raise_search_shed: "upstream_unavailable: search capacity is busy; retry later",
+        raise_search_deadline: "upstream_unavailable: search did not finish in time; retry later",
+    }
+    for raise_fn, literal in expected.items():
+        with pytest.raises(ToolError) as exc_info:
+            raise_fn()
+        assert str(exc_info.value) == literal
+        assert f"`{literal}`" in docs, f"{literal!r} is not documented"
+        assert literal.split(":", 1)[0] in CATALOG

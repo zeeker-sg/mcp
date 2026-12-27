@@ -82,7 +82,7 @@ References: D4-02 / D4-05 / D4-12 / D4-18, 04-RESEARCH.md §3.1 / §3.2 / §3.7 
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import zip_longest
@@ -91,6 +91,7 @@ import anyio
 import structlog
 
 from mcp_zeeker import config
+from mcp_zeeker.core import deadline
 from mcp_zeeker.core.catalog import Operation
 from mcp_zeeker.core.citation import (
     citation_input_columns,
@@ -109,6 +110,7 @@ from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
 from mcp_zeeker.core.search_plan import Channel, PlanTarget, SearchPlan
 from mcp_zeeker.core.upstream_limiter import SEARCH, upstream_work_class
+from mcp_zeeker.core.visibility import _get_database_summary
 
 log = structlog.get_logger()
 
@@ -301,7 +303,9 @@ async def searchable_tables_for(
     discovery surface from query content).
     """
     if summary is None:
-        summary = await DatasetteClient.current().get_database(db)
+        # Through the shared summary cache (one upstream read per database
+        # per TTL), like every other reader of `/{db}.json`.
+        summary = await _get_database_summary(db)
     assert summary is not None  # for type checkers; always assigned above
     targets = declared_search_targets(db, summary)
     out = [
@@ -914,7 +918,9 @@ async def fragment_sources_for(
     if not config.passage_search_enabled():
         return []
     if summary is None:
-        summary = await DatasetteClient.current().get_database(db)
+        # Through the shared summary cache (one upstream read per database
+        # per TTL), like every other reader of `/{db}.json`.
+        summary = await _get_database_summary(db)
     assert summary is not None  # for type checkers; always assigned above
     targets = declared_search_targets(db, summary)
     for closed in targets.skipped:
@@ -1797,6 +1803,9 @@ async def execute_plan(
     resolved: Sequence[ResolvedTarget],
     order: Sequence[ResolvedTarget],
     limit: int,
+    *,
+    budget_s: float | None = None,
+    on_target_done: Callable[[], None] | None = None,
 ) -> SearchRun:
     """Dispatch the executable targets of a resolved plan and account for
     EVERY planned target (D4-05 / D4-06 / D4-18, SRCH-2).
@@ -1804,8 +1813,12 @@ async def execute_plan(
     `resolved` is the whole plan in plan order (one entry per planned
     target); `order` is its executable subset in dispatch order
     (`dispatch_order`). Targets run concurrently under
-    config.SEARCH_FAN_OUT_CONCURRENCY and the
-    config.SEARCH_FAN_OUT_TIMEOUT_S budget, in the "search" upstream class.
+    config.SEARCH_FAN_OUT_CONCURRENCY, in the "search" upstream class, for at
+    most `budget_s` seconds (default config.SEARCH_FAN_OUT_TIMEOUT_S) and
+    never past the request deadline less the merge reserve (PERF-1).
+    `on_target_done` is called once per dispatched target when it stops —
+    answered, failed or cancelled — so the caller can give that target's
+    admission permit back at once.
 
     Totality is structural: the outcomes are built by iterating the frozen
     plan, and each planned target takes exactly one branch —
@@ -1824,14 +1837,27 @@ async def execute_plan(
     answers: dict[PlanTarget, _Answer] = {}
     # Per-call fan-out cap; the PROCESS-WIDE bound (PERF-1) is the upstream
     # limiter inside the lifespan client. Every dispatch waits for a slot
-    # INSIDE the move_on_after budget, so a target still queued when the
-    # budget expires is cancelled and gets the deadline outcome below.
+    # INSIDE the budget, so a target still queued when the budget expires is
+    # cancelled and gets the deadline outcome below. The budget is also the
+    # deadline the workers see: a retry back-off never sleeps past it.
     sem = anyio.Semaphore(config.SEARCH_FAN_OUT_CONCURRENCY)
-    with upstream_work_class(SEARCH), anyio.move_on_after(config.SEARCH_FAN_OUT_TIMEOUT_S):
+    fan_out_s = deadline.clamp(
+        config.SEARCH_FAN_OUT_TIMEOUT_S if budget_s is None else budget_s,
+        reserve=config.SEARCH_MERGE_RESERVE_S,
+    )
+
+    async def run_target(item: ResolvedTarget) -> None:
+        worker = _one_table if item.record is not None else _one_fragment
+        try:
+            await worker(item, escaped_query, limit, answers, sem)
+        finally:
+            if on_target_done is not None:
+                on_target_done()
+
+    with upstream_work_class(SEARCH), deadline.budget(fan_out_s):
         async with anyio.create_task_group() as tg:
             for item in order:
-                worker = _one_table if item.record is not None else _one_fragment
-                tg.start_soon(worker, item, escaped_query, limit, answers, sem)
+                tg.start_soon(run_target, item)
 
     # One outcome per planned target, by iterating the plan.
     outcomes: list[TargetOutcome] = []
@@ -1888,7 +1914,7 @@ async def execute_plan(
             "search_fan_out_budget_exceeded",
             dispatched=len(order),
             cancelled=cancelled,
-            budget_s=config.SEARCH_FAN_OUT_TIMEOUT_S,
+            budget_s=round(fan_out_s, 3),
         )
 
     # Merge inputs in dispatch order (deterministic round-robin slots and RRF

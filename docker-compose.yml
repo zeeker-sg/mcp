@@ -27,11 +27,17 @@ services:
       # Upstream concurrency (PERF-1): one process-wide limiter. Total slots,
       # the share reserved for direct lookups, and the FTS warmer's share;
       # search gets the rest. Per-search fan-out cap is clamped to that.
-      # Empty → defaults 64 / 16 / 1 / 10. See .env.example.
+      # Empty → defaults 64 / 16 / 1 / 32. See .env.example.
       UPSTREAM_MAX_CONCURRENCY: ${UPSTREAM_MAX_CONCURRENCY:-}
       UPSTREAM_DIRECT_RESERVED: ${UPSTREAM_DIRECT_RESERVED:-}
       UPSTREAM_BACKGROUND_MAX: ${UPSTREAM_BACKGROUND_MAX:-}
       SEARCH_FAN_OUT_CONCURRENCY: ${SEARCH_FAN_OUT_CONCURRENCY:-}
+      # Request deadlines (PERF-1): one end-to-end deadline per tool call.
+      # Empty → defaults 10 / 3.0 / 12 / 13 seconds. See .env.example.
+      SEARCH_DISCOVERY_TIMEOUT_S: ${SEARCH_DISCOVERY_TIMEOUT_S:-}
+      SEARCH_DISPATCH_TIMEOUT_S: ${SEARCH_DISPATCH_TIMEOUT_S:-}
+      TOOL_DEADLINE_S: ${TOOL_DEADLINE_S:-}
+      LIST_DATABASES_DEADLINE_S: ${LIST_DATABASES_DEADLINE_S:-}
     ports:
       - "127.0.0.1:8002:8000"
     networks: [zeeker-datasette_default]
