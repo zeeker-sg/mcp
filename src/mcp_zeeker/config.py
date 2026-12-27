@@ -149,7 +149,7 @@ _SODL_NAME: str = "Singapore Open Data Licence v1.0"
 # CHANGING ANY DECLARATION REQUIRES a CATALOG_REVISION bump and a new pin in
 # tests/fixtures/catalog/revision_pins.json (tests/test_catalog.py).
 
-CATALOG_REVISION: str = "2026-12-23.2"
+CATALOG_REVISION: str = "2026-12-27.1"
 
 # Date the declarations were last checked against the upstream schema: the capture
 # date of tests/fixtures/catalog/schema_snapshot.json (a test pins the two equal).
@@ -573,7 +573,11 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "known document use query_table with an exact filter on title."
         ),
         source_type=SourceType.REGULATORY_GUIDANCE,
-        summary_origin=SummaryOrigin.UNKNOWN,
+        # Origin confirmed by the maintainer on 27 December 2026 (revision
+        # 2026-12-27.1): `summary` is PDPC's own page text, not generated. This
+        # records who wrote it; it does not review the text policy, so the
+        # summary stays out of previews and the default projection.
+        summary_origin=SummaryOrigin.PUBLISHER,
         attribution=_PDPC_SOURCE,
         fields=(
             "title",
@@ -613,7 +617,11 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "filter on title."
         ),
         source_type=SourceType.REGULATORY_GUIDANCE,
-        summary_origin=SummaryOrigin.UNKNOWN,
+        # Origin confirmed by the maintainer on 27 December 2026 (revision
+        # 2026-12-27.1): `summary` is PDPC's own page text, not generated. This
+        # records who wrote it; it does not review the text policy, so the
+        # summary stays out of previews and the default projection.
+        summary_origin=SummaryOrigin.PUBLISHER,
         attribution=_PDPC_SOURCE,
         fields=(
             "title",

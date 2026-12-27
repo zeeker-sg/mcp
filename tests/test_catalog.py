@@ -319,6 +319,9 @@ def test_summary_origins_are_never_guessed() -> None:
         if t.summary_origin not in (SummaryOrigin.UNKNOWN, SummaryOrigin.NONE)
     }
     assert known == {
+        # Confirmed by the maintainer on 27 December 2026: PDPC's own page text.
+        "pdpc.guidance_by_topic": SummaryOrigin.PUBLISHER,
+        "pdpc.regulatory_guidance": SummaryOrigin.PUBLISHER,
         "sg-parliament.hansard_reports": SummaryOrigin.ZEEKER_AI,
         "zeeker-judgements.citation_principles": SummaryOrigin.MODEL_EXTRACTION,
     }

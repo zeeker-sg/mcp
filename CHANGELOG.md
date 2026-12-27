@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed — PDPC guidance summaries are labelled as the publisher's text
+
+Catalog revision `2026-12-27.1`. The maintainer confirmed on 27 December 2026 that the
+`summary` column of `pdpc.guidance_by_topic` and `pdpc.regulatory_guidance` is PDPC's own
+page text, not generated text. Coverage-enabled search rows from the `guidance` collection
+now report `"summary_origin": "publisher"` in place of `"unknown"`.
+
+Nothing else opens. The guidance text policy is still `unreviewed`, so search previews
+keep `summary: null`, no matched text is quoted, and there is still no passage search and
+no `fetch` by URL for these tables. `query_table` behaves as before.
+
 ### Fixed — Error messages, logs and protocol errors echoed caller input or internals; idle eviction could reset the daily limit (SAFE-1, COMPAT-1)
 
 Every error surface now returns a fixed literal plus `[request_id: <hex>]` (over

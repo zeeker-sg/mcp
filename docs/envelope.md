@@ -74,7 +74,7 @@ omits the key, so existing clients see the shape they always have.
 ```json
 {
   "version": 1,
-  "revision": "2026-12-23.2",
+  "revision": "2026-12-27.1",
   "collections": ["guidance"],
   "channels": ["record"],
   "query_status": "partial",
@@ -234,7 +234,7 @@ Example — `search(query="retention", collections=["guidance", "enforcement"], 
       "_fused_score": 0.01639344262295082,
       "collection": "guidance",
       "source_type": "regulatory_guidance",
-      "summary_origin": "unknown",
+      "summary_origin": "publisher",
       "text_policy": "unreviewed",
       "lookup": {
         "tool": "query_table",

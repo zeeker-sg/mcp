@@ -172,6 +172,22 @@ async def test_unknown_summary_origin_is_explicit_and_ai_summaries_are_labelled(
     assert by_table["hansard_reports"]["text_policy"] == "process-only"
 
 
+async def test_guidance_summary_is_labelled_publisher_and_stays_withheld(ranking) -> None:
+    """The maintainer confirmed on 27 December 2026 that the guidance `summary`
+    is PDPC's own page text. The label says so and nothing else opens: the
+    text policy is still unreviewed, the preview summary stays null and no
+    matched text is quoted."""
+    async with catalog_env(_upstream_for(["guidance"])) as env:
+        result = await _search(env, collections=["guidance"])
+    rows = result.structured_content["data"]
+    assert {r["table"] for r in rows} == {"guidance_by_topic", "regulatory_guidance"}
+    for row in rows:
+        assert row["summary_origin"] == SummaryOrigin.PUBLISHER.value == "publisher"
+        assert row["text_policy"] == "unreviewed"
+        assert row["summary"] is None
+        assert row["match_context"] is None
+
+
 async def test_derived_rows_are_labelled_apart_from_the_primary_record(ranking) -> None:
     """A case summary, an extracted issue and the judgment they discuss carry
     different source types; only the judgment's is a primary-record type. No
