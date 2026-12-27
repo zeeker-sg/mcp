@@ -479,6 +479,13 @@ class Catalog:
         members = [(c.database, tn) for c in self.collections for tn in c.tables]
         if len(members) != len(set(members)):
             out.append("a table belongs to more than one collection")
+        # SRCH-1: search is planned through collections only, so a searchable
+        # table outside every collection would silently never be searched.
+        member_set = set(members)
+        for t in self.tables:
+            searchable = t.record_search is not None or t.passage_search is not None
+            if t.operations and searchable and (t.database, t.table) not in member_set:
+                out.append(f"{t.key}: searchable table belongs to no collection")
         return out
 
 

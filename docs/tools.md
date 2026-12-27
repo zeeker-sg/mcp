@@ -525,8 +525,8 @@ instructions.
 ## search
 
 Full-text search across Singapore legal databases on data.zeeker.sg. Searchable tables are
-auto-discovered from upstream FTS metadata; databases without a full-text index upstream are
-silently skipped. Returns preview rows with title, date, summary, url, database, table — any
+the reviewed tables of each collection; one without a full-text index upstream is skipped.
+Pass `collections` to search by kind of evidence. Returns preview rows with title, date, summary, url, database, table — any
 field except database/table may be null when the source table doesn't have a matching column.
 Heavy text columns are never inlined. Results are merged round-robin across searchable tables
 (databases with more tables get more slots in top results — use the `databases` parameter to
@@ -543,6 +543,30 @@ instructions.
 | `query` | string | yes | — | Non-empty | Full-text query. Terms are AND-ed (all must appear, any order); wrap the whole query in double quotes for an exact adjacent phrase. FTS5 operators are escaped server-side and matched literally |
 | `databases` | array | no | `null` | — | Optional subset of databases to search. Omitted searches the default core scope (`zeeker-judgements`, `sglawwatch`, `sg-law-cookies`); `pdpc`, `sg-gov-newsrooms` and `sg-parliament` are searched only when listed. |
 | `limit` | integer | no | `20` | 1–100 | Max rows to return |
+| `collections` | array | no | `null` | 1–9 IDs | Optional collection IDs to search by kind of evidence instead of `databases`: `judgments`, `case-notes`, `commentary`, `headlines`, `enforcement`, `guidance`, `newsrooms`, `hansard`. `citing-cases` is query-only (use `query_table`). |
+
+### Choosing the scope
+
+Pass **one** selector, or none:
+
+| Call | Searches |
+|------|----------|
+| no selector, `databases: null` or `databases: []` | The default collections: `judgments`, `case-notes`, `commentary`, `headlines` (databases `zeeker-judgements`, `sg-law-cookies`, `sglawwatch`) |
+| `databases: ["pdpc"]` | Every searchable collection of the listed databases |
+| `collections: ["guidance", "enforcement"]` | Exactly those collections, and only their databases |
+
+- `collections` takes 1–9 IDs as an array, or as a JSON-encoded array string (the same
+  convention as `databases`). Duplicates are ignored and order does not matter.
+- `collections` with any non-null `databases` is rejected, including `databases: []` (or `"[]"`).
+  With `collections`, omit `databases` or pass `null`. Without `collections`, an empty
+  `databases` still means the default collections.
+- An empty `collections`, an unknown ID, a query-only collection (`citing-cases`) and a
+  scope of more than 32 table/channel pairs are rejected with `invalid_query` before any
+  upstream request — see [Search scope errors](errors.md#search-scope-errors).
+- A search contacts only the databases of the selected scope. `collections: ["enforcement"]`
+  never queries the guidance tables.
+- A table is searched only through a collection. A table that upstream indexes but no
+  collection lists is not searched.
 
 `pagination.failed_tables` counts search targets that failed or timed out. When it is
 greater than 0 the results are incomplete — clients (including older ones that ignore
@@ -604,7 +628,8 @@ other fields) should treat them as such and retry with a narrower `databases` sc
 ### PDPC guidance
 
 `databases=["pdpc"]` searches enforcement decisions **and** both guidance tables
-(`guidance_by_topic`, `regulatory_guidance`). A guidance row's `url` is the PDPC page
+(`guidance_by_topic`, `regulatory_guidance`); `collections=["guidance"]` searches the two
+guidance tables alone and `collections=["guidance", "enforcement"]` both collections. A guidance row's `url` is the PDPC page
 (`page_url`), its `date` is `published_date`, and its `_citation` reads
 `PDPC guidance: <title> (<published_date>) — <page_url>` (or `PDPC regulatory guidance: …`).
 Pending a reviewed text policy, guidance rows carry `summary: null` and

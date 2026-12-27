@@ -34,6 +34,21 @@ sorts definitions by name and sorts JSON keys to make changes easy to review.
   in-process with the same `Client(mcp).list_tools()` call the boundary test
   uses (sorted by name, `sort_keys=True`, `indent=2`, ASCII escapes), because
   the loopback capture cannot bind a port in the agent sandbox.
+- Refreshed for SRCH-1 (collection scopes): only the `search` tool changed —
+  its description (a sentence on `collections`; the discovery sentence now
+  says reviewed tables are searched) and one added optional input property,
+  `collections` (`array of string | null`, default `null`). Every other tool,
+  every existing property, the output schemas and the annotations are
+  unchanged (the diff against the previous fixture is exactly
+  `/5/description` changed and `/5/input_schema/properties/collections`
+  added). Captured in-process with the same `Client(mcp).list_tools()` call
+  the boundary test uses, for the same reason as the previous refresh.
+- Refreshed for the SRCH-1 review fix (empty `databases` with `collections`
+  is two selectors): only the `search` tool's `collections` property
+  description changed — "(an empty `databases` list counts as omitted)" became
+  ": with `collections`, omit `databases` or pass null". Nothing else differs.
+  Captured with `scripts/capture_legacy_tools.py` (loopback, run outside the
+  agent sandbox).
 
 ## Refreshing
 
