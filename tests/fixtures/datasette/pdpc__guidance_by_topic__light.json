@@ -1,0 +1,46 @@
+{
+  "database": "pdpc",
+  "table": "guidance_by_topic",
+  "rows": [
+    {
+      "rowid": 1,
+      "title": "Guide to Cross-Border Data Transfers ",
+      "topic": "Publications",
+      "published_date": "2026-04-14",
+      "page_url": "https://www.pdpc.gov.sg/organisations/resources/guidance-by-topic/guide-to-cross-border-data-transfers",
+      "pdf_url": "https://asean.org/wp-content/uploads/2021/08/ASEAN-Model-Contractual-Clauses-for-Cross-Border-Data-Flows.pdf",
+      "summary": "If your organisation intends to transfer personal data overseas – be it to a related company, business partner, or vendo …"
+    },
+    {
+      "rowid": 2,
+      "title": "Sample Clause for Data Transfers to APEC and Global CBPR and PRP Certified Organisations",
+      "topic": "Templates",
+      "published_date": "2026-04-02",
+      "page_url": "https://www.pdpc.gov.sg/organisations/resources/guidance-by-topic/sample-clause-for-data-transfers-to-apec-and-global-cbpr-and-prp-certified-organisations",
+      "pdf_url": "",
+      "summary": "For transfers of data to overseas recipients that hold CBPR or PRP certifications, we recommend that the transferring or …"
+    },
+    {
+      "rowid": 3,
+      "title": "Data Protection Essentials",
+      "topic": "Publications",
+      "published_date": "2026-03-27",
+      "page_url": "https://www.pdpc.gov.sg/organisations/resources/guidance-by-topic/data-protection-essentials",
+      "pdf_url": "",
+      "summary": "The PDPC and Info-Communications Media Development Authority (IMDA) offer the Data Protection Essentials (DPE) framework …"
+    }
+  ],
+  "truncated": false,
+  "filtered_table_rows_count": 82,
+  "columns": [
+    "rowid",
+    "title",
+    "topic",
+    "published_date",
+    "page_url",
+    "pdf_url",
+    "summary"
+  ],
+  "next": "3",
+  "_capture": "GET /pdpc/guidance_by_topic.json?_col=title,topic,published_date,page_url,pdf_url,summary&_shape=objects&_size=3 on 2026-12-22; summary trimmed to 120 chars."
+}

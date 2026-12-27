@@ -356,7 +356,10 @@ def _synth_page(
             "enforcement_decisions_fragments",
             "enforcement_decisions",
             "decision_url",
-            "https://www.pdpc.gov.sg/all-commissions-decisions/2025/12/sesami-singapore-pte-ltd-and-abecha-pte-ltd",
+            # R01: the URL the captured parent row stores (a join answers only
+            # the parent whose stored URL is the one requested).
+            "https://www.pdpc.gov.sg/organisations/regulations-decisions/enforcement-decisions/"
+            "breach-of-the-protection-obligation-by-sesami-singapore-pte-ltd-and-abecha-pte-ltd",
             "pdpc__enforcement_decisions__parent_lookup.json",
             "pdpc__enforcement_decisions_fragments__page1.json",
             "sequence",

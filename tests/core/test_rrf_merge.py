@@ -272,3 +272,77 @@ async def test_flag_bm25_keeps_round_robin_merge(
     assert [r["title"] for r in rows] == ["A1", "XB", "XA", "B1"]
     for r in rows:
         assert "_fused_score" not in r
+
+
+def test_rrf_never_merges_rows_within_one_list() -> None:
+    """EVID-1: two records of ONE table sharing a url are distinct records —
+    both survive fusion. Fusion across lists (passage → parent) still
+    collapses the shared url into one row."""
+
+    def _r(title: str, url: str, table: str) -> dict:
+        return {"title": title, "url": url, "database": "pdpc", "table": table}
+
+    shared = "https://p.test/shared"
+    merged = _rrf_merge(
+        {
+            ("pdpc", "guidance_by_topic"): [
+                _r("first", shared, "guidance_by_topic"),
+                _r("second", shared, "guidance_by_topic"),
+            ],
+        },
+        limit=10,
+    )
+    assert sorted(r["title"] for r in merged) == ["first", "second"]
+
+    fused = _rrf_merge(
+        {
+            ("dbA", "t1"): [_r("parent", shared, "t1")],
+            ("dbA", "t1_fragments→t1"): [_r("passage", shared, "t1")],
+        },
+        limit=10,
+    )
+    assert [r["title"] for r in fused] == ["parent"]
+    assert fused[0]["_fused_score"] == pytest.approx(2 / 61)
+
+
+def test_rrf_within_list_rule_is_scoped_to_declared_tables() -> None:
+    """The EVID-1 within-list rule applies only to the declared guidance
+    tables. Every other table fuses exactly as on 3171d2f: issues of one
+    judgment sharing a source_url still collapse into one row (whether they
+    should is an open SRCH-1 question needing a relevance comparison)."""
+    j1, j2 = "https://j.test/1", "https://j.test/2"
+
+    def _r(title: str, url: str, db: str, table: str) -> dict:
+        return {"title": title, "url": url, "database": db, "table": table}
+
+    merged = _rrf_merge(
+        {
+            ("sg-law-cookies", "judgment_issues"): [
+                _r("issueA", j1, "sg-law-cookies", "judgment_issues"),
+                _r("issueB", j1, "sg-law-cookies", "judgment_issues"),
+                _r("other", j2, "sg-law-cookies", "judgment_issues"),
+                _r("issueC", j1, "sg-law-cookies", "judgment_issues"),
+            ],
+            ("zeeker-judgements", "judgments"): [
+                _r("J2", j2, "zeeker-judgements", "judgments"),
+                _r("J1", j1, "zeeker-judgements", "judgments"),
+            ],
+        },
+        limit=10,
+    )
+    # Values produced by _rrf_merge at 3171d2f for the same input.
+    assert [r["title"] for r in merged] == ["issueA", "J2"]
+    assert merged[0]["_fused_score"] == pytest.approx(1 / 61 + 1 / 62 + 1 / 64 + 1 / 62)
+    assert merged[1]["_fused_score"] == pytest.approx(1 / 63 + 1 / 61)
+
+    same_list = _rrf_merge(
+        {
+            ("zeeker-judgements", "judgments"): [
+                _r("a", j1, "zeeker-judgements", "judgments"),
+                _r("b", j1, "zeeker-judgements", "judgments"),
+                _r("c", j2, "zeeker-judgements", "judgments"),
+            ]
+        },
+        limit=10,
+    )
+    assert [r["title"] for r in same_list] == ["a", "c"]

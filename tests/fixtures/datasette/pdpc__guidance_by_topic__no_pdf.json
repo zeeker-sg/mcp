@@ -1,0 +1,28 @@
+{
+  "database": "pdpc",
+  "table": "guidance_by_topic",
+  "rows": [
+    {
+      "rowid": 2,
+      "title": "Sample Clause for Data Transfers to APEC and Global CBPR and PRP Certified Organisations",
+      "topic": "Templates",
+      "published_date": "2026-04-02",
+      "page_url": "https://www.pdpc.gov.sg/organisations/resources/guidance-by-topic/sample-clause-for-data-transfers-to-apec-and-global-cbpr-and-prp-certified-organisations",
+      "pdf_url": "",
+      "summary": "For transfers of data to overseas recipients that hold CBPR or PRP certifications, we recommend that the transferring or …"
+    }
+  ],
+  "truncated": false,
+  "filtered_table_rows_count": 49,
+  "columns": [
+    "rowid",
+    "title",
+    "topic",
+    "published_date",
+    "page_url",
+    "pdf_url",
+    "summary"
+  ],
+  "next": "2",
+  "_capture": "GET /pdpc/guidance_by_topic.json?_col=title,topic,published_date,page_url,pdf_url,summary&_shape=objects&_size=1&pdf_url__isblank=1 on 2026-12-22; summary trimmed."
+}

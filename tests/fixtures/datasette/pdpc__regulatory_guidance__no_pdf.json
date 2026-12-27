@@ -1,0 +1,28 @@
+{
+  "database": "pdpc",
+  "table": "regulatory_guidance",
+  "rows": [
+    {
+      "rowid": 28,
+      "title": "LIA Code of Conduct for Tied Agents of Life Insurers on the Singapore Personal Data Protection Act",
+      "topic": "Industry-led Guidelines",
+      "published_date": "2015-04-01",
+      "page_url": "https://www.pdpc.gov.sg/organisations/regulations-decisions/regulatory-guidance/lia-code-of-conduct-for-tied-agents-of-life-insurers-on-the-singapore-personal-data-protection-act",
+      "pdf_url": "",
+      "summary": "Clickhereto find out more."
+    }
+  ],
+  "truncated": false,
+  "filtered_table_rows_count": 2,
+  "columns": [
+    "rowid",
+    "title",
+    "topic",
+    "published_date",
+    "page_url",
+    "pdf_url",
+    "summary"
+  ],
+  "next": "28",
+  "_capture": "GET /pdpc/regulatory_guidance.json?_col=title,topic,published_date,page_url,pdf_url,summary&_shape=objects&_size=1&pdf_url__isblank=1 on 2026-12-22."
+}

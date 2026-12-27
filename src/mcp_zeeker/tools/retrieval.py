@@ -54,7 +54,13 @@ from pydantic import BeforeValidator, Field
 
 from mcp_zeeker import config
 from mcp_zeeker.core import fragment_join  # Phase 5 / D5-01 — sole delegation point
-from mcp_zeeker.core.citation import placeholder_columns, synthesize_citation
+from mcp_zeeker.core.citation import (
+    citation_input_columns,
+    citation_locator_column,
+    citation_locator_missing,
+    placeholder_columns,
+    synthesize_citation,
+)
 from mcp_zeeker.core.config_lookup import url_column_for
 from mcp_zeeker.core.cursor import (
     canonical_shape_str,
@@ -65,9 +71,11 @@ from mcp_zeeker.core.cursor import (
 )
 from mcp_zeeker.core.datasette_client import DatasetteClient, UpstreamCallFailed
 from mcp_zeeker.core.envelope import Envelope, Pagination
+from mcp_zeeker.core.errors import raise_upstream_unavailable
 from mcp_zeeker.core.filter_compiler import Filter, compile_filters
 from mcp_zeeker.core.metadata_cache import MetadataCache
 from mcp_zeeker.core.middleware.retrieved_at import get_tool_started_at
+from mcp_zeeker.core.upstream_answer import answer_rows, answer_shows_more
 from mcp_zeeker.core.visibility import (
     _get_database_summary,
     _resolve_table,
@@ -80,6 +88,32 @@ from mcp_zeeker.server import mcp
 from mcp_zeeker.tools._param_coercion import _coerce_json_list
 
 log = structlog.get_logger()
+
+# R07: a returned principle's companion fields — its provenance and caution.
+_PRINCIPLE_CONTEXT: tuple[str, ...] = ("source", "caution")
+
+
+def _principle_context_columns(database: str, table: str, heavy: list[str]) -> tuple[str, ...]:
+    """The companion columns every returned `key_principle` must carry, or ()
+    when this call returns no principle."""
+    if (database, table) == ("zeeker-judgements", "citation_principles") and (
+        "key_principle" in heavy
+    ):
+        return _PRINCIPLE_CONTEXT
+    return ()
+
+
+def _blank(value: object) -> bool:
+    """True unless `value` is a non-blank string (R07: a companion is text)."""
+    return not isinstance(value, str) or not value.strip()
+
+
+def _page_marked_incomplete(result: dict) -> bool:
+    """True when `query_table` will itself tell the caller the page is not the
+    whole answer: it encodes a cursor from a truthy `next` and passes a truthy
+    `truncated` through. Mirrors those two reads exactly."""
+    return bool(result.get("next")) or bool(result.get("truncated", False))
+
 
 # D3-16: Tool description text. MUST end with config.TOOL_TRAILER (INJ-01 /
 # ANNO-02) and mention the rate-limit literal "20/burst, 60/minute, 5000/day"
@@ -337,14 +371,15 @@ async def query_table(
 
     # Keep the stored provenance and warning beside any requested principle,
     # including narrow projections. Never bypass column visibility.
-    if (database, table) == ("zeeker-judgements", "citation_principles") and (
-        "key_principle" in heavy_to_emit
-    ):
-        light_to_emit.extend(
-            col
-            for col in ("source", "caution")
-            if col in visible and col not in light_to_emit
-        )
+    principle_context = _principle_context_columns(database, table, heavy_to_emit)
+    if principle_context:
+        # R07: a principle is never returned without both its `source` and
+        # its `caution`. A companion column that is not public fails the call
+        # before any table-rows request (fixed literal).
+        if not set(principle_context) <= visible:
+            log.warning("query_table_principle_context_missing", database=database, table=table)
+            raise_upstream_unavailable()
+        light_to_emit.extend(col for col in principle_context if col not in light_to_emit)
 
     # Step 7.7 (D6.1-02 / Finding #2): transparent citation-column augmentation.
     # When the caller narrows `columns=` past a template-referenced placeholder
@@ -359,15 +394,17 @@ async def query_table(
     # for every currently-templated table (verified by tests/test_citation_synthesis.py).
     # Belt-and-suspenders: intersect with `visible` so a template referencing a
     # hidden or unknown column cannot smuggle it into the upstream `_col=`.
-    template_for_aug = config.CITATION_TEMPLATES.get(
-        (database, table), config.DEFAULT_CITATION_TEMPLATE
-    )
-    placeholder_cols = placeholder_columns(template_for_aug)
+    # EVID-1: citation inputs include the declared locator column
+    # (config.CITATION_LOCATOR_COLUMNS), fetched even on the default path.
+    placeholder_cols = citation_input_columns(database, table)
     if columns is not None:
         caller_cols = set(light_to_emit) | set(heavy_to_emit)
         added_columns: set[str] = (placeholder_cols - caller_cols) & visible
     else:
         added_columns = set()
+        locator_col = citation_locator_column(database, table)
+        if locator_col is not None and locator_col in visible and locator_col not in light_to_emit:
+            added_columns.add(locator_col)
 
     # Step 8: build sort param (D3-08, Datasette _sort / _sort_desc mapping)
     #
@@ -481,6 +518,19 @@ async def query_table(
             # propagate untouched — the fixed-literal message is the contract.
             datasette_next = decode_cursor(cursor, canonical_shape)
 
+    # R01: a parent URL that matched no parent (compile_filter dropped every
+    # filter) is an empty page — never an unfiltered read of the fragments.
+    # Placed after the cursor decode (verifier V1): the miss is still a
+    # validated call, so an undecodable cursor stays `invalid_cursor`.
+    if fragment_parent_meta is not None and parent_url_for_qhash is not None:
+        if not normalized_filters:
+            return Envelope.for_rows(
+                database=database,
+                table=table,
+                rows=[],
+                pagination=Pagination(next_cursor=None, truncated=False),
+            )
+
     # Step 10: compose Datasette params; _shape=objects is prepended by get_table_rows.
     # upstream_cols = light + heavy so Datasette returns every column we plan to
     # emit (heavy values get re-keyed under retrieved_content in step 11).
@@ -543,8 +593,42 @@ async def query_table(
     #     reshape so every row in this response shares the same instant
     #     (D6-09 single-timestamp-per-tool-call).
     retrieved_at_for_call = get_tool_started_at()
+    # SRCH-2: an HTTP 200 error payload or wrong-shaped body is an upstream
+    # failure, never a successful empty page.
+    upstream_rows = answer_rows(result)
+    if upstream_rows is None:
+        raise ToolError("upstream_unavailable: upstream call failed")
+    # Third review (verifier): a first page with no continuation token and no
+    # truncation is returned to the caller as the WHOLE answer (`next_cursor`
+    # null, `truncated` false). A row count above the rows returned
+    # contradicts that, so the page is an upstream failure (fixed literal;
+    # identifiers only in the log). Not on a continuation page, where the
+    # count is the whole filtered set and zero rows is an ordinary last page;
+    # not when the caller is told the page is incomplete anyway (a cursor or
+    # `truncated: true`), which is unchanged. A null count (Datasette's count query timed out,
+    # or `_nocount` on the passage route) says nothing.
+    if (
+        datasette_next is None
+        and not _page_marked_incomplete(result)
+        and answer_shows_more(result, len(upstream_rows))
+    ):
+        log.warning("query_table_inconsistent_answer", database=database, table=table)
+        raise_upstream_unavailable()
+    # EVID-1: a row that cannot be cited fails the whole call explicitly —
+    # never a timestamp-only citation, never a silently dropped row. Fixed
+    # literal; the log binds identifiers only (INJ-05).
+    if any(citation_locator_missing(database, table, r) for r in upstream_rows):
+        log.warning("query_table_uncitable_row", database=database, table=table)
+        raise_upstream_unavailable()
+    # R07: every returned principle carries a present, non-blank `source` and
+    # `caution`; a row missing either fails the call (fixed literal).
+    if principle_context and any(
+        _blank(r.get(col)) for r in upstream_rows for col in principle_context
+    ):
+        log.warning("query_table_principle_context_missing", database=database, table=table)
+        raise_upstream_unavailable()
     reshaped: list[dict] = []
-    for upstream_row in result.get("rows", []) or []:
+    for upstream_row in upstream_rows:
         row: dict = {c: upstream_row[c] for c in light_to_emit if c in upstream_row}
         if heavy_to_emit:
             retrieved = {c: upstream_row[c] for c in heavy_to_emit if c in upstream_row}
@@ -744,12 +828,23 @@ async def fetch(
     except UpstreamCallFailed:
         raise ToolError("upstream_unavailable: upstream call failed") from None
 
-    rows = result.get("rows", []) or []
+    # SRCH-2: an HTTP 200 error payload or wrong-shaped body is an upstream
+    # failure, never `not_found`.
+    rows = answer_rows(result)
+    if rows is None:
+        raise ToolError("upstream_unavailable: upstream call failed")
 
     # Step 4: zero rows → not_found (FETCH-05 / INJ-05). raise_not_found takes
     # ONLY (database, table) — the URL is NOT an argument. The threat-model
     # grep (T-03-15) enforces this from the visibility-helper side.
+    # Third review: `not_found` is a claim that no record has this URL, so the
+    # answer must not say otherwise. Zero rows with a positive count, a
+    # continuation token or the truncation flag is an upstream failure (fixed
+    # literal; the log binds identifiers only). A null count says nothing.
     if not rows:
+        if answer_shows_more(result, 0):
+            log.warning("fetch_inconsistent_answer", database=database, table=table)
+            raise_upstream_unavailable()
         raise_not_found(database, table)
 
     # Step 5: compute the emit column set. `visible` is _visible_columns() which

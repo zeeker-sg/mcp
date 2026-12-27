@@ -1,0 +1,278 @@
+{
+  "database": "pdpc",
+  "tables": [
+    {
+      "name": "_zeeker_schemas",
+      "columns": [
+        "resource_name",
+        "schema_version",
+        "schema_hash",
+        "column_definitions",
+        "created_at",
+        "updated_at"
+      ],
+      "primary_keys": [
+        "resource_name"
+      ],
+      "count": 3,
+      "hidden": false,
+      "fts_table": null,
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "_zeeker_updates",
+      "columns": [
+        "resource_name",
+        "last_updated",
+        "record_count",
+        "build_id",
+        "duration_ms"
+      ],
+      "primary_keys": [
+        "resource_name"
+      ],
+      "count": 4,
+      "hidden": false,
+      "fts_table": null,
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "enforcement_decisions",
+      "columns": [
+        "id",
+        "title",
+        "organisation",
+        "decision_type",
+        "decision_date",
+        "decision_url",
+        "penalty_amount",
+        "summary",
+        "pdf_url",
+        "imported_on"
+      ],
+      "primary_keys": [],
+      "count": 384,
+      "hidden": false,
+      "fts_table": "enforcement_decisions_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "enforcement_decisions_fragments",
+      "columns": [
+        "id",
+        "parent_id",
+        "text",
+        "sequence",
+        "content_type",
+        "char_count"
+      ],
+      "primary_keys": [
+        "id"
+      ],
+      "count": 4443,
+      "hidden": false,
+      "fts_table": "enforcement_decisions_fragments_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "guidance_by_topic",
+      "columns": [
+        "id",
+        "title",
+        "topic",
+        "published_date",
+        "page_url",
+        "pdf_url",
+        "summary",
+        "imported_on"
+      ],
+      "primary_keys": [],
+      "count": 82,
+      "hidden": false,
+      "fts_table": "guidance_by_topic_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "guidance_by_topic_fragments",
+      "columns": [
+        "id",
+        "parent_id",
+        "text",
+        "sequence",
+        "content_type",
+        "char_count"
+      ],
+      "primary_keys": [
+        "id"
+      ],
+      "count": 17795,
+      "hidden": false,
+      "fts_table": "guidance_by_topic_fragments_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "regulatory_guidance",
+      "columns": [
+        "id",
+        "title",
+        "topic",
+        "published_date",
+        "page_url",
+        "pdf_url",
+        "summary",
+        "imported_on"
+      ],
+      "primary_keys": [],
+      "count": 43,
+      "hidden": false,
+      "fts_table": "regulatory_guidance_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "regulatory_guidance_fragments",
+      "columns": [
+        "id",
+        "parent_id",
+        "text",
+        "sequence",
+        "content_type",
+        "char_count"
+      ],
+      "primary_keys": [
+        "id"
+      ],
+      "count": 4614,
+      "hidden": false,
+      "fts_table": "regulatory_guidance_fragments_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "enforcement_decisions_fragments_fts",
+      "columns": [
+        "text",
+        "enforcement_decisions_fragments_fts",
+        "rank"
+      ],
+      "primary_keys": [],
+      "count": 4443,
+      "hidden": true,
+      "fts_table": "enforcement_decisions_fragments_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "enforcement_decisions_fts",
+      "columns": [
+        "title",
+        "organisation",
+        "decision_type",
+        "summary",
+        "enforcement_decisions_fts",
+        "rank"
+      ],
+      "primary_keys": [],
+      "count": 384,
+      "hidden": true,
+      "fts_table": "enforcement_decisions_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "guidance_by_topic_fragments_fts",
+      "columns": [
+        "text",
+        "guidance_by_topic_fragments_fts",
+        "rank"
+      ],
+      "primary_keys": [],
+      "count": 17795,
+      "hidden": true,
+      "fts_table": "guidance_by_topic_fragments_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "guidance_by_topic_fts",
+      "columns": [
+        "title",
+        "topic",
+        "summary",
+        "guidance_by_topic_fts",
+        "rank"
+      ],
+      "primary_keys": [],
+      "count": 82,
+      "hidden": true,
+      "fts_table": "guidance_by_topic_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "regulatory_guidance_fragments_fts",
+      "columns": [
+        "text",
+        "regulatory_guidance_fragments_fts",
+        "rank"
+      ],
+      "primary_keys": [],
+      "count": 4614,
+      "hidden": true,
+      "fts_table": "regulatory_guidance_fragments_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    },
+    {
+      "name": "regulatory_guidance_fts",
+      "columns": [
+        "title",
+        "topic",
+        "summary",
+        "regulatory_guidance_fts",
+        "rank"
+      ],
+      "primary_keys": [],
+      "count": 43,
+      "hidden": true,
+      "fts_table": "regulatory_guidance_fts",
+      "foreign_keys": {
+        "incoming": [],
+        "outgoing": []
+      }
+    }
+  ],
+  "_capture": "GET https://data.zeeker.sg/pdpc.json on 2026-12-22, trimmed to table metadata (FTS shadow tables and one operational table dropped). No operational rows were read."
+}

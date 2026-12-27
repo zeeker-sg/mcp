@@ -1,0 +1,46 @@
+{
+  "database": "pdpc",
+  "table": "regulatory_guidance",
+  "rows": [
+    {
+      "rowid": 1,
+      "title": "Applicability of Data Protection Provisions in relation to Ant International’s Proof of Concept to Enhance Customer Engagement with Privacy Preserving AI",
+      "topic": "Practical Guidance",
+      "published_date": "2026-03-27",
+      "page_url": "https://www.pdpc.gov.sg/organisations/regulations-decisions/regulatory-guidance/applicability-of-data-protection-provisions-in-relation-to-ant-internationals-proof-of-concept-to-enhance-customer-engagement-with-privacy-preserving-ai",
+      "pdf_url": "https://www.pdpc.gov.sg/assets/6176a5e0-3b38-4386-9d74-418168896639",
+      "summary": "Guidance on whether consent is required when identifying common customers, and when implementing MPC secret sharing for …"
+    },
+    {
+      "rowid": 2,
+      "title": "Applicability of Data Protection Provisions in relation to TikTok’s Proof of Concept to measure success of targeted advertising",
+      "topic": "Practical Guidance",
+      "published_date": "2025-07-07",
+      "page_url": "https://www.pdpc.gov.sg/organisations/regulations-decisions/regulatory-guidance/applicability-of-data-protection-provisions-in-relation-to-tiktoks-proof-of-concept-to-measure-success-of-targeted-advertising",
+      "pdf_url": "https://www.pdpc.gov.sg/assets/3962b024-9f38-4fb2-bf7e-81195cc94a80",
+      "summary": "Guidance on whether the data involved in TikTok’s Proof of Concept (POC) on PrivacyGo constitutes personal data.\n\nClickh …"
+    },
+    {
+      "rowid": 3,
+      "title": "Applicability of Data Protection Provisions in relation to Kajima’s Proof of Concept to Generate Synthetic Data",
+      "topic": "Practical Guidance",
+      "published_date": "2025-07-07",
+      "page_url": "https://www.pdpc.gov.sg/organisations/regulations-decisions/regulatory-guidance/applicability-of-data-protection-provisions-in-relation-to-kajimas-proof-of-concept-to-generate-synthetic-data",
+      "pdf_url": "https://www.pdpc.gov.sg/assets/c4da9552-d1d7-40a9-b221-0e0e2133df72",
+      "summary": "Guidance on the applicability of business improvement exception in generating synthetic data. It also includes guidance …"
+    }
+  ],
+  "truncated": false,
+  "filtered_table_rows_count": 43,
+  "columns": [
+    "rowid",
+    "title",
+    "topic",
+    "published_date",
+    "page_url",
+    "pdf_url",
+    "summary"
+  ],
+  "next": "3",
+  "_capture": "GET /pdpc/regulatory_guidance.json?_col=title,topic,published_date,page_url,pdf_url,summary&_shape=objects&_size=3 on 2026-12-22; summary trimmed to 120 chars."
+}
