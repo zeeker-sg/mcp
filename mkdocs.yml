@@ -21,6 +21,7 @@ theme:
 nav:
   - Home: index.md
   - Tools: tools.md
+  - Collections: collections.md
   - Error Catalog: errors.md
   - Rate Limits: rate-limits.md
   - Envelope: envelope.md

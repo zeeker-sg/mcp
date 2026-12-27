@@ -215,11 +215,17 @@ async def test_unknown_database_does_not_call_get_database(
 _OPERATIONAL = ("_zeeker_provenance", "_pdpc_detail_backfill")
 
 
-def _payload_with_operational() -> dict:
+def _declared_table(database: str) -> str:
+    """One declared public table of `database` (PUB-1: only declared tables
+    are public, so the "visible" control must be a catalog table)."""
+    return next(t.table for t in config.CATALOG.tables_in(database) if t.operations)
+
+
+def _payload_with_operational(database: str) -> dict:
     return {
         "tables": [
             {"name": n, "hidden": False, "count": 7, "columns": ["id", "x"], "primary_keys": []}
-            for n in ("visible_table", *_OPERATIONAL)
+            for n in (_declared_table(database), *_OPERATIONAL)
         ]
     }
 
@@ -236,7 +242,7 @@ async def test_operational_table_indistinguishable_from_missing(
     """CAT-1 / matrix row 02: an unreviewed direct route and a missing route
     are indistinguishable — same helper, same message shape, no schema call."""
     httpx_mock.add_response(
-        url=_db_url(database), json=_payload_with_operational(), is_reusable=True
+        url=_db_url(database), json=_payload_with_operational(database), is_reusable=True
     )
     counter = {"n": 0}
 
@@ -267,7 +273,7 @@ async def test_list_tables_withholds_operational_tables(
     """CAT-1: list_tables never lists the operational tables, in any database."""
     from mcp_zeeker.tools.discovery import list_tables
 
-    httpx_mock.add_response(url=_db_url(database), json=_payload_with_operational())
+    httpx_mock.add_response(url=_db_url(database), json=_payload_with_operational(database))
     httpx_mock.add_response(url=_metadata_url(), json={"databases": {}}, is_reusable=True)
     async with httpx.AsyncClient(base_url=config.UPSTREAM_URL) as http:
         mc = MetadataCache(http, config.UPSTREAM_URL, ttl=0)
@@ -278,7 +284,7 @@ async def test_list_tables_withholds_operational_tables(
             MetadataCache.reset(token)
             MetadataCache.clear_singleton()
 
-    assert [row["name"] for row in envelope.data] == ["visible_table"]
+    assert [row["name"] for row in envelope.data] == [_declared_table(database)]
 
 
 async def test_list_databases_counts_exclude_operational_tables(
@@ -289,7 +295,7 @@ async def test_list_databases_counts_exclude_operational_tables(
     from mcp_zeeker.tools.discovery import list_databases
 
     for database in config.ALLOWED_DATABASES:
-        httpx_mock.add_response(url=_db_url(database), json=_payload_with_operational())
+        httpx_mock.add_response(url=_db_url(database), json=_payload_with_operational(database))
 
     envelope = await list_databases()
 

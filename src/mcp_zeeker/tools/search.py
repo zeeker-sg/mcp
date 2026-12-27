@@ -52,7 +52,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BeforeValidator, Field
 
 from mcp_zeeker import config
-from mcp_zeeker.core.config_lookup import hidden_tables_for
+from mcp_zeeker.core.config_lookup import public_surface
 from mcp_zeeker.core.envelope import Envelope
 from mcp_zeeker.core.fts_escape import escape_fts5, escape_user_query
 from mcp_zeeker.core.search import (
@@ -272,8 +272,10 @@ async def search(
     fragment_sources: list[tuple[str, FragmentSource]] = []
     for db in sorted(target_dbs):
         summary = await _get_database_summary(db)
-        hidden_set = hidden_tables_for(db)
-        visible = {t.name for t in summary.tables if not t.hidden and t.name not in hidden_set}
+        # PUB-1: the public surface (declared ∩ upstream-visible) from the
+        # single resolver; search targets are further confined by
+        # core.search.declared_search_targets.
+        visible = set(public_surface(db, summary))
         discovery_visible[db] = visible
         discovered = await searchable_tables_for(db, summary=summary, visible=visible)
         for table, preview, fts_table, fts_columns in discovered:

@@ -155,7 +155,13 @@ async def test_every_failure_is_named_and_sensitive_upstream_data_is_redacted(
 
 async def test_healthy_catalog_keeps_existing_envelope_and_order(asgi_client, monkeypatch):
     async def upstream(request):
-        return httpx.Response(200, json={"tables": [{"name": "public_example"}]})
+        # PUB-1: only declared tables are counted — answer with one declared
+        # table of the requested database plus one undeclared one.
+        db = request.url.path.strip("/").removesuffix(".json")
+        declared = next(t.table for t in config.CATALOG.tables_in(db) if t.operations)
+        return httpx.Response(
+            200, json={"tables": [{"name": declared}, {"name": "public_example"}]}
+        )
 
     result = await _catalog_response(asgi_client, monkeypatch, upstream)
 

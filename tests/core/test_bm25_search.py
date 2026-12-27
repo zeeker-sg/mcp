@@ -450,7 +450,14 @@ async def test_discovery_derives_fts_columns_in_order() -> None:
                 {
                     "name": "judgments",
                     "hidden": False,
-                    "columns": ["id", "case_name", "decision_date", "summary", "source_url"],
+                    "columns": [
+                        "id",
+                        "case_name",
+                        "decision_date",
+                        "summary",
+                        "source_url",
+                        "court_summary",
+                    ],
                     "fts_table": "judgments_fts",
                 },
                 {
@@ -496,7 +503,14 @@ async def test_handler_end_to_end_bm25(
                 {
                     "name": "judgments",
                     "hidden": False,
-                    "columns": ["id", "case_name", "decision_date", "summary", "source_url"],
+                    "columns": [
+                        "id",
+                        "case_name",
+                        "decision_date",
+                        "summary",
+                        "source_url",
+                        "court_summary",
+                    ],
                     "fts_table": "judgments_fts",
                 },
                 {

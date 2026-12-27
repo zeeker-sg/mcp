@@ -34,6 +34,62 @@ _current: contextvars.ContextVar[MetadataCache | None] = contextvars.ContextVar(
 )
 
 
+def _or_empty(value):
+    return {} if value is None else value
+
+
+def _optional_str(obj: dict, key: str) -> bool:
+    return obj.get(key) is None or isinstance(obj.get(key), str)
+
+
+def normalize_metadata(raw) -> dict:
+    """Validate a `/-/metadata.json` body and return its databases keyed by
+    lowercased name (D2-05: the sole `.lower()` on a database name).
+
+    R12: only a document whose read parts have the shape the lookups rely on
+    is returned — `databases` an object of objects, `license` /
+    `license_url` strings, `tables` an object of objects, table
+    `description` and column descriptions strings (each may be absent or
+    null). Anything else raises ValueError: a failed refresh, which keeps
+    the previous document (stale-on-error) or the config fallbacks and is
+    retried on the next call. Only the served databases
+    (config.ALLOWED_DATABASES) are checked, and only the keys read.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError("metadata: document is not an object")
+    databases = _or_empty(raw.get("databases"))
+    if not isinstance(databases, dict):
+        raise ValueError("metadata: databases is not an object")
+    from mcp_zeeker import config
+
+    normalized = {}
+    for db_name, db_data in databases.items():
+        if not isinstance(db_name, str):
+            raise ValueError("metadata: database name is not a string")
+        if db_name.lower() not in config.ALLOWED_DATABASES:
+            # Never looked up: an odd entry for a database the server does not
+            # serve (or the `*` defaults) must not fail the whole document.
+            normalized[db_name.lower()] = db_data
+            continue
+        if not isinstance(db_data, dict):
+            raise ValueError("metadata: database entry is not an object")
+        if not (_optional_str(db_data, "license") and _optional_str(db_data, "license_url")):
+            raise ValueError("metadata: licence is not a string")
+        tables = _or_empty(db_data.get("tables"))
+        if not isinstance(tables, dict):
+            raise ValueError("metadata: tables is not an object")
+        for table_data in tables.values():
+            if not isinstance(table_data, dict) or not _optional_str(table_data, "description"):
+                raise ValueError("metadata: table entry is malformed")
+            columns = _or_empty(table_data.get("columns"))
+            if not isinstance(columns, dict) or not all(
+                v is None or isinstance(v, str) for v in columns.values()
+            ):
+                raise ValueError("metadata: column descriptions are malformed")
+        normalized[db_name.lower()] = db_data
+    return normalized
+
+
 class MetadataCache:
     """TTL-cached reader for upstream /-/metadata.json with single-flight refresh.
 
@@ -84,8 +140,9 @@ class MetadataCache:
     async def _fetch_and_normalize(self) -> dict:
         """Fetch /-/metadata.json and return normalized dict with DB keys lowercased.
 
-        D2-05: normalize-at-ingest only. This is the SOLE location in this module
-        where .lower() is called on a database name. The four public lookup methods
+        D2-05: normalize-at-ingest only. `normalize_metadata` (called here) is the
+        SOLE location in this module where .lower() is called on a database name;
+        it also rejects a malformed document (R12). The four public lookup methods
         below MUST NOT call .lower() — they read self._data[database] directly on
         a store that is already normalized.
         """
@@ -95,11 +152,7 @@ class MetadataCache:
         with upstream_work_class(DIRECT):
             resp = await self._http.get(f"{self._upstream_url}/-/metadata.json")
         resp.raise_for_status()
-        raw = resp.json()
-        normalized = {}
-        for db_name, db_data in raw.get("databases", {}).items():
-            normalized[db_name.lower()] = db_data  # D2-05: normalize at ingest
-        return normalized
+        return normalize_metadata(resp.json())
 
     async def _ensure_fresh(self) -> None:
         """Ensure cache data is fresh. Single-flight via anyio.Lock (D2-03).

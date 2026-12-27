@@ -69,7 +69,7 @@ def _judgments_db_payload() -> dict:
     - `judgments` (URL-keyed via URL_COLUMNS[zeeker-judgements.judgments]=source_url)
       with a heavy text column `content_text`, a heavy `html_raw`, a globally-hidden
       `id`, and a hand-rolled `judgment_id` to exercise FK / hidden-column stripping.
-    - `ad_hoc_synthetic_table` — visible upstream but absent from URL_COLUMNS,
+    - `citation_principles` — visible upstream but absent from URL_COLUMNS,
       used by the FETCH-04 unsupported_table_for_fetch case.
     """
     return {
@@ -91,12 +91,13 @@ def _judgments_db_payload() -> dict:
                 "primary_keys": ["id"],
             },
             {
-                # synthetic table without URL_COLUMNS mapping (FETCH-04 fixture)
-                "name": "ad_hoc_synthetic_table",
+                # declared table without a URL column (FETCH-04 fixture;
+                # PUB-1: an undeclared table would be unknown_table instead)
+                "name": "citation_principles",
                 "hidden": False,
                 "count": 0,
-                "columns": ["foo", "bar"],
-                "primary_keys": [],
+                "columns": ["id", "cited_case", "citing_citation"],
+                "primary_keys": ["id"],
             },
         ]
     }
@@ -242,12 +243,12 @@ async def test_fetch_unsupported_table(
     with pytest.raises(ToolError, match="unsupported_table_for_fetch"):
         await fetch(
             "zeeker-judgements",
-            "ad_hoc_synthetic_table",
+            "citation_principles",
             url="https://example.com/x",
         )
 
     # No table-row upstream call should have been issued (D3-14 step 2 short-circuit).
-    table_url = _table_url("zeeker-judgements", "ad_hoc_synthetic_table")
+    table_url = _table_url("zeeker-judgements", "citation_principles")
     table_requests = [r for r in httpx_mock.get_requests() if str(r.url).startswith(table_url)]
     assert table_requests == [], f"Unexpected upstream request to {table_url}: {table_requests}"
 

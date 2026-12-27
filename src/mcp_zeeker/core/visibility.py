@@ -23,7 +23,7 @@ from typing import NoReturn
 from fastmcp.exceptions import ToolError
 
 from mcp_zeeker import config
-from mcp_zeeker.core.config_lookup import hidden_columns_for, hidden_tables_for
+from mcp_zeeker.core.config_lookup import PublicTable, public_surface, public_table
 from mcp_zeeker.core.datasette_client import DatabaseSummary, DatasetteClient
 
 # ---------------------------------------------------------------------------
@@ -131,11 +131,13 @@ async def _get_database_summary(database: str) -> DatabaseSummary:
 
 
 async def _visible_tables(database: str) -> set[str]:
-    """Return the set of non-hidden table names for a database.
+    """Return the set of PUBLIC table names for a database (PUB-1).
 
-    Applies BOTH the upstream hidden flag AND the config denylist (HIDDEN_TABLES).
-    Used by list_tables AND describe_table — single source of truth for what is
-    visible (DISC-05: both hidden and nonexistent fail `name not in visible`).
+    Public = declared in config.CATALOG ∩ present and visible upstream ∩ not
+    config-hidden — computed by the single resolver
+    `core.config_lookup.public_surface`. An undeclared upstream table is
+    absent here exactly like a nonexistent one (DISC-05: both fail
+    `name not in visible`).
 
     CRITICAL (Pitfall 1): NEVER add a separate HIDDEN_TABLES pre-check before
     calling this function. The DISC-05 side-channel test detects separate code
@@ -143,8 +145,19 @@ async def _visible_tables(database: str) -> set[str]:
     short-circuit some paths and break the counter assertion.
     """
     summary = await _get_database_summary(database)
-    hidden_set = hidden_tables_for(database)
-    return {t.name for t in summary.tables if not t.hidden and t.name not in hidden_set}
+    return set(public_surface(database, summary))
+
+
+async def _public_table(database: str, table: str) -> PublicTable:
+    """Resolve database.table to its public view, or raise the same
+    unknown_database / unknown_table error a nonexistent name gets."""
+    if database not in config.ALLOWED_DATABASES:
+        raise_unknown_database(database)
+    summary = await _get_database_summary(database)
+    pt = public_table(database, table, summary)
+    if pt is None:
+        raise_unknown_table(database, table)
+    return pt
 
 
 async def _resolve_table(database: str, table: str) -> None:
@@ -170,17 +183,17 @@ async def _resolve_table(database: str, table: str) -> None:
 
 
 async def _visible_columns(database: str, table: str) -> set[str]:
-    """Return the set of visible column names for database.table.
+    """Return the set of PUBLIC column names for database.table (PUB-1).
 
-    Reuses describe_table's logic: upstream column set minus hidden_columns_for.
-    Reads via `_get_database_summary(database)` — the same upstream call used
-    by `_visible_tables` (D3-06 / Pitfall 5: single source of truth for column
-    visibility). Routes through DatabaseSummaryCache when available (#6c / #10).
+    Declared fields ∩ upstream columns − withheld identifiers, from the single
+    resolver. An undeclared upstream column is absent exactly like a
+    nonexistent one. Reads via `_get_database_summary(database)` — the same
+    upstream call used by `_visible_tables` (D3-06 / Pitfall 5).
 
     CRITICAL (Pitfall 1): NEVER add a separate HIDDEN_COLUMNS pre-check before
     this function — the counter-patch test in test_retrieval_side_channel.py
     detects separate code paths via raise_unknown_column invocation counts.
     """
     summary = await _get_database_summary(database)
-    t = next(ts for ts in summary.tables if ts.name == table)
-    return set(t.columns) - hidden_columns_for(database, table)
+    pt = public_table(database, table, summary)
+    return set(pt.columns) if pt is not None else set()
