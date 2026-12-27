@@ -119,9 +119,10 @@ def test_pending_items_are_exactly_the_guidance_search_opening() -> None:
     assert pending == ["pdpc.guidance_by_topic", "pdpc.regulatory_guidance"]
     for key in pending:
         t = CATALOG.table(*key.split("."))
-        # Safe position: metadata-only preview, no snippet, no passage, no fetch.
-        assert t.record_search.preview.get("summary", "x") is None
-        assert t.record_search.snippet is False
+        # Maintainer decision (27 December 2026): the summary is shown like an
+        # enforcement decision summary. Still restricted: no passage, no fetch.
+        assert t.record_search.preview.get("summary") == "summary"
+        assert t.record_search.snippet is True
         assert t.passage_search is None
         assert Operation.URL_FETCH not in t.operations
 

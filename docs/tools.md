@@ -697,8 +697,9 @@ A narrower scope (fewer collections or databases) needs less capacity and is sta
 guidance tables alone and `collections=["guidance", "enforcement"]` both collections. A guidance row's `url` is the PDPC page
 (`page_url`), its `date` is `published_date`, and its `_citation` reads
 `PDPC guidance: <title> (<published_date>) — <page_url>` (or `PDPC regulatory guidance: …`).
-Pending a reviewed text policy, guidance rows carry `summary: null` and
-`match_context: null`, and guidance passages (`*_fragments`) are not searched.
+A guidance row carries its `summary` (the PDPC's own page text; `summary_origin: publisher`,
+`text_policy: process-only`) and, in the ranked modes, a short `match_context` quote, as an
+enforcement row does. Guidance passages (`*_fragments`) are not searched.
 
 A guidance row without a `page_url` cannot be cited: its search target fails (counted in
 `failed_tables`, absent from `upstream_total_hits`, `uncitable_record` in coverage) and a `query_table` call returning such a

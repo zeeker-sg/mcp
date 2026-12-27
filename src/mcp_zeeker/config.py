@@ -152,12 +152,11 @@ CATALOG_EVIDENCE_DATE: str = "2026-12-22"
 
 _PENDING_GUIDANCE_SEARCH = Review(
     ReviewStatus.PENDING,
-    "Opened after 3171d2f by the EVID-1 guidance repair. The summary's origin "
-    "(PDPC) and terms (government copyright, process-only) were recorded on "
-    "27 December 2026. Safe position until the maintainer decides whether the "
-    "summary may be shown: titles/topics/summaries "
-    "are matched, the preview carries metadata only (summary null), "
-    "match_context is suppressed, no passage channel, no URL fetch.",
+    "Opened after 3171d2f by the EVID-1 guidance repair. Maintainer decisions "
+    "of 27 December 2026: the summary is the PDPC's own text, held under "
+    "government copyright (process-only), and is shown the way an enforcement "
+    "decision summary is (preview, matched-text quote, default columns). "
+    "Still restricted: no passage channel, no URL fetch.",
 )
 
 _CATALOG_DATABASES: tuple[DatabaseDecl, ...] = (
@@ -579,10 +578,8 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         source_type=SourceType.REGULATORY_GUIDANCE,
         # Origin confirmed by the maintainer on 27 December 2026 (revision
-        # 2026-12-27.1): `summary` is PDPC's own page text, not generated. This
-        # records who wrote it and on what terms (_PDPC_COPYRIGHT); showing it
-        # is a separate decision, so the summary stays out of previews and the
-        # default projection.
+        # 2026-12-27.1): `summary` is PDPC's own page text, not generated, and
+        # is shown like an enforcement decision summary (_PDPC_COPYRIGHT terms).
         summary_origin=SummaryOrigin.PUBLISHER,
         attribution=_PDPC_SOURCE,
         fields=(
@@ -594,8 +591,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "summary",
             "imported_on",
         ),
-        # EVID-1: metadata only — whether `summary` may be shown is undecided.
-        light=("title", "topic", "published_date", "page_url", "pdf_url"),
+        light=("title", "topic", "published_date", "page_url", "pdf_url", "summary"),
         date=DateSemantics("published_date", "Date PDPC published the guidance (may be empty)"),
         content_policy=_PDPC_COPYRIGHT,
         # EVID-1: page_url is the locator; pdf_url is often empty and never needed.
@@ -608,8 +604,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         record_search=RecordSearch(
             fields=("title", "topic", "summary"),
             weights={"title": 10.0, "topic": 3.0, "summary": 5.0},
-            preview={"date": "published_date", "summary": None, "url": "page_url"},
-            snippet=False,
+            preview={"date": "published_date", "summary": "summary", "url": "page_url"},
             distinct_within_list=True,
             review=_PENDING_GUIDANCE_SEARCH,
         ),
@@ -625,10 +620,8 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         ),
         source_type=SourceType.REGULATORY_GUIDANCE,
         # Origin confirmed by the maintainer on 27 December 2026 (revision
-        # 2026-12-27.1): `summary` is PDPC's own page text, not generated. This
-        # records who wrote it and on what terms (_PDPC_COPYRIGHT); showing it
-        # is a separate decision, so the summary stays out of previews and the
-        # default projection.
+        # 2026-12-27.1): `summary` is PDPC's own page text, not generated, and
+        # is shown like an enforcement decision summary (_PDPC_COPYRIGHT terms).
         summary_origin=SummaryOrigin.PUBLISHER,
         attribution=_PDPC_SOURCE,
         fields=(
@@ -640,7 +633,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
             "summary",
             "imported_on",
         ),
-        light=("title", "topic", "published_date", "page_url", "pdf_url"),
+        light=("title", "topic", "published_date", "page_url", "pdf_url", "summary"),
         date=DateSemantics("published_date", "Date PDPC published the guidance (may be empty)"),
         content_policy=_PDPC_COPYRIGHT,
         citation=Citation(
@@ -651,8 +644,7 @@ _CATALOG_TABLES: tuple[TableDecl, ...] = (
         record_search=RecordSearch(
             fields=("title", "topic", "summary"),
             weights={"title": 10.0, "topic": 3.0, "summary": 5.0},
-            preview={"date": "published_date", "summary": None, "url": "page_url"},
-            snippet=False,
+            preview={"date": "published_date", "summary": "summary", "url": "page_url"},
             distinct_within_list=True,
             review=_PENDING_GUIDANCE_SEARCH,
         ),
@@ -1163,7 +1155,7 @@ _CATALOG_COLLECTIONS: tuple[CollectionDecl, ...] = (
         default_search=False,
         aliases=("PDPC guidance", "advisory guidelines", "checklist", "practical guidance"),
         limitations=(
-            "Record search only (no passage search); summaries are not shown pending review.",
+            "Record search only (no passage search).",
             "No fetch by URL: use query_table with an exact filter on title.",
         ),
         lookups=(Lookup("query_table", "Exact filter on title in either table."),),

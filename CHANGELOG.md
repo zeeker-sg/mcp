@@ -2,9 +2,9 @@
 
 ## [Unreleased]
 
-### Changed — Text lifted from the PDPC is noted as government copyright; guidance summaries are labelled as the publisher's text
+### Changed — PDPC text is noted as government copyright; guidance summaries are labelled and shown
 
-Catalog revision `2026-12-27.1`. Two decisions by the maintainer on 27 December 2026.
+Catalog revision `2026-12-27.1`. Three decisions by the maintainer on 27 December 2026.
 
 **Terms.** Text taken from the PDPC website is noted as `Copyright Government of Singapore`,
 `redistribution: process-only`, with the PDPC's terms page as the link. It was the Singapore
@@ -17,17 +17,22 @@ unrecorded elsewhere.
   tables have no heavy column, so no `_policy` block is served for them. Their
   `text_policy` label on coverage-enabled search rows and in the collection directory
   moves from `unreviewed` to `process-only`.
-- Unchanged: the `pdpc` index licence on rows and provenance (`CC-BY-4.0`), every column a
-  caller receives, and `sg-gov-newsrooms.pdpc_news` (its text stays withheld and its terms
-  stay unconfirmed).
+- Unchanged: the `pdpc` index licence on rows and provenance (`CC-BY-4.0`), and
+  `sg-gov-newsrooms.pdpc_news` (its text stays withheld and its terms stay unconfirmed).
 
 **Origin.** The `summary` column of `pdpc.guidance_by_topic` and `pdpc.regulatory_guidance`
 is the PDPC's own page text, not generated text. Coverage-enabled search rows from the
 `guidance` collection report `"summary_origin": "publisher"` in place of `"unknown"`. The
 origin of the enforcement decision `summary` is still `unknown`.
 
-Nothing opens. Guidance search previews keep `summary: null`, no matched text is quoted,
-and there is still no passage search and no `fetch` by URL for the guidance tables.
+**Shown.** Guidance summaries are shown the way enforcement decision summaries are.
+
+- `search`: a guidance row carries its `summary` (it was `null`) and, in the ranked modes,
+  a `match_context` quote (it was `null`).
+- `query_table`: `summary` is in the default columns of both guidance tables. **Migration
+  note:** a call without `columns` now returns one more key per row.
+- Still closed: guidance passages are not searched and `fetch` does not support the
+  guidance tables.
 
 ### Fixed — Error messages, logs and protocol errors echoed caller input or internals; idle eviction could reset the daily limit (SAFE-1, COMPAT-1)
 

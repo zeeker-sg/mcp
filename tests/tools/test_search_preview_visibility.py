@@ -202,7 +202,15 @@ def test_resolver_suppresses_an_unavailable_optional_override(table: str) -> Non
     from mcp_zeeker.core.search import resolve_preview_columns
 
     preview = resolve_preview_columns("pdpc", table, _GUIDANCE_COLUMNS - {"published_date"})
-    assert preview == {"title": "title", "date": None, "summary": None, "url": "page_url"}
+    assert preview == {"title": "title", "date": None, "summary": "summary", "url": "page_url"}
+    # The summary override is optional too: unavailable upstream, it is suppressed.
+    preview = resolve_preview_columns("pdpc", table, _GUIDANCE_COLUMNS - {"summary"})
+    assert preview == {
+        "title": "title",
+        "date": "published_date",
+        "summary": None,
+        "url": "page_url",
+    }
 
 
 def test_resolver_never_falls_back_past_an_unavailable_override(

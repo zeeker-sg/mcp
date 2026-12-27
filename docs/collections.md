@@ -153,7 +153,7 @@ Also called: PDPC guidance, advisory guidelines, checklist, practical guidance.
 
 License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Review: **pending** — Opened after 3171d2f by the EVID-1 guidance repair. The summary's origin (PDPC) and terms (government copyright, process-only) were recorded on 27 December 2026. Safe position until the maintainer decides whether the summary may be shown: titles/topics/summaries are matched, the preview carries metadata only (summary null), match_context is suppressed, no passage channel, no URL fetch.
+Review: **pending** — Opened after 3171d2f by the EVID-1 guidance repair. Maintainer decisions of 27 December 2026: the summary is the PDPC's own text, held under government copyright (process-only), and is shown the way an enforcement decision summary is (preview, matched-text quote, default columns). Still restricted: no passage channel, no URL fetch.
 
 | Table | Description | Operations | Text policy | Summary origin | Licence |
 |---|---|---|---|---|---|
@@ -166,7 +166,7 @@ Direct lookup:
 
 Limitations:
 
-- Record search only (no passage search); summaries are not shown pending review.
+- Record search only (no passage search).
 - No fetch by URL: use query_table with an exact filter on title.
 
 Attribution: Personal Data Protection Commission (PDPC) Singapore

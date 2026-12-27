@@ -16,7 +16,7 @@ from __future__ import annotations
 import pytest
 
 from mcp_zeeker import config
-from mcp_zeeker.core.catalog import SummaryOrigin
+from mcp_zeeker.core.catalog import Operation, SummaryOrigin
 
 PDPC_TEXT_TABLES = (
     "enforcement_decisions",
@@ -62,3 +62,28 @@ def test_the_note_does_not_guess_who_wrote_the_enforcement_summary() -> None:
         config.CATALOG.table("pdpc", "enforcement_decisions").summary_origin
         is SummaryOrigin.UNKNOWN
     )
+
+
+GUIDANCE_TABLES = ("guidance_by_topic", "regulatory_guidance")
+
+
+@pytest.mark.parametrize("table", GUIDANCE_TABLES)
+def test_guidance_summary_is_shown_like_an_enforcement_summary(table: str) -> None:
+    """Maintainer decision (27 December 2026): show the guidance summary in
+    search results and in the default columns, as enforcement summaries are."""
+    decl = config.CATALOG.table("pdpc", table)
+    enforcement = config.CATALOG.table("pdpc", "enforcement_decisions")
+    assert "summary" in decl.light and "summary" in enforcement.light
+    assert "summary" in config.LIGHT_COLUMNS[f"pdpc.{table}"]
+    assert decl.record_search is not None
+    assert decl.record_search.snippet is True
+    assert decl.record_search.preview.get("summary", "summary") == "summary"
+    assert f"pdpc.{table}" not in config.SEARCH_SNIPPET_SUPPRESSED
+
+
+@pytest.mark.parametrize("table", GUIDANCE_TABLES)
+def test_guidance_passage_search_and_url_fetch_stay_closed(table: str) -> None:
+    ops = config.CATALOG.table("pdpc", table).operations
+    assert Operation.SEARCH_PASSAGE not in ops
+    assert Operation.URL_FETCH not in ops
+    assert f"pdpc.{table}" not in config.URL_COLUMNS
