@@ -48,6 +48,24 @@ OPEN_HANSARD_ATTRIBUTION: str = (
     "an unofficial archive."
 )
 
+# SRCH-1: one short search-scope blurb per allowed database. The search tool's
+# default-scope and explicit-only sentences (description AND the `databases`
+# field) are generated from this, SEARCH_DEFAULT_DATABASES and
+# ALLOWED_DATABASES, so a database cannot be added without being described
+# or be misclassified. tests/tools/test_search_description.py checks every
+# allowed database has exactly one blurb.
+SEARCH_DATABASE_BLURBS: dict[str, str] = {
+    "zeeker-judgements": "court judgments",
+    "sglawwatch": "legal commentaries and headlines",
+    "sg-law-cookies": "curated summaries of Singapore court judgments",
+    "pdpc": "PDPC enforcement decisions and guidance — use for personal-data/PDPA questions",
+    "sg-gov-newsrooms": "government agency press releases",
+    "sg-parliament": (
+        "Singapore's parliamentary record (Hansard), 1955 to the present. Source: "
+        + OPEN_HANSARD_ATTRIBUTION
+    ),
+}
+
 DATABASE_DESCRIPTIONS: dict[str, str] = {
     "zeeker-judgements": (
         "Singapore court judgments — High Court, Court of Appeal, and subordinate courts."
@@ -79,8 +97,18 @@ DATABASE_DESCRIPTIONS: dict[str, str] = {
 # Hidden tables / columns (Phase 2 extended values per D2-09, D2-10)
 # ---------------------------------------------------------------------------
 
-# D2-09: platform-internal denylist + sglawwatch legacy hidden tables
+# D2-09: platform-internal denylist + sglawwatch legacy hidden tables.
+# Keyed on "<db>" (per-database) or "*" (withheld from EVERY database,
+# including any added to ALLOWED_DATABASES later). Read ONLY through
+# core.config_lookup.hidden_tables_for, which unions the two.
+#
+# CAT-1: `_zeeker_provenance` and `_pdpc_detail_backfill` are operational
+# tables (pipeline provenance / backfill bookkeeping) with no reviewed
+# public audience. Withheld from every public path pending data-steward
+# review; no safe public alternative exists yet. Do not re-enable for
+# compatibility.
 HIDDEN_TABLES: dict[str, set[str]] = {
+    "*": {"_zeeker_provenance", "_pdpc_detail_backfill"},
     "zeeker-judgements": {"_zeeker_schemas", "_zeeker_updates"},
     "pdpc": {"_zeeker_schemas", "_zeeker_updates"},
     "sg-gov-newsrooms": {"_zeeker_schemas", "_zeeker_updates"},
