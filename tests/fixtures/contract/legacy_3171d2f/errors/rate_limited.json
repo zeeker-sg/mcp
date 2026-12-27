@@ -1,0 +1,15 @@
+{
+  "body": {
+    "error": {
+      "code": "rate_limited",
+      "message": "Rate limit exceeded",
+      "request_id": "",
+      "retry_after_seconds": 1
+    }
+  },
+  "catalog_code": "rate_limited",
+  "content_type": "application/json",
+  "first_status": 200,
+  "retry_after_header": "1",
+  "status": 429
+}

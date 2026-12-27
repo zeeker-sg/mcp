@@ -1,0 +1,18 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "database": "zeeker-judgements",
+        "sort": "nope",
+        "table": "judgments"
+      },
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "unknown_column: Column not found: zeeker-judgements.judgments.nope"
+      ],
+      "tool": "query_table"
+    }
+  ],
+  "catalog_code": "unknown_column"
+}

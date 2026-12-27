@@ -1,0 +1,17 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "database": "nope",
+        "table": "judgments"
+      },
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "unknown_database: Database not found: nope"
+      ],
+      "tool": "describe_table"
+    }
+  ],
+  "catalog_code": "unknown_database"
+}

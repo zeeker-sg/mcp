@@ -1,0 +1,16 @@
+{
+  "calls": [
+    {
+      "arguments": {
+        "query": "   "
+      },
+      "is_error": true,
+      "structured_content": null,
+      "text_blocks": [
+        "invalid_query: query syntax not supported"
+      ],
+      "tool": "search"
+    }
+  ],
+  "catalog_code": "invalid_query"
+}

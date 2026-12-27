@@ -1,0 +1,52 @@
+[
+  {
+    "arguments": {
+      "database": "zeeker-judgements",
+      "table": "judgments"
+    },
+    "is_error": false,
+    "structured_content": {
+      "data": [
+        {
+          "_citation": "NG KAI HOE RAYMOND v Wong Peng Kong [2026] SGDC 136 (SGDC, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGDC_136",
+          "case_name": "NG KAI HOE RAYMOND v Wong Peng Kong",
+          "citation": "[2026] SGDC 136",
+          "court": "SGDC",
+          "decision_date": "2026-04-17",
+          "source_url": "https://www.elitigation.sg/gd/s/2026_SGDC_136",
+          "summary": "In the District Court, Deputy Registrar Navin Anand decided a defamation action brought by Ng Kai Hoe Raymond against Wong Peng Kong regarding a Facebook post. The court addressed whether the publication was substantial and whether the Claimant's reputation warranted substantial damages. Awarding only $1 in nominal damages, the court held that publication was extremely limited, evidenced by minimal engagement. Furthermore, the court found the Claimant's reputation was unworthy of significant legal protection due to prior allegations of misconduct. The court cited *Jameel* and *Qingdao Bohai* regarding limited publication and *Youprint Productions* regarding costs."
+        },
+        {
+          "_citation": "QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA [2026] SGCA 19 (SGCA, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGCA_19",
+          "case_name": "QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA",
+          "citation": "[2026] SGCA 19",
+          "court": "SGCA",
+          "decision_date": "2026-04-17",
+          "source_url": "https://www.elitigation.sg/gd/s/2026_SGCA_19",
+          "summary": "In *Qureshi Mohamed Aslam v Majlis Ugama Islam, Singapura*, the Court of Appeal dismissed an appeal against the High Court's refusal of permission for judicial review of an Appeal Board decision under the Administration of Muslim Law Act."
+        }
+      ],
+      "pagination": {
+        "failed_tables": 0,
+        "next_cursor": "N2UyMDYxNTE0ZTNhYmEyY3wy",
+        "next_offset": null,
+        "total": null,
+        "truncated": false,
+        "upstream_total_hits": {}
+      },
+      "provenance": {
+        "attribution": "Zeeker (zeeker.sg) — curated Singapore legal datasets",
+        "database": "zeeker-judgements",
+        "license": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "retrieved_at": "2026-01-01T00:00:00Z",
+        "source": "data.zeeker.sg",
+        "table": "judgments"
+      }
+    },
+    "text_blocks": [
+      "{\"data\":[{\"citation\":\"[2026] SGDC 136\",\"case_name\":\"NG KAI HOE RAYMOND v Wong Peng Kong\",\"decision_date\":\"2026-04-17\",\"court\":\"SGDC\",\"source_url\":\"https://www.elitigation.sg/gd/s/2026_SGDC_136\",\"summary\":\"In the District Court, Deputy Registrar Navin Anand decided a defamation action brought by Ng Kai Hoe Raymond against Wong Peng Kong regarding a Facebook post. The court addressed whether the publication was substantial and whether the Claimant's reputation warranted substantial damages. Awarding only $1 in nominal damages, the court held that publication was extremely limited, evidenced by minimal engagement. Furthermore, the court found the Claimant's reputation was unworthy of significant legal protection due to prior allegations of misconduct. The court cited *Jameel* and *Qingdao Bohai* regarding limited publication and *Youprint Productions* regarding costs.\",\"_citation\":\"NG KAI HOE RAYMOND v Wong Peng Kong [2026] SGDC 136 (SGDC, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGDC_136\"},{\"citation\":\"[2026] SGCA 19\",\"case_name\":\"QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA\",\"decision_date\":\"2026-04-17\",\"court\":\"SGCA\",\"source_url\":\"https://www.elitigation.sg/gd/s/2026_SGCA_19\",\"summary\":\"In *Qureshi Mohamed Aslam v Majlis Ugama Islam, Singapura*, the Court of Appeal dismissed an appeal against the High Court's refusal of permission for judicial review of an Appeal Board decision under the Administration of Muslim Law Act.\",\"_citation\":\"QURESHI MOHAMED ASLAM v MAJLIS UGAMA ISLAM, SINGAPURA [2026] SGCA 19 (SGCA, 2026-04-17) — https://www.elitigation.sg/gd/s/2026_SGCA_19\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":\"zeeker-judgements\",\"table\":\"judgments\",\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":{\"total\":null,\"next_offset\":null,\"next_cursor\":\"N2UyMDYxNTE0ZTNhYmEyY3wy\",\"truncated\":false,\"upstream_total_hits\":{},\"failed_tables\":0}}"
+    ],
+    "tool": "query_table"
+  }
+]

@@ -1,0 +1,24 @@
+[
+  {
+    "arguments": [
+      {
+        "description": null,
+        "name": "query",
+        "required": true
+      }
+    ],
+    "description": "Route Singapore law cookie searches to the sg-law-cookies database",
+    "name": "search_cookies"
+  },
+  {
+    "arguments": [
+      {
+        "description": null,
+        "name": "query",
+        "required": true
+      }
+    ],
+    "description": "Route Singapore court judgment searches to the judgments database",
+    "name": "search_judgements"
+  }
+]

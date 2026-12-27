@@ -1,0 +1,305 @@
+[
+  {
+    "arguments": {
+      "databases": [
+        "sg-gov-newsrooms"
+      ],
+      "query": "appeal"
+    },
+    "is_error": false,
+    "structured_content": {
+      "data": [
+        {
+          "_citation": "ACRA Alert: Beware of Scam Emails (announcement, 2026-03-20) — https://www.acra.gov.sg/news-events/news-announcements/acra-alert--beware-of-scam-emails/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-03-20",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "ACRA has issued an urgent alert regarding phishing emails impersonating the regulator. These scams utilize alarming subject lines, such as notifications of intended company dissolution under Section 344A or regulatory compliance warnings, to trick recipients into clicking malicious links. Business owners, directors, and Corporate Service Providers (CSPs) are particularly vulnerable to these deceptive tactics. To safeguard your entity, always verify sender authenticity and avoid clicking suspicious links or downloading unexpected attachments. ACRA emphasizes that these unauthorized emails are not legitimate communications. If encountered, please report such incidents to the Singapore Police Force immediately.",
+          "table": "acra_news",
+          "title": "ACRA Alert: Beware of Scam Emails",
+          "url": "https://www.acra.gov.sg/news-events/news-announcements/acra-alert--beware-of-scam-emails/"
+        },
+        {
+          "_citation": "AGC Press Release - Senior Management Appointment (press-release, 2026-03-23) — https://www.agc.gov.sg/newsroom/agc-press-release---senior-management-appointment-dag-thean/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-03-23",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "The President has appointed Justice Valerie Thean as Deputy Attorney-General for a two-year term effective 1 April 2026. Transitioning from the Judiciary, Justice Thean brings extensive expertise from across the Legal Service and the Bench, specifically in Family Law and Juvenile Justice. This senior management appointment strengthens the Attorney-General’s Chambers' leadership by integrating deep judicial experience into the state’s prosecutorial and advisory arm. For legal practitioners and policymakers, her appointment signifies a robust reinforcement of the AGC’s institutional capacity to manage specialized legal domains through a lens shaped by her judicial background.",
+          "table": "agc_news",
+          "title": "AGC Press Release - Senior Management Appointment",
+          "url": "https://www.agc.gov.sg/newsroom/agc-press-release---senior-management-appointment-dag-thean/"
+        },
+        {
+          "_citation": "CCS Clears Proposed Acquisition of assets by Zuellig Pharma Holdings Pte. Limited (announcement, 2026-05-05) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-proposed-acquisition-of-assets-by-zuellig-pharma-holdings-pte--limited",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-05-05",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "The CCCS has cleared the acquisition of certain assets by Zuellig Pharma Holdings Pte. Limited from Eli Lilly and Company, involving the supply and distribution of erectile dysfunction (ED) medications in Singapore. The Commission concluded the transaction would not cause a substantial lessening of competition, as Cialis is not a \"must-have\" product for distributors and the Applicant would lack the ability to preferentially promote it over other ED medications. This decision highlights the regulator’s focus on maintaining market contestability and preventing anti-competitive advantages in the pharmaceutical distribution sector following asset transfers.",
+          "table": "ccs_news",
+          "title": "CCS Clears Proposed Acquisition of assets by Zuellig Pharma Holdings Pte. Limited",
+          "url": "https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-proposed-acquisition-of-assets-by-zuellig-pharma-holdings-pte--limited"
+        },
+        {
+          "_citation": "Joint Statement between IPOS and JPO (update, 2026-05-12) — https://www.ipos.gov.sg/news/news-collection/joint-statement-between-the-intellectual-property-office-of-singapore--ipos--and-the-japan-patent-office--jpo-",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-05-12",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "The Intellectual Property Office of Singapore (IPOS) and the Japan Patent Office (JPO) have launched a new initiative to deepen collaboration on integrating Artificial Intelligence (AI) into patent substantive examination. Building on their existing partnership, this initiative addresses rapid technological advancements and the global rise of AI-enabled IP systems. For patent practitioners and inventors, this signals a move toward more efficient, technology-driven examination processes. For policy researchers, it marks a significant step toward harmonizing AI-driven workflows internationally, potentially setting new precedents for how patent offices worldwide manage the increasing complexities of modern technological innovation.",
+          "table": "ipos_news",
+          "title": "Joint Statement between IPOS and JPO",
+          "url": "https://www.ipos.gov.sg/news/news-collection/joint-statement-between-the-intellectual-property-office-of-singapore--ipos--and-the-japan-patent-office--jpo-"
+        },
+        {
+          "_citation": "Justice See Kee Oon: Effective Appellate Advocacy (Speech, 2026-05-08) — https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-see-kee-oon--effective-appellate-advocacy",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-05-08",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "In his keynote address at the Law Society’s 2026 Civil Appellate Advocacy Course, Justice See Kee Oon reviewed the significant evolution of Singapore’s appellate landscape. Driven by rising case complexity and volume, key structural reforms include the 2021 establishment of the Appellate Division of the High Court to alleviate the Court of Appeal's workload. Additionally, the 2022 Rules of Court 2021 introduced a two-track regime to streamline proceedings based on case nature. These developments are vital for practitioners to understand, as they represent a strategic shift towards efficient resource management and specialized adjudication within the Supreme Court.",
+          "table": "judiciary_news",
+          "title": "Justice See Kee Oon: Effective Appellate Advocacy",
+          "url": "https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-see-kee-oon--effective-appellate-advocacy"
+        },
+        {
+          "_citation": "SGLaw200 Youth Forum Underscores Role of Youth in Shaping the Future of the Rule of Law (press-releases, 2026-05-13) — https://www.mlaw.gov.sg/sglaw200-youth-forum-underscores-role-of-youth-in-shaping-the-future-of-rule-of-law/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-05-13",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "The Ministry of Law and IPS will host the SGLaw200 Youth Forum on 13 May 2026, commemorating the bicentennial of Singapore’s modern legal system. Featuring PM Lawrence Wong and Minister Edwin Tong, the Forum engages youth and industry leaders to discuss the Rule of Law’s role in social cohesion and access to justice. For practitioners and policymakers, the event signals a strategic focus on adapting legal frameworks to address emerging challenges in technology, sustainability, and economic progress. Furthermore, the MinLaw Ideation Challenge final stage demonstrates a state commitment to fostering legal innovation through youth-led, real-world solutions.",
+          "table": "mlaw_news",
+          "title": "SGLaw200 Youth Forum Underscores Role of Youth in Shaping the Future of the Rule of Law",
+          "url": "https://www.mlaw.gov.sg/sglaw200-youth-forum-underscores-role-of-youth-in-shaping-the-future-of-rule-of-law/"
+        },
+        {
+          "_citation": "Labour Market Advance Release – First Quarter 2026 (statistics, 2026-04-30) — https://www.mom.gov.sg/newsroom/press-releases/2026/0430-labour-market-advance-release-1q-2026",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-04-30",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "Singapore’s labour market remained resilient in 1Q 2026, marking 18 consecutive quarters of employment growth. Although total employment increased by 5,000, businesses are becoming increasingly cautious regarding hiring and wage plans due to global economic uncertainty. This shift affects all stakeholders, signaling a move toward more measured expansion. To navigate this, employers should leverage the new SkillsFuture Workforce Development Grant (Job Redesign+) to drive productivity through workforce transformation, while workers must proactively upskill via available programmes to remain competitive. Success in this changing landscape will depend on strategic human capital investment and adaptability.",
+          "table": "mom_news",
+          "title": "Labour Market Advance Release – First Quarter 2026",
+          "url": "https://www.mom.gov.sg/newsroom/press-releases/2026/0430-labour-market-advance-release-1q-2026"
+        },
+        {
+          "_citation": "Singapore Data Festival 2026 (events, 2026-07-24) — https://www.pdpc.gov.sg/media-events/singapore-data-festival-2026",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-07-24",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "The Singapore Data Festival 2026 brings together regulators, industry leaders, and tech practitioners to promote responsible data stewardship and innovation. For privacy professionals and legal counsel, the event underscores the necessity of aligning data-driven growth with robust protection standards. As the festival focuses on navigating emerging technologies, it highlights the importance of embedding privacy-by-design into organizational processes. Participation is essential for ensuring that data governance frameworks remain resilient against evolving regulatory scrutiny and align with Singapore’s strategic push for a secure, trustworthy, and data-driven digital economy.",
+          "table": "pdpc_news",
+          "title": "Singapore Data Festival 2026",
+          "url": "https://www.pdpc.gov.sg/media-events/singapore-data-festival-2026"
+        },
+        {
+          "_citation": "Public Consultation on the Corporate and Accounting Laws (Amendment) Bill (announcement, 2025-07-14) — https://www.acra.gov.sg/news-events/news-announcements/877/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2025-07-14",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "MOF and ACRA are proposing amendments to the Companies, LLP, LP, ACRA, and Accountants Acts via the Corporate and Accounting Laws (Amendment) Bill. These changes aim to curb company misuse for unlawful purposes, reduce regulatory burdens, protect shareholders, and strengthen the oversight of public accountants. Affected entities, including business owners, accounting professionals, and corporate service providers, should prepare for potential shifts in compliance requirements. Stakeholders are encouraged to review the draft Bill and submit feedback through the REACH portal or FormSG by 31 July 2025 to influence Singapore’s evolving regulatory landscape.",
+          "table": "acra_news",
+          "title": "Public Consultation on the Corporate and Accounting Laws (Amendment) Bill",
+          "url": "https://www.acra.gov.sg/news-events/news-announcements/877/"
+        },
+        {
+          "_citation": "Opening of the Legal Year 2026 - Speech by the Attorney-General Lucien Wong S.C. (speech, 2026-01-12) — https://www.agc.gov.sg/newsroom/opening-of-the-legal-year-2026-speech-by-the-attorney-general-lucien-wong-s-c-/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-01-12",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "In his speech opening the Legal Year 2026, Attorney-General Lucien Wong S.C. commemorated the bicentennial of the Second Charter of Justice 1826, reaffirming the historical foundations of Singapore’s legal system and the importation of English law. Marking his tenth year in office, the AG reflected on the institutional breadth of the Attorney-General’s Chambers (AGC) and the Legal Service, noting its role as the State's prosecutor, legislative drafter, and civil adviser. This reflection underscores the AGC's critical function in maintaining the rule of law and supporting the nation's broader governance and regulatory frameworks.",
+          "table": "agc_news",
+          "title": "Opening of the Legal Year 2026 - Speech by the Attorney-General Lucien Wong S.C.",
+          "url": "https://www.agc.gov.sg/newsroom/opening-of-the-legal-year-2026-speech-by-the-attorney-general-lucien-wong-s-c-/"
+        },
+        {
+          "_citation": "CCS Raises Competition Concerns on the Proposed Transaction between SUTL Enterprise Ltd, One15 Marina KB Pte. Ltd. and Keppel Bay Pte Ltd. (announcement, 2026-04-27) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-raises-competition-concerns-on-the-proposed-transaction-between-sutl-enterprise-ltd--one15-marina-kb-pte--ltd--and-keppel-bay-pte-ltd-",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-04-27",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "The CCCS has raised competition concerns regarding SUTL Enterprise Ltd’s proposed acquisition of Marina at Keppel Bay from Keppel Bay Pte Ltd. Following a Phase 1 review, the regulator identified risks of a substantial lessening of competition in the marina berthing market, potentially enabling the merged entity to increase prices or reduce service quality. As the parties are close competitors, the transaction will proceed to an in-depth Phase 2 review unless the parties offer structural or behavioral commitments to mitigate these anti-competitive risks and address the heightened market concentration resulting from the merger.",
+          "table": "ccs_news",
+          "title": "CCS Raises Competition Concerns on the Proposed Transaction between SUTL Enterprise Ltd, One15 Marina KB Pte. Ltd. and Keppel Bay Pte Ltd.",
+          "url": "https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-raises-competition-concerns-on-the-proposed-transaction-between-sutl-enterprise-ltd--one15-marina-kb-pte--ltd--and-keppel-bay-pte-ltd-"
+        },
+        {
+          "_citation": "Why identifying and valuing intangible assets is good for business (media-release, 2025-08-26) — https://www.ipos.gov.sg/news/news-collection/why-identifying-and-valuing-intangible-assets-is-good-for-business/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2025-08-26",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "IPOS highlights that identifying and valuing intangible assets (IA)—including IP, data, and brands—is critical for modern business growth. With IA comprising 90% of S&P500 value, enterprises, particularly in ASEAN, must move beyond physical assets to unlock hidden potential. For practitioners and inventors, effective IA valuation is transformative; it drives higher M&A premiums, enables strategic patent monetization—as demonstrated by Qualcomm—and facilitates access to IP-backed financing. Mastering these valuations is essential for leveraging unrecorded assets to secure competitive advantages and liquidity within the evolving global innovation ecosystem.",
+          "table": "ipos_news",
+          "title": "Why identifying and valuing intangible assets is good for business",
+          "url": "https://www.ipos.gov.sg/news/news-collection/why-identifying-and-valuing-intangible-assets-is-good-for-business/"
+        },
+        {
+          "_citation": "Justice Aidan Xu: Speech at the National Conference on Judicial Process Re-engineering and Digital Transformation (Speech, 2026-04-11) — https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-aidan-xu--speech-at-the-national-conference-on-judicial-process-re-engineering-and-digital-transformation",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-04-11",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "Addressing the Indian judiciary in April 2026, Justice Aidan Xu, Singapore’s Judge in Charge of Transformation and Innovation, shared the Singapore Judiciary’s “considered and disciplined” approach to digital transformation. The address highlighted Singapore's strategic framework for adopting technology while safeguarding fairness, due process, and public trust. By presenting its experience in managing a unified, small-scale digital evolution, the Singapore Judiciary underscores its commitment to purposeful, measured technological integration. This engagement highlights the court's proactive role in international judicial cooperation and the global exchange of best practices for judicial process re-engineering.",
+          "table": "judiciary_news",
+          "title": "Justice Aidan Xu: Speech at the National Conference on Judicial Process Re-engineering and Digital Transformation",
+          "url": "https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-aidan-xu--speech-at-the-national-conference-on-judicial-process-re-engineering-and-digital-transformation"
+        },
+        {
+          "_citation": "Written Reply by Minister of Law Mr Edwin Tong SC on Improving Work Conditions for Legal Professionals (other, 2026-05-06) — https://www.mlaw.gov.sg/written-reply-by-minister-of-law-mr-edwin-tong-sc-on-improving-work-conditions-for-Legal-Professionals/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-05-06",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "Addressing concerns regarding lawyer attrition, the Ministry of Law clarified that most newly admitted lawyers intend to remain within the legal ecosystem, noting a 26% increase in practicing lawyers over the last decade. To ensure industry sustainability, the Future of the Legal Profession (FLPC) Committee has been established to comprehensively review professional challenges. For practitioners, this signifies an intensified policy focus on addressing workload and well-being, supported by active initiatives like the Singapore Academy of Law’s \"Mindful Business Movement\" and Law Society mentorship schemes, all aimed at fostering long-term talent retention and professional growth.",
+          "table": "mlaw_news",
+          "title": "Written Reply by Minister of Law Mr Edwin Tong SC on Improving Work Conditions for Legal Professionals",
+          "url": "https://www.mlaw.gov.sg/written-reply-by-minister-of-law-mr-edwin-tong-sc-on-improving-work-conditions-for-Legal-Professionals/"
+        },
+        {
+          "_citation": "MOM, NTUC, SNEF to Form Tripartite Jobs Council To Address AI’s Impact on Workers, Jobs and Businesses (general, 2026-04-30) — https://www.mom.gov.sg/newsroom/press-releases/2026/0430-formation-of-tripartite-jobs-council",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-04-30",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "The Ministry of Manpower, NTUC, and SNEF are establishing the Tripartite Jobs Council (TJC) to navigate the implications of Artificial Intelligence on Singapore’s workforce. This initiative brings together government, unions, and employers to proactively address how AI alters job roles, skill requirements, and business workflows. For HR professionals and employers, the TJC signals a focus on structured workforce transformation and continuous upskilling. For workers, it aims to mitigate displacement risks. This council is vital for ensuring that technological integration enhances productivity while maintaining employment stability and competitiveness in an increasingly automated economy.",
+          "table": "mom_news",
+          "title": "MOM, NTUC, SNEF to Form Tripartite Jobs Council To Address AI’s Impact on Workers, Jobs and Businesses",
+          "url": "https://www.mom.gov.sg/newsroom/press-releases/2026/0430-formation-of-tripartite-jobs-council"
+        },
+        {
+          "_citation": "New Undertakings on 9 April 2026 (announcements, 2026-04-14) — https://www.pdpc.gov.sg/media-events/new-undertakings-on-9-april-2026",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-04-14",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "The PDPC has accepted three Voluntary Undertakings following incidents involving ransomware, database misconfigurations, and erroneous email disclosures. These breaches resulted from inadequate access controls and insufficient operational safeguards. To remediate, the affected organisations will implement multi-factor authentication, row-level security, and enhanced email protocols. This outcome underscores the PDPC’s focus on proactive remediation through substantive technical and administrative improvements. For compliance professionals, this serves as a critical reminder that maintaining robust configuration management, regular security audits, and strict data handling procedures is essential to mitigating enforcement risks under the PDPA.",
+          "table": "pdpc_news",
+          "title": "New Undertakings on 9 April 2026",
+          "url": "https://www.pdpc.gov.sg/media-events/new-undertakings-on-9-april-2026"
+        },
+        {
+          "_citation": "Information products available in Bizfile iShop (announcement, 2025-04-09) — https://www.acra.gov.sg/news-events/news-announcements/863/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2025-04-09",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "ACRA has expanded its Bizfile iShop to include new downloadable information products, namely the Register of Members (ROM) and various Business Entity Extracts (such as entity registrations and annual declarations) for transactions lodged from 9 December 2024. This update directly impacts corporate service providers, accounting entities, and business owners requiring official company data. While this streamlines information retrieval, users must account for potential processing lags; specifically, a 60-minute waiting period is advised following share allotments or transfers to ensure all recent filings are accurately reflected in the purchased documents, preventing reliance on outdated records.",
+          "table": "acra_news",
+          "title": "Information products available in Bizfile iShop",
+          "url": "https://www.acra.gov.sg/news-events/news-announcements/863/"
+        },
+        {
+          "_citation": "New Forum For ASEAN Prosecutors / Attorneys General Established (other, 2025-09-15) — https://www.agc.gov.sg/newsroom/new-forum-for-asean-prosecutors-attorneys-general-established/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2025-09-15",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "On 15 September 2025, Attorney-General Lucien Wong and nine ASEAN counterparts signed the Declaration to establish the ASEAN Prosecutors / Attorneys General Meeting (APAGM) in Bali, Indonesia. The forum aims to bolster regional cooperation through enhanced case coordination, information sharing, and capacity building among prosecution agencies. Driven by the rise of transnational crime facilitated by digital and financial interconnectedness, the APAGM serves as a vital institutional mechanism for strengthening the rule of law. For legal practitioners and policymakers, this signifies a heightened commitment to integrated, multilateral prosecutorial efforts to combat cross-border criminal activity.",
+          "table": "agc_news",
+          "title": "New Forum For ASEAN Prosecutors / Attorneys General Established",
+          "url": "https://www.agc.gov.sg/newsroom/new-forum-for-asean-prosecutors-attorneys-general-established/"
+        },
+        {
+          "_citation": "CCS Clears the Completed Acquisition of Advanced Micro Foundry Pte. Ltd. by GLOBALFOUNDRIES Singapore Pte. Ltd. (media-release, 2026-04-13) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-the-completed-acquisition-of-advanced-micro-foundry-pte--ltd--by-globalfoundries-singapore-pte--ltd-/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2026-04-13",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "The CCCS has cleared the completed acquisition of Advanced Micro Foundry Pte. Ltd. (AMF) by GLOBALFOUNDRIES Singapore Pte. Ltd. Following its assessment, the Commission concluded that the transaction does not result in a substantial lessening of competition within the Singapore market for foundry services for pluggable transceivers. The decision was based on the parties' low combined market share, the lack of close competition between them, and the availability of viable alternative suppliers. This clearance indicates that the merger is unlikely to impair competitive pressure or consumer choice within this specialized semiconductor services segment.",
+          "table": "ccs_news",
+          "title": "CCS Clears the Completed Acquisition of Advanced Micro Foundry Pte. Ltd. by GLOBALFOUNDRIES Singapore Pte. Ltd.",
+          "url": "https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-the-completed-acquisition-of-advanced-micro-foundry-pte--ltd--by-globalfoundries-singapore-pte--ltd-/"
+        },
+        {
+          "_citation": "Circular: Fee Updates (media-release, 2025-07-21) — https://www.ipos.gov.sg/news/news-collection/circular--fee-updates/",
+          "_score": null,
+          "database": "sg-gov-newsrooms",
+          "date": "2025-07-21",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "match_context": null,
+          "summary": "IPOS has announced fee updates for various registries, effective 1 September 2025 and 1 April 2026. Key changes include increased costs for trademark applications, PCT searches, and patent/trademark renewals, alongside higher patent excess claim fees. Conversely, plant variety application fees will decrease. These adjustments target practitioners and IP holders, aiming to discourage the retention of non-performing IP and unnecessary prosecution delays while incentivizing concise, high-quality filings. This strategic move seeks to optimize the IP ecosystem’s efficiency, promote innovation, and ensure the sustainable operation of the registry.",
+          "table": "ipos_news",
+          "title": "Circular: Fee Updates",
+          "url": "https://www.ipos.gov.sg/news/news-collection/circular--fee-updates/"
+        }
+      ],
+      "pagination": {
+        "failed_tables": 0,
+        "next_cursor": null,
+        "next_offset": null,
+        "total": null,
+        "truncated": false,
+        "upstream_total_hits": {
+          "sg-gov-newsrooms.acra_news": 32,
+          "sg-gov-newsrooms.agc_news": 90,
+          "sg-gov-newsrooms.ccs_news": 11,
+          "sg-gov-newsrooms.ipos_news": 3,
+          "sg-gov-newsrooms.judiciary_news": 20,
+          "sg-gov-newsrooms.mlaw_news": 15,
+          "sg-gov-newsrooms.mom_news": 11,
+          "sg-gov-newsrooms.pdpc_news": 10
+        }
+      },
+      "provenance": {
+        "attribution": "Zeeker (zeeker.sg) — curated Singapore legal datasets",
+        "database": null,
+        "license": "mixed",
+        "license_url": null,
+        "retrieved_at": "2026-01-01T00:00:00Z",
+        "source": "data.zeeker.sg",
+        "table": null
+      }
+    },
+    "text_blocks": [
+      "{\"data\":[{\"title\":\"ACRA Alert: Beware of Scam Emails\",\"date\":\"2026-03-20\",\"summary\":\"ACRA has issued an urgent alert regarding phishing emails impersonating the regulator. These scams utilize alarming subject lines, such as notifications of intended company dissolution under Section 344A or regulatory compliance warnings, to trick recipients into clicking malicious links. Business owners, directors, and Corporate Service Providers (CSPs) are particularly vulnerable to these deceptive tactics. To safeguard your entity, always verify sender authenticity and avoid clicking suspicious links or downloading unexpected attachments. ACRA emphasizes that these unauthorized emails are not legitimate communications. If encountered, please report such incidents to the Singapore Police Force immediately.\",\"url\":\"https://www.acra.gov.sg/news-events/news-announcements/acra-alert--beware-of-scam-emails/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"acra_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"ACRA Alert: Beware of Scam Emails (announcement, 2026-03-20) — https://www.acra.gov.sg/news-events/news-announcements/acra-alert--beware-of-scam-emails/\"},{\"title\":\"AGC Press Release - Senior Management Appointment\",\"date\":\"2026-03-23\",\"summary\":\"The President has appointed Justice Valerie Thean as Deputy Attorney-General for a two-year term effective 1 April 2026. Transitioning from the Judiciary, Justice Thean brings extensive expertise from across the Legal Service and the Bench, specifically in Family Law and Juvenile Justice. This senior management appointment strengthens the Attorney-General’s Chambers' leadership by integrating deep judicial experience into the state’s prosecutorial and advisory arm. For legal practitioners and policymakers, her appointment signifies a robust reinforcement of the AGC’s institutional capacity to manage specialized legal domains through a lens shaped by her judicial background.\",\"url\":\"https://www.agc.gov.sg/newsroom/agc-press-release---senior-management-appointment-dag-thean/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"agc_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"AGC Press Release - Senior Management Appointment (press-release, 2026-03-23) — https://www.agc.gov.sg/newsroom/agc-press-release---senior-management-appointment-dag-thean/\"},{\"title\":\"CCS Clears Proposed Acquisition of assets by Zuellig Pharma Holdings Pte. Limited\",\"date\":\"2026-05-05\",\"summary\":\"The CCCS has cleared the acquisition of certain assets by Zuellig Pharma Holdings Pte. Limited from Eli Lilly and Company, involving the supply and distribution of erectile dysfunction (ED) medications in Singapore. The Commission concluded the transaction would not cause a substantial lessening of competition, as Cialis is not a \\\"must-have\\\" product for distributors and the Applicant would lack the ability to preferentially promote it over other ED medications. This decision highlights the regulator’s focus on maintaining market contestability and preventing anti-competitive advantages in the pharmaceutical distribution sector following asset transfers.\",\"url\":\"https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-proposed-acquisition-of-assets-by-zuellig-pharma-holdings-pte--limited\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ccs_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"CCS Clears Proposed Acquisition of assets by Zuellig Pharma Holdings Pte. Limited (announcement, 2026-05-05) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-proposed-acquisition-of-assets-by-zuellig-pharma-holdings-pte--limited\"},{\"title\":\"Joint Statement between IPOS and JPO\",\"date\":\"2026-05-12\",\"summary\":\"The Intellectual Property Office of Singapore (IPOS) and the Japan Patent Office (JPO) have launched a new initiative to deepen collaboration on integrating Artificial Intelligence (AI) into patent substantive examination. Building on their existing partnership, this initiative addresses rapid technological advancements and the global rise of AI-enabled IP systems. For patent practitioners and inventors, this signals a move toward more efficient, technology-driven examination processes. For policy researchers, it marks a significant step toward harmonizing AI-driven workflows internationally, potentially setting new precedents for how patent offices worldwide manage the increasing complexities of modern technological innovation.\",\"url\":\"https://www.ipos.gov.sg/news/news-collection/joint-statement-between-the-intellectual-property-office-of-singapore--ipos--and-the-japan-patent-office--jpo-\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ipos_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Joint Statement between IPOS and JPO (update, 2026-05-12) — https://www.ipos.gov.sg/news/news-collection/joint-statement-between-the-intellectual-property-office-of-singapore--ipos--and-the-japan-patent-office--jpo-\"},{\"title\":\"Justice See Kee Oon: Effective Appellate Advocacy\",\"date\":\"2026-05-08\",\"summary\":\"In his keynote address at the Law Society’s 2026 Civil Appellate Advocacy Course, Justice See Kee Oon reviewed the significant evolution of Singapore’s appellate landscape. Driven by rising case complexity and volume, key structural reforms include the 2021 establishment of the Appellate Division of the High Court to alleviate the Court of Appeal's workload. Additionally, the 2022 Rules of Court 2021 introduced a two-track regime to streamline proceedings based on case nature. These developments are vital for practitioners to understand, as they represent a strategic shift towards efficient resource management and specialized adjudication within the Supreme Court.\",\"url\":\"https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-see-kee-oon--effective-appellate-advocacy\",\"database\":\"sg-gov-newsrooms\",\"table\":\"judiciary_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Justice See Kee Oon: Effective Appellate Advocacy (Speech, 2026-05-08) — https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-see-kee-oon--effective-appellate-advocacy\"},{\"title\":\"SGLaw200 Youth Forum Underscores Role of Youth in Shaping the Future of the Rule of Law\",\"date\":\"2026-05-13\",\"summary\":\"The Ministry of Law and IPS will host the SGLaw200 Youth Forum on 13 May 2026, commemorating the bicentennial of Singapore’s modern legal system. Featuring PM Lawrence Wong and Minister Edwin Tong, the Forum engages youth and industry leaders to discuss the Rule of Law’s role in social cohesion and access to justice. For practitioners and policymakers, the event signals a strategic focus on adapting legal frameworks to address emerging challenges in technology, sustainability, and economic progress. Furthermore, the MinLaw Ideation Challenge final stage demonstrates a state commitment to fostering legal innovation through youth-led, real-world solutions.\",\"url\":\"https://www.mlaw.gov.sg/sglaw200-youth-forum-underscores-role-of-youth-in-shaping-the-future-of-rule-of-law/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mlaw_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"SGLaw200 Youth Forum Underscores Role of Youth in Shaping the Future of the Rule of Law (press-releases, 2026-05-13) — https://www.mlaw.gov.sg/sglaw200-youth-forum-underscores-role-of-youth-in-shaping-the-future-of-rule-of-law/\"},{\"title\":\"Labour Market Advance Release – First Quarter 2026\",\"date\":\"2026-04-30\",\"summary\":\"Singapore’s labour market remained resilient in 1Q 2026, marking 18 consecutive quarters of employment growth. Although total employment increased by 5,000, businesses are becoming increasingly cautious regarding hiring and wage plans due to global economic uncertainty. This shift affects all stakeholders, signaling a move toward more measured expansion. To navigate this, employers should leverage the new SkillsFuture Workforce Development Grant (Job Redesign+) to drive productivity through workforce transformation, while workers must proactively upskill via available programmes to remain competitive. Success in this changing landscape will depend on strategic human capital investment and adaptability.\",\"url\":\"https://www.mom.gov.sg/newsroom/press-releases/2026/0430-labour-market-advance-release-1q-2026\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mom_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Labour Market Advance Release – First Quarter 2026 (statistics, 2026-04-30) — https://www.mom.gov.sg/newsroom/press-releases/2026/0430-labour-market-advance-release-1q-2026\"},{\"title\":\"Singapore Data Festival 2026\",\"date\":\"2026-07-24\",\"summary\":\"The Singapore Data Festival 2026 brings together regulators, industry leaders, and tech practitioners to promote responsible data stewardship and innovation. For privacy professionals and legal counsel, the event underscores the necessity of aligning data-driven growth with robust protection standards. As the festival focuses on navigating emerging technologies, it highlights the importance of embedding privacy-by-design into organizational processes. Participation is essential for ensuring that data governance frameworks remain resilient against evolving regulatory scrutiny and align with Singapore’s strategic push for a secure, trustworthy, and data-driven digital economy.\",\"url\":\"https://www.pdpc.gov.sg/media-events/singapore-data-festival-2026\",\"database\":\"sg-gov-newsrooms\",\"table\":\"pdpc_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Singapore Data Festival 2026 (events, 2026-07-24) — https://www.pdpc.gov.sg/media-events/singapore-data-festival-2026\"},{\"title\":\"Public Consultation on the Corporate and Accounting Laws (Amendment) Bill\",\"date\":\"2025-07-14\",\"summary\":\"MOF and ACRA are proposing amendments to the Companies, LLP, LP, ACRA, and Accountants Acts via the Corporate and Accounting Laws (Amendment) Bill. These changes aim to curb company misuse for unlawful purposes, reduce regulatory burdens, protect shareholders, and strengthen the oversight of public accountants. Affected entities, including business owners, accounting professionals, and corporate service providers, should prepare for potential shifts in compliance requirements. Stakeholders are encouraged to review the draft Bill and submit feedback through the REACH portal or FormSG by 31 July 2025 to influence Singapore’s evolving regulatory landscape.\",\"url\":\"https://www.acra.gov.sg/news-events/news-announcements/877/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"acra_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Public Consultation on the Corporate and Accounting Laws (Amendment) Bill (announcement, 2025-07-14) — https://www.acra.gov.sg/news-events/news-announcements/877/\"},{\"title\":\"Opening of the Legal Year 2026 - Speech by the Attorney-General Lucien Wong S.C.\",\"date\":\"2026-01-12\",\"summary\":\"In his speech opening the Legal Year 2026, Attorney-General Lucien Wong S.C. commemorated the bicentennial of the Second Charter of Justice 1826, reaffirming the historical foundations of Singapore’s legal system and the importation of English law. Marking his tenth year in office, the AG reflected on the institutional breadth of the Attorney-General’s Chambers (AGC) and the Legal Service, noting its role as the State's prosecutor, legislative drafter, and civil adviser. This reflection underscores the AGC's critical function in maintaining the rule of law and supporting the nation's broader governance and regulatory frameworks.\",\"url\":\"https://www.agc.gov.sg/newsroom/opening-of-the-legal-year-2026-speech-by-the-attorney-general-lucien-wong-s-c-/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"agc_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Opening of the Legal Year 2026 - Speech by the Attorney-General Lucien Wong S.C. (speech, 2026-01-12) — https://www.agc.gov.sg/newsroom/opening-of-the-legal-year-2026-speech-by-the-attorney-general-lucien-wong-s-c-/\"},{\"title\":\"CCS Raises Competition Concerns on the Proposed Transaction between SUTL Enterprise Ltd, One15 Marina KB Pte. Ltd. and Keppel Bay Pte Ltd.\",\"date\":\"2026-04-27\",\"summary\":\"The CCCS has raised competition concerns regarding SUTL Enterprise Ltd’s proposed acquisition of Marina at Keppel Bay from Keppel Bay Pte Ltd. Following a Phase 1 review, the regulator identified risks of a substantial lessening of competition in the marina berthing market, potentially enabling the merged entity to increase prices or reduce service quality. As the parties are close competitors, the transaction will proceed to an in-depth Phase 2 review unless the parties offer structural or behavioral commitments to mitigate these anti-competitive risks and address the heightened market concentration resulting from the merger.\",\"url\":\"https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-raises-competition-concerns-on-the-proposed-transaction-between-sutl-enterprise-ltd--one15-marina-kb-pte--ltd--and-keppel-bay-pte-ltd-\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ccs_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"CCS Raises Competition Concerns on the Proposed Transaction between SUTL Enterprise Ltd, One15 Marina KB Pte. Ltd. and Keppel Bay Pte Ltd. (announcement, 2026-04-27) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-raises-competition-concerns-on-the-proposed-transaction-between-sutl-enterprise-ltd--one15-marina-kb-pte--ltd--and-keppel-bay-pte-ltd-\"},{\"title\":\"Why identifying and valuing intangible assets is good for business\",\"date\":\"2025-08-26\",\"summary\":\"IPOS highlights that identifying and valuing intangible assets (IA)—including IP, data, and brands—is critical for modern business growth. With IA comprising 90% of S&P500 value, enterprises, particularly in ASEAN, must move beyond physical assets to unlock hidden potential. For practitioners and inventors, effective IA valuation is transformative; it drives higher M&A premiums, enables strategic patent monetization—as demonstrated by Qualcomm—and facilitates access to IP-backed financing. Mastering these valuations is essential for leveraging unrecorded assets to secure competitive advantages and liquidity within the evolving global innovation ecosystem.\",\"url\":\"https://www.ipos.gov.sg/news/news-collection/why-identifying-and-valuing-intangible-assets-is-good-for-business/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ipos_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Why identifying and valuing intangible assets is good for business (media-release, 2025-08-26) — https://www.ipos.gov.sg/news/news-collection/why-identifying-and-valuing-intangible-assets-is-good-for-business/\"},{\"title\":\"Justice Aidan Xu: Speech at the National Conference on Judicial Process Re-engineering and Digital Transformation\",\"date\":\"2026-04-11\",\"summary\":\"Addressing the Indian judiciary in April 2026, Justice Aidan Xu, Singapore’s Judge in Charge of Transformation and Innovation, shared the Singapore Judiciary’s “considered and disciplined” approach to digital transformation. The address highlighted Singapore's strategic framework for adopting technology while safeguarding fairness, due process, and public trust. By presenting its experience in managing a unified, small-scale digital evolution, the Singapore Judiciary underscores its commitment to purposeful, measured technological integration. This engagement highlights the court's proactive role in international judicial cooperation and the global exchange of best practices for judicial process re-engineering.\",\"url\":\"https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-aidan-xu--speech-at-the-national-conference-on-judicial-process-re-engineering-and-digital-transformation\",\"database\":\"sg-gov-newsrooms\",\"table\":\"judiciary_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Justice Aidan Xu: Speech at the National Conference on Judicial Process Re-engineering and Digital Transformation (Speech, 2026-04-11) — https://www.judiciary.gov.sg/news-and-resources/news/news-details/justice-aidan-xu--speech-at-the-national-conference-on-judicial-process-re-engineering-and-digital-transformation\"},{\"title\":\"Written Reply by Minister of Law Mr Edwin Tong SC on Improving Work Conditions for Legal Professionals\",\"date\":\"2026-05-06\",\"summary\":\"Addressing concerns regarding lawyer attrition, the Ministry of Law clarified that most newly admitted lawyers intend to remain within the legal ecosystem, noting a 26% increase in practicing lawyers over the last decade. To ensure industry sustainability, the Future of the Legal Profession (FLPC) Committee has been established to comprehensively review professional challenges. For practitioners, this signifies an intensified policy focus on addressing workload and well-being, supported by active initiatives like the Singapore Academy of Law’s \\\"Mindful Business Movement\\\" and Law Society mentorship schemes, all aimed at fostering long-term talent retention and professional growth.\",\"url\":\"https://www.mlaw.gov.sg/written-reply-by-minister-of-law-mr-edwin-tong-sc-on-improving-work-conditions-for-Legal-Professionals/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mlaw_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Written Reply by Minister of Law Mr Edwin Tong SC on Improving Work Conditions for Legal Professionals (other, 2026-05-06) — https://www.mlaw.gov.sg/written-reply-by-minister-of-law-mr-edwin-tong-sc-on-improving-work-conditions-for-Legal-Professionals/\"},{\"title\":\"MOM, NTUC, SNEF to Form Tripartite Jobs Council To Address AI’s Impact on Workers, Jobs and Businesses\",\"date\":\"2026-04-30\",\"summary\":\"The Ministry of Manpower, NTUC, and SNEF are establishing the Tripartite Jobs Council (TJC) to navigate the implications of Artificial Intelligence on Singapore’s workforce. This initiative brings together government, unions, and employers to proactively address how AI alters job roles, skill requirements, and business workflows. For HR professionals and employers, the TJC signals a focus on structured workforce transformation and continuous upskilling. For workers, it aims to mitigate displacement risks. This council is vital for ensuring that technological integration enhances productivity while maintaining employment stability and competitiveness in an increasingly automated economy.\",\"url\":\"https://www.mom.gov.sg/newsroom/press-releases/2026/0430-formation-of-tripartite-jobs-council\",\"database\":\"sg-gov-newsrooms\",\"table\":\"mom_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"MOM, NTUC, SNEF to Form Tripartite Jobs Council To Address AI’s Impact on Workers, Jobs and Businesses (general, 2026-04-30) — https://www.mom.gov.sg/newsroom/press-releases/2026/0430-formation-of-tripartite-jobs-council\"},{\"title\":\"New Undertakings on 9 April 2026\",\"date\":\"2026-04-14\",\"summary\":\"The PDPC has accepted three Voluntary Undertakings following incidents involving ransomware, database misconfigurations, and erroneous email disclosures. These breaches resulted from inadequate access controls and insufficient operational safeguards. To remediate, the affected organisations will implement multi-factor authentication, row-level security, and enhanced email protocols. This outcome underscores the PDPC’s focus on proactive remediation through substantive technical and administrative improvements. For compliance professionals, this serves as a critical reminder that maintaining robust configuration management, regular security audits, and strict data handling procedures is essential to mitigating enforcement risks under the PDPA.\",\"url\":\"https://www.pdpc.gov.sg/media-events/new-undertakings-on-9-april-2026\",\"database\":\"sg-gov-newsrooms\",\"table\":\"pdpc_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"New Undertakings on 9 April 2026 (announcements, 2026-04-14) — https://www.pdpc.gov.sg/media-events/new-undertakings-on-9-april-2026\"},{\"title\":\"Information products available in Bizfile iShop\",\"date\":\"2025-04-09\",\"summary\":\"ACRA has expanded its Bizfile iShop to include new downloadable information products, namely the Register of Members (ROM) and various Business Entity Extracts (such as entity registrations and annual declarations) for transactions lodged from 9 December 2024. This update directly impacts corporate service providers, accounting entities, and business owners requiring official company data. While this streamlines information retrieval, users must account for potential processing lags; specifically, a 60-minute waiting period is advised following share allotments or transfers to ensure all recent filings are accurately reflected in the purchased documents, preventing reliance on outdated records.\",\"url\":\"https://www.acra.gov.sg/news-events/news-announcements/863/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"acra_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Information products available in Bizfile iShop (announcement, 2025-04-09) — https://www.acra.gov.sg/news-events/news-announcements/863/\"},{\"title\":\"New Forum For ASEAN Prosecutors / Attorneys General Established\",\"date\":\"2025-09-15\",\"summary\":\"On 15 September 2025, Attorney-General Lucien Wong and nine ASEAN counterparts signed the Declaration to establish the ASEAN Prosecutors / Attorneys General Meeting (APAGM) in Bali, Indonesia. The forum aims to bolster regional cooperation through enhanced case coordination, information sharing, and capacity building among prosecution agencies. Driven by the rise of transnational crime facilitated by digital and financial interconnectedness, the APAGM serves as a vital institutional mechanism for strengthening the rule of law. For legal practitioners and policymakers, this signifies a heightened commitment to integrated, multilateral prosecutorial efforts to combat cross-border criminal activity.\",\"url\":\"https://www.agc.gov.sg/newsroom/new-forum-for-asean-prosecutors-attorneys-general-established/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"agc_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"New Forum For ASEAN Prosecutors / Attorneys General Established (other, 2025-09-15) — https://www.agc.gov.sg/newsroom/new-forum-for-asean-prosecutors-attorneys-general-established/\"},{\"title\":\"CCS Clears the Completed Acquisition of Advanced Micro Foundry Pte. Ltd. by GLOBALFOUNDRIES Singapore Pte. Ltd.\",\"date\":\"2026-04-13\",\"summary\":\"The CCCS has cleared the completed acquisition of Advanced Micro Foundry Pte. Ltd. (AMF) by GLOBALFOUNDRIES Singapore Pte. Ltd. Following its assessment, the Commission concluded that the transaction does not result in a substantial lessening of competition within the Singapore market for foundry services for pluggable transceivers. The decision was based on the parties' low combined market share, the lack of close competition between them, and the availability of viable alternative suppliers. This clearance indicates that the merger is unlikely to impair competitive pressure or consumer choice within this specialized semiconductor services segment.\",\"url\":\"https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-the-completed-acquisition-of-advanced-micro-foundry-pte--ltd--by-globalfoundries-singapore-pte--ltd-/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ccs_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"CCS Clears the Completed Acquisition of Advanced Micro Foundry Pte. Ltd. by GLOBALFOUNDRIES Singapore Pte. Ltd. (media-release, 2026-04-13) — https://www.ccs.gov.sg/media-and-events/newsroom/announcements-and-media-releases/ccs-clears-the-completed-acquisition-of-advanced-micro-foundry-pte--ltd--by-globalfoundries-singapore-pte--ltd-/\"},{\"title\":\"Circular: Fee Updates\",\"date\":\"2025-07-21\",\"summary\":\"IPOS has announced fee updates for various registries, effective 1 September 2025 and 1 April 2026. Key changes include increased costs for trademark applications, PCT searches, and patent/trademark renewals, alongside higher patent excess claim fees. Conversely, plant variety application fees will decrease. These adjustments target practitioners and IP holders, aiming to discourage the retention of non-performing IP and unnecessary prosecution delays while incentivizing concise, high-quality filings. This strategic move seeks to optimize the IP ecosystem’s efficiency, promote innovation, and ensure the sustainable operation of the registry.\",\"url\":\"https://www.ipos.gov.sg/news/news-collection/circular--fee-updates/\",\"database\":\"sg-gov-newsrooms\",\"table\":\"ipos_news\",\"_score\":null,\"match_context\":null,\"license\":\"CC-BY-4.0\",\"license_url\":\"https://creativecommons.org/licenses/by/4.0/\",\"_citation\":\"Circular: Fee Updates (media-release, 2025-07-21) — https://www.ipos.gov.sg/news/news-collection/circular--fee-updates/\"}],\"provenance\":{\"source\":\"data.zeeker.sg\",\"database\":null,\"table\":null,\"retrieved_at\":\"2026-01-01T00:00:00Z\",\"license\":\"mixed\",\"license_url\":null,\"attribution\":\"Zeeker (zeeker.sg) — curated Singapore legal datasets\"},\"pagination\":{\"total\":null,\"next_offset\":null,\"next_cursor\":null,\"truncated\":false,\"upstream_total_hits\":{\"sg-gov-newsrooms.acra_news\":32,\"sg-gov-newsrooms.agc_news\":90,\"sg-gov-newsrooms.ccs_news\":11,\"sg-gov-newsrooms.ipos_news\":3,\"sg-gov-newsrooms.judiciary_news\":20,\"sg-gov-newsrooms.mlaw_news\":15,\"sg-gov-newsrooms.mom_news\":11,\"sg-gov-newsrooms.pdpc_news\":10},\"failed_tables\":0}}"
+    ],
+    "tool": "search"
+  }
+]
